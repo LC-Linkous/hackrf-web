@@ -2,64 +2,75 @@
 
 Thanks for helping. Please read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) first.
 
-This page talks to a device whose firmware we don't control, so most useful
-contributions are **evidence from hardware**: a diagnostic sample from a model
-or firmware version the page hasn't seen, a quirk written up in `PROTOCOL.md`,
-or a fix to the driver with the sample that motivated it.
+hackrf-web is tested against simulated hardware, so the most useful thing you
+can send is **evidence from a real HackRF**: that it works with your board,
+firmware and operating system, or how it doesn't.
 
 ## Ways to contribute
 
-- **A scan that fails or looks wrong** — use the *Bridge problem* template and
-  attach the JSON from *Collect diagnostic sample*. That file is the whole
-  point of the diagnostics button; one of them is worth more than a paragraph
-  of description.
-- **A device the page hasn't been tested with** — same template. If it works,
-  say so too: "works on a HackRF with firmware X and hackrf-tools Y" is useful and goes in the README.
+- **Something wrong with a real board** — use the *Bridge problem* template.
+  Attach the output of `uv run hackrf-web --doctor` and the file from
+  *Diagnostics → Download report*. Look through the report first: it holds your
+  board's serial number and the folder your recordings go to.
+- **It works** — say so too. "Works with firmware X and hackrf-tools Y on Z" is
+  useful.
 - **Bugs in the page itself** — *Bug report* template.
-- **Ideas** — *Feature request* template. Views, readouts, export formats,
-  levels and markers.
-- **Docs** — README, PROTOCOL.md. No hardware needed.
+- **Ideas** — *Feature request* template.
+- **Docs** — no hardware needed.
 - **Code** — see below.
 
 ## The shape of the code
 
 Two programs, one contract (`PROTOCOL.md`). Change the contract first, then
-both sides.
+both sides; a test compares it with the server.
 
 - `bridge/src/hackrf_web/` — Python. `server.py` is transport (WebSocket,
-  token, HTTP fallback); `session.py` is the state machine and the only place
-  that touches `hackrfpy`; `frames.py` is pure (stitching, FFT, binary
-  framing); `fake.py` is the simulated board. `hackrfpy` stays unmodified —
-  if the bridge needs something the library lacks, open an issue there and
-  work around it here until it lands.
+  token, origin, HTTP); `params.py` checks what a page sends; `session.py` is
+  the state machine; `device.py` is the one thread that touches the board;
+  `pipeline.py` decides when sdr_dsp runs; `recorder.py` and `frames.py` write
+  files and frames. `stubtools/` stands in for the hackrf-tools programs, so
+  `--fake` and the tests run the real hackrfpy.
+- The bridge orchestrates. Talking to the board is
+  [hackrfpy](https://github.com/LC-Linkous/hackRF_python)'s job and signal math
+  is [sdr_dsp](https://github.com/LC-Linkous/sdr_dsp_python)'s
+  (`docs/ARCHITECTURE.md` §2; `bridge/tests/test_layering.py` enforces it).
 - `web/js/device/` — the page's view of the bridge. `bridge-link.js` is
   transport; `hackrf.js` names its methods after hackrfpy's; `demo-link.js`
   replays recorded frames with the same surface.
-- `web/js/plot/`, `web/js/ui/`, `web/css/` — the kit shared with nanovna-web
-  and tinysa-web. Files listed as *unchanged* in the README's table must stay
-  byte-identical with tinysa-web's copies; a fix to one of them goes to all
-  three repos in the same change.
+- `web/js/plot/`, `web/js/ui/`, `web/css/` — drawing and controls.
 - `web/js/main.js` — state and wiring only.
 
-`tests/smoke.py` drives a running `--fake` bridge through every call; run it
-before a bridge PR. The page is tested headlessly against the demo and the
-fake bridge.
+Before a pull request, from `bridge/`:
+
+```sh
+uv run pytest && uv run ruff check && uv run mypy
+node --test ../tests/page.test.mjs      # Node 22 or newer
+```
+
+The Python tests start a real bridge and drive it over the WebSocket; new calls
+get a test there. If you change dependencies, commit the updated `uv.lock`.
+Page changes also need a look in a browser, with `uv run hackrf-web --fake
+--local-page` and with *Try without hardware*, in light and dark.
+
+**Changes to transmitting** need a test in `bridge/tests/test_transmit.py` that
+fails without the change. The stand-in tools log how they were called, so a
+test can check what would have gone to the board.
 
 ## Style
 
-- Two-space indent; modules export what they need and nothing touches `window`.
-- Colours come from the CSS variables at the top. `--trace`, `--maxhold`,
-  `--minhold` and `--avg` are the only trace colours (IQ time uses `--trace` for I and `--minhold` for Q); nothing else on the page
-  may use them.
-- Numbers shown to the user go through `fmtHz` / `toFixed` — no raw floats.
+- Two-space indent in the page; modules export what they need and nothing
+  touches `window`.
+- Text from the bridge goes into the page with `textContent`, never as HTML.
+- Colours come from the CSS variables. `--trace`, `--maxhold`, `--minhold` and
+  `--avg` are the only trace colours.
+- Frequencies go through `fmtHz`, `fmtHzTo` or `fmtHzExact`; units come from the
+  frame. No raw floats.
 - Copy in sentence case, plain words. The audience is someone with a HackRF on
   the desk, not necessarily someone who has read the firmware.
 
-## Commit and PR conventions
+## Commits and pull requests
 
-- One logical change per PR; reference the issue it closes.
-- Any new device behaviour discovered goes into `PROTOCOL.md` (*Quirks* or
-  *Not yet verified*) in the same PR as the code that handles it.
+- One logical change per pull request; name the issue it closes.
 - Add a line to `CHANGELOG.md`.
 
 ## License

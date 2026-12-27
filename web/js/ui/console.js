@@ -11,11 +11,12 @@ export function initConsole({ log, form, input, handle, drawer, clearBtn, copyBt
   const stampNow = () => new Date().toISOString().slice(11, 23);
 
   function scroll() { log.scrollTop = log.scrollHeight; }
-  function trim() { while (log.childElementCount > MAX_ENTRIES) log.firstChild.remove(); }
+  function trim() { while (log.childElementCount > MAX_ENTRIES) log.firstChild.remove(); if (entries.length > 20 * MAX_ENTRIES) entries.splice(0, MAX_ENTRIES); }
 
   function line(text, cls) {
     const el = document.createElement('div'); if (cls) el.className = cls; el.textContent = text;
-    log.appendChild(el); entries.push({ t: stampNow(), type: cls === 'tx' ? 'tx' : cls === 'err' ? 'err' : 'note', text }); trim(); scroll();
+    if (cls === 'rx') el.className = 'dim';
+    log.appendChild(el); entries.push({ t: stampNow(), type: ['tx', 'rx', 'err'].includes(cls) ? cls : 'note', text }); trim(); scroll();
   }
   /** A multi-line reply: shows the first N lines with a toggle for the rest. */
   function reply(body, meta) {
@@ -52,18 +53,18 @@ export function initConsole({ log, form, input, handle, drawer, clearBtn, copyBt
       if (e.type === 'tx') lines.push(`${e.t}  ${e.text}`);
       else if (mode === 'full' && (e.type === 'rx' || e.type === 'err')) lines.push(e.text.split('\n').map(l => `${e.t}      ${l}`).join('\n'));
     }
-    const name = `nanovna-console-${mode}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`;
+    const name = `hackrf-console-${mode}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`;
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
   copyBtn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(log.innerText); copyBtn.textContent = 'Copied'; setTimeout(() => copyBtn.textContent = 'Copy', 1200); } catch { line('clipboard unavailable', 'err'); } });
 
   // drag to resize
   let dragging = false, startY = 0, startH = 0;
-  const saved = parseInt(localStorage.getItem('nanovna-web.consoleH') || '', 10);
+  const saved = parseInt(localStorage.getItem('hackrf-web.consoleH') || '', 10);
   if (saved > 120) log.style.height = saved + 'px';
   handle.addEventListener('pointerdown', e => { dragging = true; startY = e.clientY; startH = log.getBoundingClientRect().height; handle.setPointerCapture(e.pointerId); });
   handle.addEventListener('pointermove', e => { if (!dragging) return; const h = Math.max(120, Math.min(800, startH + (e.clientY - startY))); log.style.height = h + 'px'; });
-  handle.addEventListener('pointerup', () => { dragging = false; try { localStorage.setItem('nanovna-web.consoleH', String(Math.round(log.getBoundingClientRect().height))); } catch {} });
+  handle.addEventListener('pointerup', () => { dragging = false; try { localStorage.setItem('hackrf-web.consoleH', String(Math.round(log.getBoundingClientRect().height))); } catch {} });
 
-  return { line, reply, tx: cmd => line('> ' + cmd, 'tx'), err: t => line(t, 'err'), dim: t => line(t, 'dim'), focus: () => input.focus(), setEnabled: on => { input.disabled = !on; form.querySelector('button[type=submit]').disabled = !on; } };
+  return { line, reply, tx: cmd => line('> ' + cmd, 'tx'), rx: t => line(t, 'rx'), err: t => line(t, 'err'), dim: t => line(t, 'dim'), focus: () => input.focus(), setEnabled: on => { input.disabled = !on; form.querySelector('button[type=submit]').disabled = !on; } };
 }

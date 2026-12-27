@@ -1,64 +1,88 @@
-"""The session manager: one child process at a time, every transition through idle.
+"""Sessions: one at a time, every change of state through idle (PROTOCOL.md).
 
-States: idle | sweep | iq | tx (PROTOCOL.md). Worker threads drain hackrfpy
-generators and hand frames to the asyncio loop; nothing here blocks the loop.
+States: idle | sweep | iq | tx. A session is a Job on the device thread, from
+opening the child process until that has exited. The methods here are called
+from other threads.
+
+Starting and stopping happen in two steps. The call itself admits the job, or
+marks it to stop, at once: the server makes these calls in the order they
+arrive, so a stop can never overtake the start before it. What it returns is a
+function that waits for the outcome, to be run where waiting does no harm.
 """
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
-import asyncio
-import os
 import threading
 import time
-from dataclasses import dataclass, field
+from collections import deque
+from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any, Callable
 
 import numpy as np
+from hackrfpy import constants as C
+from hackrfpy import encode_iq
+from sdr_dsp.stream import Pipeline
 
-from .frames import IqSpectrum, SweepStitcher, iq_to_int8, pack_frame
+from .device import DeviceThread, Job
+from .frames import clean, pack_frame, spectrum_frame
+from .params import BridgeError, integer, number, switch
+from .pipeline import DcRemoval, HackRFSource, HealthTap, SpectrumTap, build
+from .recorder import Recorder
+
+START_TIMEOUT = 30.0        # seconds for a child to launch and deliver its first data
+TX_SETTLE = 0.3             # a tone's child must last this long before we say it worked
+TX_BUSY_TRIES = 6           # the board can stay claimed for a moment after receiving
+FREQ = (1e6, 6e9)           # Hz, what the HackRF One covers
 
 
-class BridgeError(Exception):
-    def __init__(self, code: str, message: str, detail: Any = None) -> None:
-        super().__init__(message)
-        self.code, self.message, self.detail = code, message, detail
-
-
-@dataclass
-class Recording:
-    path: str
-    fh: Any
-    started: float
-    sample_rate: float
-    max_seconds: float
-    bytes: int = 0
-    settings: dict[str, Any] = field(default_factory=dict)
+Body = Callable[[Any, Job, dict[str, Any]], None]       # one kind of session, on the device thread
+Wait = Callable[[], dict[str, Any]]                     # waits for the outcome of a start or stop
 
 
 class SessionManager:
-    def __init__(self, dev: Any, loop: asyncio.AbstractEventLoop, *, emit: Callable[[str, Any], None],
-                 send_binary: Callable[[bytes], None], allow_tx: bool, tx_max_seconds: float, record_dir: str, fps: float = 12.0) -> None:
-        self.dev, self.loop, self.emit, self.send_binary = dev, loop, emit, send_binary
-        self.allow_tx, self.tx_max_seconds, self.record_dir, self.fps = allow_tx, tx_max_seconds, record_dir, fps
+    def __init__(self, dev: Any, *, emit: Callable[[str, Any], None],
+                 send_spectrum: Callable[[bytes], None], allow_tx: bool, tx_max_seconds: float,
+                 record_dir: str, fps: float = 12.0) -> None:
+        # emit and send_spectrum are called from the device thread
+        self.device = DeviceThread(dev)
+        self.emit, self.send_spectrum = emit, send_spectrum
+        self.allow_tx, self.tx_max_seconds = allow_tx, tx_max_seconds
+        self.record_dir, self.fps = record_dir, fps
         self.state = "idle"
         self.mode: str | None = None
         self.settings: dict[str, Any] = {}
         self.since = 0.0
         self.seq = 0
         self.dropped = 0
-        self._frames_sec: list[float] = []
-        self._thread: threading.Thread | None = None
-        self._stop = threading.Event()
-        self._rx: Any = None
-        self._tx: Any = None
-        self._lock = threading.Lock()
-        self._latest_iq: np.ndarray | None = None
-        self._rec: Recording | None = None
         self._last_err: str | None = None
+        self._sent: deque[float] = deque(maxlen=200)
+        self._job: Job | None = None
+        self._admit_lock = threading.Lock()
+        self._pipeline: Pipeline | None = None
+        self._health: HealthTap | None = None
+        self._dc = DcRemoval()
+        self._latest: np.ndarray | None = None
+        self._rec: Recorder | None = None
+        self._rec_lock = threading.Lock()
+        self._recordable = False
+        self._rec_told = 0.0
 
-    # ---------------------------------------------------------------- helpers
-    def _post(self, fn: Callable[[], None]) -> None:
-        self.loop.call_soon_threadsafe(fn)
+    # ---------------------------------------------------------------- state
+    def status(self) -> dict[str, Any]:
+        now = time.time()
+        return {"state": self.state, "mode": self.mode, "settings": self.settings,
+                "seq": self.seq, "fps": sum(now - t < 2.0 for t in list(self._sent)) / 2.0,
+                "dropped": self.dropped, "since": self.since,
+                "recording": self.record_status(), "health": clean(self.health()),
+                "last_error": self._last_err}
+
+    def health(self) -> dict[str, Any] | None:
+        """The latest sdr_dsp capture_health result, or None if there is none yet."""
+        return self._health.last if self._health is not None else None
+
+    def describe(self) -> str:
+        """The running pipeline as text; empty when there is none."""
+        return self._pipeline.describe() if self._pipeline is not None else ""
 
     def _set_state(self, state: str, reason: str | None = None) -> None:
         self.state = state
@@ -67,329 +91,451 @@ class SessionManager:
             d["reason"] = reason
         self.emit("session", d)
 
-    def status(self) -> dict[str, Any]:
-        now = time.time()
-        self._frames_sec = [t for t in self._frames_sec if now - t < 2.0]
-        return {"state": self.state, "mode": self.mode, "settings": self.settings, "seq": self.seq,
-                "fps": round(len(self._frames_sec) / 2.0, 1), "dropped": self.dropped, "since": self.since,
-                "recording": self.record_status(), "last_error": self._last_err}
+    def _log(self, text: str, level: str = "info") -> None:
+        self.emit("log", {"level": level, "text": text})
 
-    def require_idle(self, what: str) -> None:
-        if self.state != "idle":
-            raise BridgeError("busy", f"{what} needs an idle session (state is {self.state}); stop it first")
-
-    # ---------------------------------------------------------------- start / stop
-    def start(self, params: dict[str, Any]) -> dict[str, Any]:
-        self.require_idle("session.start")
-        mode = params.get("mode")
-        if mode not in ("sweep", "iq"):
-            raise BridgeError("bad_request", "mode must be 'sweep' or 'iq'")
-        self._stop.clear()
-        self.seq = 0; self.dropped = 0; self._frames_sec = []; self._last_err = None
-        self.mode = mode; self.since = time.time()
+    # ---------------------------------------------------------------- jobs
+    def ask(self, what: str, fn: Callable[[Any], Any]) -> Any:
+        """Run fn(dev) on the device thread. Refused while a session is running."""
+        with self._admit_lock:                      # so no session gets in between
+            self._require_idle(what)
+            answer = self.device.submit(fn)
         try:
-            if mode == "sweep":
-                self.settings = self._start_sweep(params)
-            else:
-                self.settings = self._start_iq(params)
-        except BridgeError:
-            self.mode = None
-            raise
-        except Exception as e:  # hackrfpy typed errors map by class name
-            self.mode = None
+            return answer.result()
+        except Exception as e:
             raise BridgeError(_code_for(e), str(e)) from e
-        self._set_state(mode)
-        return {"state": self.state, "mode": mode, "settings": self.settings}
 
-    def _start_sweep(self, p: dict[str, Any]) -> dict[str, Any]:
-        f_min, f_max = float(p.get("f_min", 88e6)), float(p.get("f_max", 108e6))
+    def _require_idle(self, what: str) -> None:
+        if self._job is not None:
+            raise BridgeError("busy", f"{what} needs an idle session (state is "
+                                      f"{self._job.mode}); stop it first")
+
+    def _launch(self, what: str, mode: str, body: Body, p: dict[str, Any],
+                owner: object) -> Wait:
+        with self._admit_lock:
+            self._require_idle(what)
+            job = self._job = Job(mode, owner)
+            self.device.submit(lambda dev: self._run(dev, job, body, p))
+
+        def wait() -> dict[str, Any]:
+            try:
+                settings = job.started.result(START_TIMEOUT)
+            except FutureTimeout:
+                job.finish(0.0)
+                raise BridgeError("device_unresponsive",
+                                  f"{what}: no data within {START_TIMEOUT:.0f} s") from None
+            except BridgeError:
+                raise
+            except Exception as e:                  # hackrfpy's typed errors
+                raise BridgeError(_code_for(e), str(e)) from e
+            return {"state": mode, "mode": mode, "settings": settings}
+        return wait
+
+    def _run(self, dev: Any, job: Job, body: Body, p: dict[str, Any]) -> None:
+        """Device thread: one session from start to finish."""
+        self._last_err = None
+        reason = "stopped"
+        try:
+            body(dev, job, p)
+        except Exception as e:
+            if not job.started.done():
+                # stopped while opening: that broke off the first read, so the
+                # error says nothing about the board
+                stopped = BridgeError("busy",
+                                      f"the {job.mode} session was stopped as it was starting")
+                job.started.set_exception(stopped if job.stop.is_set() else e)
+            elif not job.stop.is_set():             # after a stop, any ending is fine
+                self._last_err = reason = f"{type(e).__name__}: {e}"
+                lost = "unresponsive" if "ended" in str(e) else "lost"
+                self.emit("device", {"status": lost, "stderr": str(e)})
+                self._log(self._last_err, "error")
+        finally:
+            try:
+                self._end_recording()
+            finally:
+                self._pipeline = self._health = self._latest = None
+                self._job = None
+                if self.state != "idle":
+                    self._set_state("idle", reason=reason)
+                job.done.set()
+
+    def _began(self, job: Job, settings: dict[str, Any]) -> None:
+        self.seq = self.dropped = 0
+        self._sent.clear()
+        self.mode, self.settings, self.since = job.mode, settings, time.time()
+        self._set_state(job.mode)
+
+    def stop(self) -> Wait:
+        return self._end(2.0)
+
+    def kill(self) -> Wait:
+        """Like stop(), but without waiting for the child to finish what it is doing."""
+        return self._end(0.0)
+
+    def stop_quickly(self) -> Wait:
+        """For shutting down: a moment to end cleanly, then force."""
+        return self._end(0.5)
+
+    def tx_stop(self) -> Wait:
+        job = self._job
+        if job is not None and job.mode != "tx":
+            return lambda: {"state": job.mode}
+        return self._end(2.0)
+
+    def _end(self, patience: float) -> Wait:
+        job = self._job
+        if job is not None:
+            job.stop.set()
+
+        def wait() -> dict[str, Any]:
+            if job is not None and not job.finish(patience):
+                raise BridgeError("device_unresponsive",
+                                  f"the {job.mode} process did not stop; unplug the board")
+            return {"state": "idle"}
+        return wait
+
+    def left(self, owner: object) -> None:
+        """A page has gone. A tone it started must not go on without it."""
+        job = self._job
+        if job is not None and job.mode == "tx" and job.owner is owner and not job.stop.is_set():
+            job.stop.set()
+            self._log("transmission stopped: the page that started it has closed", "warn")
+
+    def unattended(self) -> bool:
+        """Every page has gone. Stop, but let a recording reach its time limit.
+
+        True once there is nothing left to stop.
+        """
+        job = self._job
+        if job is not None and self._rec is None:
+            job.stop.set()
+        return job is None or job.stop.is_set()
+
+    def start(self, p: dict[str, Any], owner: object = None) -> Wait:
+        mode = p.get("mode")
+        if mode == "sweep":
+            return self._launch("session.start", mode, self._sweep, p, owner)
+        if mode == "iq":
+            return self._launch("session.start", mode, self._iq, p, owner)
+        raise BridgeError("bad_request", "mode must be 'sweep' or 'iq'")
+
+    # ---------------------------------------------------------------- sweep
+    def _sweep(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
+        f_min, f_max = number(p, "f_min", *FREQ, 88e6), number(p, "f_max", *FREQ, 108e6)
         if not f_min < f_max:
             raise BridgeError("bad_request", "f_min must be below f_max")
-        kw: dict[str, Any] = {"lna": int(p.get("lna", 16)), "vga": int(p.get("vga", 20)), "amp": bool(p.get("amp", False))}
-        if p.get("bin_width"):
-            kw["bin_width"] = float(p["bin_width"])
-        gen = self.dev.sweep(f_min, f_max, **kw)
-        # sweep() is a generator: hackrfpy records last_params on the first row, so snap here the same way it will
-        lp = {"f_min": (f_min // 1e6) * 1e6, "f_max": -(-f_max // 1e6) * 1e6, "lna": _snap(kw["lna"], 0, 40, 8), "vga": _snap(kw["vga"], 0, 62, 2), "amp": kw["amp"], "bin_width": kw.get("bin_width")}
-        self.emit("log", {"level": "info", "text": f"hackrf_sweep {lp.get('f_min', f_min)/1e6:.0f}:{lp.get('f_max', f_max)/1e6:.0f} MHz lna {lp.get('lna')} vga {lp.get('vga')} amp {int(bool(lp.get('amp')))}" + (f" bin {lp.get('bin_width'):.0f} Hz" if lp.get('bin_width') else "")})
-        settings = {"mode": "sweep", "f_min": lp.get("f_min", f_min), "f_max": lp.get("f_max", f_max), "lna": lp.get("lna"), "vga": lp.get("vga"), "amp": bool(lp.get("amp")), "bin_width": lp.get("bin_width"), "level_unit": "dBFS"}
-        self._thread = threading.Thread(target=self._sweep_worker, args=(gen, settings), daemon=True, name="sweep")
-        self._thread.start()
-        return settings
-
-    def _sweep_worker(self, gen: Any, settings: dict[str, Any]) -> None:
-        st = SweepStitcher()
-        last_sent = 0.0
+        bin_width = None if p.get("bin_width") is None else number(p, "bin_width", 2445, 5e6)
+        f_min, f_max = f_min // 1e6 * 1e6, -(-f_max // 1e6) * 1e6   # whole MHz, outward
+        passes = dev.sweep_passes(f_min, f_max, bin_width=bin_width, **_gains(p))
+        job.force = dev.end_child
+        used: dict[str, Any] = dict(dev.last_params or {})   # after hackrfpy's checks and snapping
+        settings: dict[str, Any] = {
+            "mode": "sweep", "unit": "dB(hackrf_sweep)", "level_unit": "dBFS",
+            "f_min": f_min, "f_max": f_max,
+            "bin_width": used.get("bin_width"), "lna": used.get("lna"),
+            "vga": used.get("vga"), "amp": bool(used.get("amp"))}
         try:
-            for row in gen:
-                if self._stop.is_set():
-                    break
-                fr = st.push(row)
-                if fr is None:
-                    continue
-                now = time.time()
-                if now - last_sent < 1.0 / self.fps:
+            # The first pass proves the board is there.
+            fr = next(passes, None)
+            if fr is None:
+                raise RuntimeError("the sweep ended before any data")
+            self._began(job, settings)
+            job.started.set_result(settings)
+            self._log(f"sweeping {f_min / 1e6:.0f}:{f_max / 1e6:.0f} MHz, lna {settings['lna']} "
+                      f"vga {settings['vga']} amp {int(settings['amp'])}")
+            due, seq, top = 0.0, 0, f_max
+            while fr is not None:
+                if job.stop.is_set():
+                    return
+                now, seq = time.time(), seq + 1
+                # hackrf_sweep rounds the end up to a whole step, so the full
+                # width is the widest pass seen. Skip a pass that is short or
+                # has a hole in it, but count it.
+                top = max(top, fr["stop"])
+                whole = fr["contiguous"] and fr["start"] == f_min and fr["stop"] == top
+                if now < due or not whole:
                     self.dropped += 1
-                    continue
-                last_sent = now
-                self._send_spectrum(fr, settings)
-        except Exception as e:
-            self._post(lambda: self._failed(e))
+                else:
+                    due = now + 1.0 / self.fps
+                    self._send(fr["level"], seq, start=fr["start"], stop=fr["stop"],
+                               bin_width=fr["bin_width"])
+                fr = next(passes, None)
         finally:
-            try:
-                gen.close()
-            except Exception:
-                pass
-            self._post(lambda: self._ended("sweep"))
+            passes.close()
+        raise RuntimeError("sweep ended (child exited)")
 
-    def _start_iq(self, p: dict[str, Any]) -> dict[str, Any]:
-        center, sr = float(p.get("center", 98.1e6)), float(p.get("sample_rate", 8e6))
-        fft_size = int(p.get("fft_size", 2048)); avg = int(p.get("avg", 4))
-        if fft_size & (fft_size - 1) or not 256 <= fft_size <= 8192:
-            raise BridgeError("bad_request", "fft_size must be a power of two between 256 and 8192")
-        rx = self.dev.open_receiver(center, sr, lna=int(p.get("lna", 16)), vga=int(p.get("vga", 20)), amp=bool(p.get("amp", False)))
-        # open the stream now so bad parameters fail here, not in the thread
-        first = rx.read(max(fft_size, 8192))
-        lp = dict(self.dev.last_params or {})
-        self.emit("log", {"level": "info", "text": f"hackrf_transfer -r - -f {int(lp.get('freq', center))} -s {int(lp.get('sample_rate', sr))} -l {lp.get('lna')} -g {lp.get('vga')} -a {int(bool(lp.get('amp')))}"})
-        settings = {"mode": "iq", "center": lp.get("freq", center), "sample_rate": lp.get("sample_rate", sr), "lna": lp.get("lna"), "vga": lp.get("vga"), "amp": bool(lp.get("amp")),
-                    "baseband_bw": lp.get("baseband_bw"), "fft_size": fft_size, "avg": avg, "rbw": lp.get("sample_rate", sr) / fft_size * 1.5, "level_unit": "dBFS"}
-        self._rx = rx
-        self._latest_iq = first
-        self._thread = threading.Thread(target=self._iq_worker, args=(rx, settings, first), daemon=True, name="iq")
-        self._thread.start()
-        return settings
-
-    def _iq_worker(self, rx: Any, settings: dict[str, Any], first: np.ndarray) -> None:
-        spec = IqSpectrum(settings["fft_size"], settings["avg"])
-        block = max(settings["fft_size"], 16384)
-        last_sent = 0.0
-        center, sr = settings["center"], settings["sample_rate"]
+    # ---------------------------------------------------------------- iq
+    def _iq(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
+        center = number(p, "center", *FREQ, 98.1e6)
+        rate = number(p, "sample_rate", 2e6, 20e6, 8e6)
+        nfft, avg = integer(p, "fft_size", 256, 8192, 2048), integer(p, "avg", 1, 16, 4)
+        if nfft & (nfft - 1):
+            raise BridgeError("bad_request", f"fft_size must be a power of two, got {nfft}")
+        dc = switch(p, "dc")
+        rx = dev.open_receiver(center, rate, buffer_stats=True, **_gains(p))
+        job.force = rx.stop
+        recorded: list[Recorder] = []
         try:
-            iq = first
-            while not self._stop.is_set():
-                with self._lock:
-                    self._latest_iq = iq
-                    rec = self._rec
-                if rec is not None:
-                    raw = iq_to_int8(iq)
-                    rec.fh.write(raw.tobytes()); rec.bytes += raw.nbytes
-                    if time.time() - rec.started >= rec.max_seconds:
-                        self._post(self.record_stop)
-                out = spec.push(iq)
-                if out is not None:
-                    now = time.time()
-                    if now - last_sent >= 1.0 / self.fps:
-                        last_sent = now
-                        fr = {"seq": spec.seq, "t": now, "start": center - sr / 2, "stop": center + sr / 2, "points": len(out), "bin_width": sr / len(out), "level": out}
-                        self._send_spectrum(fr, settings)
-                    else:
-                        self.dropped += 1
-                iq = rx.read(block)
-                if len(iq) < block:  # stream ended
+            # The first block proves the board is there; the settings hackrfpy
+            # used are known once it has opened the stream.
+            source = HackRFSource(rx, rate, center)
+            blocks = source.blocks()
+            first = next(blocks, None)
+            if first is None:
+                raise RuntimeError("receive stream ended before any data")
+            used: dict[str, Any] = dict(dev.last_params or {})
+            source.sample_rate = rate = float(used.get("sample_rate", rate))
+            source.center_freq = center = float(used.get("freq", center))
+            settings: dict[str, Any] = {
+                "mode": "iq", "unit": "dBFS", "level_unit": "dBFS", "center": center,
+                "sample_rate": rate, "lna": used.get("lna"), "vga": used.get("vga"),
+                "amp": bool(used.get("amp")), "baseband_bw": used.get("baseband_bw"),
+                "fft_size": nfft, "avg": avg,
+                "rbw": 1.5 * rate / nfft}               # a Hann window's noise bandwidth
+            self._dc.on = dc
+
+            def show(level: np.ndarray) -> None:
+                self.dropped = spectrum.skipped
+                # start and stop are the outer edges of the first and last bins. An
+                # FFT's bins are centred on multiples of the bin width, so the
+                # edges sit half a bin below that.
+                bw = rate / nfft
+                self._send(level, self.seq + 1, start=center - rate / 2 - bw / 2,
+                           stop=center + rate / 2 - bw / 2, bin_width=bw,
+                           rbw=settings["rbw"], tuned_offset=0, dc_removed=self._dc.on)
+
+            def record(block: np.ndarray) -> None:
+                self._record(block, recorded)
+
+            def latest(block: np.ndarray) -> None:
+                self._latest = block
+
+            spectrum = SpectrumTap(nfft, avg, self.fps, rate, show)
+            self._health = HealthTap(rate)
+            self._pipeline = build(source, record=record, latest=latest, health=self._health,
+                                   dc=self._dc, spectrum=spectrum)
+            self._latest = first
+            self._recordable = True                 # before anyone can hear that we began
+            self._began(job, settings)
+            job.started.set_result(settings)
+            self._log(f"receiving {center / 1e6:g} MHz at {rate / 1e6:g} Msps, "
+                      f"lna {settings['lna']} vga {settings['vga']} amp {int(settings['amp'])}")
+            if rate > 10e6:
+                self._log("above 10 Msps many computers lose samples; a recording's sidecar "
+                          "says how often, once the session ends", "warn")
+            self._pipeline.process_block(first)
+            while not job.stop.is_set():
+                block = next(blocks, None)
+                if block is None:
                     raise RuntimeError("receive stream ended (child exited)")
-        except Exception as e:
-            self._post(lambda: self._failed(e))
+                self._pipeline.process_block(block)
         finally:
-            try:
-                rx.close()
-            except Exception:
-                pass
-            self._post(lambda: self._ended("iq"))
+            rx.close()                              # at once: a gap here counts as an overrun
+            self._end_recording()
+            self._report_overruns(rx.transfer_stats, recorded)
 
-    def _send_spectrum(self, fr: dict[str, Any], settings: dict[str, Any]) -> None:
-        self.seq = fr["seq"]
-        self._frames_sec.append(fr["t"])
-        head = {"kind": "spectrum", "seq": fr["seq"], "t": fr["t"], "start": fr["start"], "stop": fr["stop"], "points": fr["points"],
-                "bin_width": fr["bin_width"], "level_unit": settings.get("level_unit", "dBFS"), "mode": settings["mode"], "settings": settings, "dropped": self.dropped}
-        data = pack_frame(head, np.ascontiguousarray(fr["level"], dtype=np.float32))
-        self._post(lambda: self.send_binary(data))
+    def _report_overruns(self, stats: dict[str, Any] | None, recorded: list[Recorder]) -> None:
+        # The board only reports these when the stream ends, so they are for
+        # the whole session, not for one recording in it. None means unknown.
+        lost = stats.get("overruns") if stats else None
+        if lost is None:
+            return
+        # One can be nothing worse than the moment between the last read and the
+        # close, when nothing reads the pipe.
+        if lost > 1:
+            self._log(f"the board overran {lost} times this session: some samples were lost. "
+                      "Try a lower sample rate.", "warn")
+        for rec in recorded:
+            rec.write_sidecar(session_overruns=lost)
 
-    def _failed(self, e: Exception) -> None:
-        self._last_err = f"{type(e).__name__}: {e}"
-        self.emit("device", {"status": "unresponsive" if "ended" in str(e) else "lost", "stderr": str(e)})
-        self.emit("log", {"level": "error", "text": self._last_err})
+    def set_dc(self, on: bool) -> dict[str, Any]:
+        """Turn DC removal on or off without restarting. Recordings stay raw."""
+        self._require_iq("iq.dc")
+        self._dc.on = bool(on)
+        return {"dc_removed": self._dc.on}
 
-    def _ended(self, mode: str) -> None:
-        if self.state == mode:
-            if self._rec is not None:
-                self.record_stop()
-            self._rx = None; self._thread = None
-            self._set_state("idle", reason=self._last_err or "stopped")
-
-    def stop(self) -> dict[str, Any]:
-        if self.state == "tx":
-            return self.tx_stop()
-        if self.state == "idle":
-            return {"state": "idle"}
-        self._stop.set()
-        rx = self._rx
-        if rx is not None:
-            try:
-                rx.close()
-            except Exception:
-                pass
-        t = self._thread
-        if t is not None:
-            t.join(timeout=5.0)
-        if self.state != "idle":  # the worker's _ended may still be queued; force it
-            if self._rec is not None:
-                self.record_stop()
-            self._rx = None; self._thread = None
-            self._set_state("idle", reason="stopped")
-        return {"state": "idle"}
-
-    def kill(self) -> dict[str, Any]:
-        self._stop.set()
-        for h in (self._rx, self._tx):
-            if h is not None:
-                try:
-                    h.stop()
-                except Exception:
-                    pass
-        self._rx = self._tx = None; self._thread = None
-        if self._rec is not None:
-            self.record_stop()
-        self._set_state("idle", reason="killed")
-        return {"state": "idle"}
-
-    # ---------------------------------------------------------------- iq snapshot
-    def snapshot(self, count: int) -> bytes:
+    def _require_iq(self, what: str) -> None:
         if self.state != "iq":
-            raise BridgeError("busy", "iq.snapshot needs a running IQ session")
-        count = int(min(max(count, 256), 65536))
-        with self._lock:
-            iq = self._latest_iq
+            raise BridgeError("busy", f"{what} needs a running IQ session")
+
+    def snapshot(self, count: int) -> bytes:
+        self._require_iq("iq.snapshot")
+        iq = self._latest
         if iq is None:
-            raise BridgeError("internal", "no block yet")
-        iq = iq[-count:]
-        head = {"kind": "iq", "seq": self.seq, "t": time.time(), "center": self.settings["center"], "sample_rate": self.settings["sample_rate"], "count": len(iq), "settings": self.settings}
-        return pack_frame(head, iq_to_int8(iq))
+            raise BridgeError("busy", "the IQ session just ended")
+        iq = iq[-min(max(count, 256), 65536):]
+        return pack_frame({"kind": "iq", "seq": self.seq, "t": time.time(),
+                           "center": self.settings["center"],
+                           "sample_rate": self.settings["sample_rate"], "count": len(iq),
+                           "tuned_offset": 0, "settings": self.settings}, encode_iq(iq))
+
+    def _send(self, level: np.ndarray, seq: int, **header: Any) -> None:
+        now = time.time()
+        self.seq = seq
+        self._sent.append(now)
+        self.send_spectrum(spectrum_frame(level, settings=self.settings, seq=seq, t=now,
+                                        dropped=self.dropped, **header))
 
     # ---------------------------------------------------------------- recording
     def record_start(self, max_seconds: float) -> dict[str, Any]:
-        if self.state != "iq":
-            raise BridgeError("busy", "record.start needs a running IQ session (sweep recordings are made by the page)")
-        if self._rec is not None:
-            raise BridgeError("busy", "already recording")
-        max_seconds = float(max_seconds)
-        if not 0 < max_seconds <= 3600:
-            raise BridgeError("bad_request", "max_seconds must be between 0 and 3600")
-        sr = float(self.settings["sample_rate"])
+        self._require_iq("record.start")
+        # arithmetic and a free-space check only: no board involved
         try:
-            est = self.dev.estimate_capture(sr, duration=max_seconds, path=self.record_dir)
+            est = self.device.estimate(self.settings["sample_rate"], max_seconds, self.record_dir)
         except Exception as e:
             raise BridgeError("environment", str(e)) from e
-        os.makedirs(self.record_dir, exist_ok=True)
-        path = os.path.join(self.record_dir, time.strftime("hackrf-%Y-%m-%d-%H-%M-%S") + ".iq")
-        fh = open(path, "wb")
-        with self._lock:
-            self._rec = Recording(path=path, fh=fh, started=time.time(), sample_rate=sr, max_seconds=max_seconds, settings=dict(self.settings))
-        self.emit("record", self.record_status())
-        self.emit("log", {"level": "info", "text": f"recording to {path} (≤ {max_seconds:.0f} s, ~{est['total_bytes']/1e6:.0f} MB)"})
-        return self.record_status()
+        with self._rec_lock:
+            # The session closes this under the same lock, so a recording can
+            # never slip past its end and into the next one.
+            if not self._recordable:
+                raise BridgeError("busy", "the IQ session just ended")
+            if self._rec is not None:
+                raise BridgeError("busy", "already recording")
+            try:
+                self._rec = rec = Recorder(self.record_dir, self.settings, max_seconds)
+            except OSError as e:
+                raise BridgeError("environment", f"can't write there: {e}") from e
+            self._rec_told = time.monotonic()
+        self.emit("record", rec.status(True))
+        self._log(f"recording to {rec.path} (at most {max_seconds:.0f} s, "
+                  f"~{est['total_bytes'] / 1e6:.0f} MB)")
+        return rec.status(True)
+
+    def _record(self, block: np.ndarray, recorded: list[Recorder]) -> None:
+        rec = self._rec
+        if rec is None:
+            return
+        if rec not in recorded:
+            recorded.append(rec)
+        try:
+            rec.write(block)
+        except OSError as e:                        # disk full: lose the recording, not the view
+            self.record_stop()
+            self._log(f"recording stopped: {e}", "error")
+            return
+        if rec.full:
+            self.record_stop()
+        elif time.monotonic() - self._rec_told >= 1.0:
+            self._rec_told = time.monotonic()
+            self.emit("record", rec.status(True))
+
+    def _end_recording(self) -> None:
+        with self._rec_lock:
+            self._recordable = False
+        self.record_stop()
 
     def record_stop(self) -> dict[str, Any]:
-        with self._lock:
+        with self._rec_lock:
             rec, self._rec = self._rec, None
         if rec is None:
             return {"active": False}
-        rec.fh.close()
-        seconds = rec.bytes / (2 * rec.sample_rate)
         try:
-            from hackrfpy.sigmf import write_sigmf_meta  # type: ignore
-            write_sigmf_meta(rec.path, rec.settings["center"], rec.sample_rate, lna=rec.settings.get("lna"), vga=rec.settings.get("vga"), amp=rec.settings.get("amp"), extra={"hackrf-web:bridge": True})
-        except Exception as e:
-            _write_minimal_sigmf(rec, e)
-        d = {"active": False, "path": rec.path, "bytes": rec.bytes, "seconds": round(seconds, 3)}
+            rec.close()
+        except OSError as e:
+            self._log(f"closing {rec.path}: {e}", "error")
+        d = rec.status(False)
         self.emit("record", d)
-        self.emit("log", {"level": "info", "text": f"recorded {rec.bytes/1e6:.1f} MB ({seconds:.1f} s) → {rec.path}"})
+        self._log(f"recorded {d['bytes'] / 1e6:.1f} MB ({d['seconds']:.1f} s) → {rec.path}")
         return d
 
     def record_status(self) -> dict[str, Any]:
-        with self._lock:
-            rec = self._rec
-        if rec is None:
-            return {"active": False}
-        return {"active": True, "path": rec.path, "bytes": rec.bytes, "seconds": round(time.time() - rec.started, 1), "max_seconds": rec.max_seconds}
+        rec = self._rec
+        return rec.status(True) if rec is not None else {"active": False}
 
     # ---------------------------------------------------------------- transmit
-    def tx_tone(self, p: dict[str, Any]) -> dict[str, Any]:
+    def tx_tone(self, p: dict[str, Any], owner: object = None) -> Wait:
         if not self.allow_tx:
-            raise BridgeError("not_allowed", "transmit is disabled: start the bridge with --allow-tx")
-        if not p.get("confirm") is True:
+            raise BridgeError("not_allowed",
+                              "transmit is disabled: start the bridge with --allow-tx")
+        if p.get("confirm") is not True:
             raise BridgeError("not_allowed", "tx.tone needs confirm: true")
-        dur = p.get("duration")
-        if dur is None or not 0 < float(dur) <= self.tx_max_seconds:
-            raise BridgeError("bad_request", f"duration is required and must be ≤ {self.tx_max_seconds} s")
-        self.require_idle("tx.tone")
-        freq, sr = float(p.get("freq", 433.92e6)), float(p.get("sample_rate", 2e6))
-        txvga, amplitude, amp = int(p.get("txvga", 0)), int(p.get("amplitude", 64)), bool(p.get("amp", False))
-        try:
-            self.dev.set_mode("tx")
-            handle = self.dev.transmit_cw(freq, sr, amplitude=amplitude, txvga=txvga, amp=amp, duration=float(dur))
-        except Exception as e:
-            try:
-                self.dev.set_mode("rx")
-            except Exception:
-                pass
-            raise BridgeError(_code_for(e), str(e)) from e
-        self._tx = handle
-        self.mode = "tx"
-        self.settings = {"mode": "tx", "freq": freq, "sample_rate": sr, "txvga": txvga, "amplitude": amplitude, "amp": amp, "duration": float(dur)}
-        self.since = time.time()
-        self._set_state("tx")
-        self.emit("log", {"level": "warn", "text": f"TRANSMITTING {freq/1e6:.4f} MHz txvga {txvga} amp {int(amp)} for {float(dur):.0f} s"})
-        self.loop.create_task(self._tx_watch(handle, float(dur)))
-        return {"state": "tx", "settings": self.settings}
+        # Everything is checked here, before a job exists. The frequency and
+        # duration have no defaults: transmitting is never a guess.
+        want = {"freq": number(p, "freq", *FREQ),
+                "duration": number(p, "duration", 0.1, self.tx_max_seconds),
+                "sample_rate": number(p, "sample_rate", 2e6, 20e6, 2e6),
+                "txvga": integer(p, "txvga", 0, C.TXVGA_GAIN[1], 0),
+                "amplitude": integer(p, "amplitude", 0, 127, 64), "amp": switch(p, "amp")}
+        return self._launch("tx.tone", "tx", self._tone, want, owner)
 
-    async def _tx_watch(self, handle: Any, duration: float) -> None:
-        end = time.time() + duration
-        while self.state == "tx" and self._tx is handle:
-            left = end - time.time()
-            alive = handle is not None and getattr(handle, "is_alive", lambda: False)()
-            self.emit("tx", {"on": True, "freq": self.settings.get("freq"), "seconds_left": max(0.0, round(left, 1))})
-            if left <= 0 or not alive:
-                break
-            await asyncio.sleep(1.0)
-        if self._tx is handle:
-            self.tx_stop()
-
-    def tx_stop(self) -> dict[str, Any]:
-        h, self._tx = self._tx, None
-        if h is not None:
-            try:
-                h.stop()
-            except Exception:
-                pass
+    def _tone(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
+        dev.set_mode("tx")
         try:
-            self.dev.set_mode("rx")
-        except Exception:
-            pass
-        if self.state == "tx":
+            for last in [False] * (TX_BUSY_TRIES - 1) + [True]:
+                if job.stop.is_set():
+                    raise BridgeError("busy", "stopped before it began")
+                error = self._transmit(dev, job, p)
+                if error is None:
+                    return
+                if last or job.started.done() or not _is_busy(error):
+                    raise RuntimeError(error)
+                job.stop.wait(0.25)
+        finally:
+            dev.set_mode("rx")
+
+    def _transmit(self, dev: Any, job: Job, p: dict[str, Any]) -> str | None:
+        """One attempt, start to finish. None if it ended as it should, else the reason."""
+        # No duration here on purpose: with one, transmit_cw() blocks until the
+        # tone is over and returns nothing that could stop it.
+        handle = dev.transmit_cw(p["freq"], p["sample_rate"], amplitude=p["amplitude"],
+                                 txvga=p["txvga"], amp=p["amp"])
+        launched = time.monotonic()
+        end = launched + p["duration"]
+        job.force = handle.stop
+        try:
+            used: dict[str, Any] = dict(dev.last_params or {})
+            s = {"mode": "tx", "freq": used.get("freq"), "sample_rate": used.get("sample_rate"),
+                 "txvga": used.get("txvga"), "amplitude": used.get("cw"),
+                 "amp": bool(used.get("amp")), "duration": p["duration"]}
+            # Say "on air" from the moment it could be. The reply waits a little
+            # longer, for a child that is going to fail to have failed.
+            self._began(job, s)
+            told = 0.0
+            while (left := end - time.monotonic()) > 0 and handle.is_alive():
+                now = time.monotonic()
+                if now - told >= 1.0:
+                    told = now
+                    self.emit("tx", {"on": True, "freq": s["freq"], "seconds_left": round(left, 1)})
+                if now - launched >= TX_SETTLE and not job.started.done():
+                    self._announce_tone(job, s)
+                if job.stop.wait(min(0.05, left)):
+                    break
+            died = not handle.is_alive() and not job.stop.is_set()
+        finally:
+            _, err, rc = handle.stop()
             self.emit("tx", {"on": False})
-            self._set_state("idle", reason="transmit ended")
-        return {"state": "idle"}
+        if died:
+            return (err.decode(errors="replace").strip()
+                    or f"hackrf_transfer ended early (code {rc})")
+        if not job.started.done():                  # over before the settling time
+            if job.stop.is_set():
+                raise RuntimeError("stopped")       # _run says so in the reply
+            self._announce_tone(job, s)
+        return None
+
+    def _announce_tone(self, job: Job, s: dict[str, Any]) -> None:
+        job.started.set_result(s)
+        self._log(f"TRANSMITTING {s['freq'] / 1e6:.4f} MHz, txvga {s['txvga']} amplitude "
+                  f"{s['amplitude']} amp {int(s['amp'])}, at most {s['duration']:g} s", "warn")
 
 
-def _snap(v: float, lo: int, hi: int, step: int) -> int:
-    return int(min(hi, max(lo, round(v / step) * step)))
+def _gains(p: dict[str, Any]) -> dict[str, Any]:
+    return {"lna": integer(p, "lna", C.LNA_GAIN[0], C.LNA_GAIN[1], C.RECOMMENDED_LNA),
+            "vga": integer(p, "vga", C.VGA_GAIN[0], C.VGA_GAIN[1], C.RECOMMENDED_VGA),
+            "amp": switch(p, "amp")}
+
+
+def _is_busy(text: str) -> bool:
+    return "Resource busy" in text or "(-1000)" in text
 
 
 def _code_for(e: Exception) -> str:
-    n = type(e).__name__
-    s = str(e).lower()
-    if "busy" in s or "resource busy" in s:
+    n, s = type(e).__name__, str(e).lower()
+    if "busy" in s:
         return "device_busy"
-    if "no hackrf" in s or "not found" in s and "board" in s:
+    if "no hackrf" in s or ("not found" in s and "board" in s):
         return "device_missing"
-    return {"HackRFValueError": "bad_request", "HackRFModeError": "not_allowed", "HackRFEnvironmentError": "environment", "HackRFDeviceError": "device_missing"}.get(n, "internal")
-
-
-def _write_minimal_sigmf(rec: Recording, err: Exception) -> None:
-    import json
-    base = os.path.splitext(rec.path)[0]
-    meta = {"global": {"core:datatype": "ci8", "core:sample_rate": rec.sample_rate, "core:hw": "HackRF One", "core:recorder": "hackrf-web", "core:version": "1.0.0", "hackrf-web:note": f"hackrfpy.sigmf unavailable ({err})"},
-            "captures": [{"core:sample_start": 0, "core:frequency": rec.settings.get("center"), "core:datetime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(rec.started))}], "annotations": []}
-    with open(base + ".sigmf-meta", "w") as fh:
-        json.dump(meta, fh, indent=2)
+    return {"HackRFValueError": "bad_request", "ValueError": "bad_request",
+            "TypeError": "bad_request", "HackRFModeError": "not_allowed",
+            "HackRFEnvironmentError": "environment",
+            "HackRFDeviceError": "device_missing"}.get(n, "internal")

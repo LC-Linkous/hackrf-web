@@ -55,7 +55,7 @@ def main(out: str) -> None:
         d = site / slug
         d.mkdir(parents=True, exist_ok=True)
         (d / "index.html").write_text(TEMPLATE.format(title=html.escape(label), nav=nav.replace(f'href="../{slug}/"', f'href="../{slug}/" aria-current="page"'), body=body, src=name), encoding="utf-8")
-        print("rendered", name, "→", d / "index.html")
+        print("rendered", name, "to", d / "index.html")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,122 @@
+"""Stub hackrf_transfer: int8 I/Q at the requested rate, or a pretend tone.
+
+A tenth of a second of signal is made once and repeated: computing every
+sample live could not keep up at 20 Msps. Each signal completes whole cycles
+in that time, so there is no click at the seam. Nothing is ever transmitted.
+"""
+# SPDX-License-Identifier: GPL-2.0-only
+from __future__ import annotations
+
+import os
+import sys
+import time
+
+import numpy as np
+
+from .common import SIGNALS, Unplug, keyed_on, on_interrupt, open_board, parser, write_all
+
+NOISE_CODES = 0.8          # rms per I and Q, in ADC codes: about -75 dBFS in 2048 bins
+DC = 0.02                  # the centre spike every HackRF has
+CHUNK = 262144             # bytes per write, as the real tool
+MAX_TX_SECONDS = 600       # never outlive a parent that forgot us
+
+
+def synth(freq: float, rate: float, seed: int = 0) -> tuple[bytes, bytes]:
+    """Return a loop of int8 I/Q with the keyed transmitter off, and on."""
+    n = int(round(rate / 10))
+    t = np.arange(n) / rate
+    rng = np.random.default_rng(seed)
+    base = np.full(n, DC, dtype=np.complex128)
+    keyed = np.zeros(n, dtype=np.complex128)
+    for fc, level, kind, bw in SIGNALS:
+        off = round((fc - freq) / 10) * 10.0          # whole cycles per loop
+        if abs(off) >= rate / 2:                      # the baseband filter's job
+            continue
+        phase = 2 * np.pi * off * t
+        if kind in ("wfm", "nfm"):
+            dev = 75e3 if kind == "wfm" else 2.5e3
+            audio = np.sin(2 * np.pi * 1e3 * t) + 0.5 * np.sin(2 * np.pi * 3.3e3 * t)
+            phase += 2 * np.pi * (dev / 1.5) * np.cumsum(audio) / rate
+        elif kind == "wide":
+            phase += rng.uniform(0, 2 * np.pi, n)
+        x = 10 ** (level / 20) * np.exp(1j * phase)
+        if kind == "ook":
+            keyed += x
+        else:
+            base += x
+    noise = NOISE_CODES * (rng.standard_normal(n) + 1j * rng.standard_normal(n))
+
+    def pack(x: np.ndarray) -> bytes:
+        codes = np.empty(2 * n)
+        y = x * 128 + noise
+        codes[0::2], codes[1::2] = y.real, y.imag
+        return np.clip(np.rint(codes), -128, 127).astype(np.int8).tobytes()
+
+    off_loop = pack(base)
+    return off_loop, pack(base + keyed) if keyed.any() else off_loop
+
+
+def main() -> None:
+    ap = parser("hackrf_transfer")
+    ap.add_argument("-r", dest="rx")
+    ap.add_argument("-c", dest="cw", type=int)
+    ap.add_argument("-f", dest="freq", type=int, default=900_000_000)
+    ap.add_argument("-s", dest="rate", type=int, default=10_000_000)
+    ap.add_argument("-n", dest="count", type=int)
+    ap.add_argument("-B", dest="stats", action="store_true")
+    for name in ("-l", "-g", "-x", "-a", "-b", "-p"):
+        ap.add_argument(name, type=int)
+    if "-h" in sys.argv[1:]:
+        # hackrfpy looks for "[-B]" here to learn that overruns can be counted
+        print("Usage:\n\t[-B] # Print buffer statistics during transfer")
+        return
+    args = ap.parse_args()
+    if (args.rx is None) == (args.cw is None):
+        ap.error("this stub needs either -r (receive) or -c (tone)")
+    open_board(args)
+    unplug = Unplug("hackrf_transfer")
+
+    if args.cw is not None:
+        if not 0 <= args.cw <= 127:
+            ap.error("the amplitude must be 0 to 127")
+        on_interrupt(lambda: None)
+        end = time.monotonic() + MAX_TX_SECONDS
+        while time.monotonic() < end:
+            unplug.check()
+            time.sleep(0.05)
+        return
+
+    sent = overruns = 0
+
+    def summary() -> None:
+        if args.stats:
+            sys.stderr.write(f"Transfer statistics:\n{sent} bytes transferred by M0\n"
+                             f"{sent} bytes transferred by M4\n"
+                             f"{overruns} overruns, longest 0 bytes\n")
+
+    on_interrupt(summary)
+    off_loop, on_loop = (memoryview(b) for b in synth(args.freq, args.rate))
+    fd = (sys.stdout.fileno() if args.rx == "-" else
+          os.open(args.rx, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)))
+    total = None if args.count is None else 2 * args.count
+    pos, t0, clocked = 0, time.monotonic(), 0
+    while total is None or sent < total:
+        unplug.check()
+        take = min(CHUNK, len(off_loop) - pos)
+        if total is not None:
+            take = min(take, total - sent)
+        write_all(fd, (on_loop if keyed_on() else off_loop)[pos:pos + take])
+        pos = (pos + take) % len(off_loop)
+        sent += take
+        clocked += take
+        ahead = t0 + clocked / (2 * args.rate) - time.monotonic()
+        if ahead > 0:
+            time.sleep(ahead)
+        elif ahead < -0.25:            # the reader fell behind; a board would drop
+            overruns += 1
+            t0, clocked = time.monotonic(), 0
+    summary()
+
+
+if __name__ == "__main__":
+    main()

@@ -6,3 +6,7 @@ bridge/*.egg-info
 bridge/src/hackrf_web/web/
 *.iq
 *.sigmf-meta
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

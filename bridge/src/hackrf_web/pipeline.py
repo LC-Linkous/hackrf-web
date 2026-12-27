@@ -1,0 +1,127 @@
+"""The IQ pipeline: hackrfpy blocks in, sdr_dsp stages and taps along the way.
+
+    source -> [record] -> [latest] -> [health] -> dc removal -> [spectrum]
+
+The recorder comes first so that a recording is always the raw stream. No math
+happens in this file: it decides when sdr_dsp runs, and on which samples.
+"""
+# SPDX-License-Identifier: GPL-2.0-only
+from __future__ import annotations
+
+import time
+from typing import Any, Callable, Iterator
+
+import numpy as np
+from sdr_dsp.core import capture_health, remove_dc
+from sdr_dsp.stream import Pipeline, StreamingPSD
+
+BLOCK = 65536                   # samples per read
+HEALTH_SAMPLES = 262144         # contiguous samples per health check
+HEALTH_EVERY = 2.0              # seconds
+
+
+class HackRFSource:
+    """An sdr_dsp IQSource over hackrfpy's PersistentReceiver."""
+
+    def __init__(self, rx: Any, sample_rate: float, center_freq: float,
+                 block_size: int = BLOCK) -> None:
+        self.rx = rx
+        self.sample_rate = float(sample_rate)
+        self.center_freq = float(center_freq)
+        self.block_size = int(block_size)
+
+    def blocks(self) -> Iterator[np.ndarray]:
+        while True:
+            block = self.rx.read(self.block_size)
+            if len(block):
+                yield block
+            if len(block) < self.block_size:
+                return                              # the stream ended
+
+    def __repr__(self) -> str:
+        return (f"HackRFSource({self.center_freq / 1e6:g} MHz, "
+                f"{self.sample_rate / 1e6:g} Msps, blocks of {self.block_size})")
+
+
+class DcRemoval:
+    """remove_dc, with a switch that can be flipped while running."""
+
+    def __init__(self, on: bool = False) -> None:
+        self.on = on
+
+    def __call__(self, block: np.ndarray) -> np.ndarray:
+        return remove_dc(block) if self.on else block
+
+
+class SpectrumTap:
+    """Hands on_spectrum a dBFS spectrum at most `fps` times a second.
+
+    Each one is psd() over avg * nfft contiguous samples. Only those samples
+    are transformed: doing every sample of a 20 Msps stream would take most of
+    a core to make spectra nobody sees.
+    """
+
+    def __init__(self, nfft: int, avg: int, fps: float, sample_rate: float,
+                 on_spectrum: Callable[[np.ndarray], None]) -> None:
+        self.psd = StreamingPSD(nfft=nfft, avg=avg, window="hann", scaling="dbfs",
+                                sample_rate=sample_rate)
+        self.need = nfft * avg
+        self.period = 1.0 / fps
+        self.on_spectrum = on_spectrum
+        self.skipped = 0                # blocks that no spectrum used
+        self._have = 0
+        self._due = 0.0
+
+    def __call__(self, block: np.ndarray) -> None:
+        now = time.monotonic()
+        if not self._have and now < self._due:
+            self.skipped += 1
+            return
+        part = block[:self.need - self._have]
+        self._have += len(part)
+        out = self.psd(part)
+        if out is None:
+            return
+        self._have = 0
+        # keep to the beat, unless we have fallen a whole frame behind
+        self._due = max(self._due + self.period, now)
+        self.on_spectrum(out)
+
+
+class HealthTap:
+    """Runs capture_health on a fresh stretch of the raw stream every 2 s.
+
+    No channel width is passed. The bridge can't know which part of the span
+    matters, and a check around the centre would measure the DC spike. So
+    channel_excess_db stays None and "no_carrier" is never returned.
+    """
+
+    def __init__(self, sample_rate: float) -> None:
+        self.sample_rate = sample_rate
+        self.last: dict[str, Any] | None = None
+        self._parts: list[np.ndarray] = []
+        self._have = 0
+        self._due = 0.0
+
+    def __call__(self, block: np.ndarray) -> None:
+        now = time.monotonic()
+        if not self._have and now < self._due:
+            return
+        self._parts.append(block)
+        self._have += len(block)
+        if self._have < HEALTH_SAMPLES:
+            return
+        self.last = capture_health(np.concatenate(self._parts), sample_rate=self.sample_rate)
+        self._parts, self._have = [], 0
+        self._due = now + HEALTH_EVERY
+
+
+def build(source: HackRFSource, *, record: Callable[[np.ndarray], None],
+          latest: Callable[[np.ndarray], None], health: HealthTap, dc: DcRemoval,
+          spectrum: SpectrumTap) -> Pipeline:
+    return (Pipeline(source)
+            .tap(record, "record")
+            .tap(latest, "latest block (snapshots)")
+            .tap(health, "health")
+            .add(dc, "dc removal")
+            .tap(spectrum, "spectrum"))

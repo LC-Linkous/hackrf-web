@@ -10,8 +10,16 @@ export function fmtHz(f, digits = 3) {
   if (f >= 1e3) return (f / 1e3).toFixed(1) + ' kHz';
   return f.toFixed(0) + ' Hz';
 }
-/** Short axis label: drop trailing zeros ("1.5 GHz", "200 MHz"). */
-export const fmtAxis = f => fmtHz(f).replace(/\.?0+ (\w)/, ' $1');
+const UNITS = [[1e9, 'GHz'], [1e6, 'MHz'], [1e3, 'kHz'], [1, 'Hz']];
+/** A frequency with just enough decimals to tell apart two that are `res` Hz apart. */
+export function fmtHzTo(f, res) {
+  if (!Number.isFinite(f)) return '—';
+  const [div, name] = UNITS.find(([d]) => Math.abs(f) >= d) || UNITS[3];
+  const digits = res > 0 ? Math.ceil(-Math.log10(res / div) - 1e-9) : 0;
+  return `${(f / div).toFixed(Math.min(9, Math.max(0, digits)))} ${name}`;
+}
+/** A frequency someone chose: exact to the hertz, without trailing zeros ("98.1 MHz"). */
+export const fmtHzExact = f => fmtHzTo(f, 1).replace(/(\.\d*?)0+ /, '$1 ').replace('. ', ' ');
 export const fmtDbm = (v, unit = "dBFS") => (Number.isFinite(v) ? v.toFixed(1) : "—") + " " + unit;
 
 export function nearestIndex(freqs, fHz) {
@@ -42,10 +50,25 @@ export function findPeaks(dbm, { count = 4, minSep = 5, minAbove = 10 } = {}) {
   return out;
 }
 
-/** Channel power over [i0, i1]: sum of mW per point (no bandwidth normalisation). */
-export function channelPowerDbm(dbm, i0, i1) {
-  let mw = 0; for (let i = i0; i <= i1; i++) mw += Math.pow(10, dbm[i] / 10);
-  return 10 * Math.log10(mw);
+/**
+ * Power over bins i0..i1. enbw is the window's noise bandwidth in bins: a windowed
+ * FFT spreads each signal over neighbouring bins, so a plain sum counts it enbw times.
+ */
+export function bandPower(level, i0, i1, enbw = 1) {
+  let p = 0; for (let i = i0; i <= i1; i++) p += Math.pow(10, level[i] / 10);
+  return 10 * Math.log10(p / enbw);
+}
+
+/** Squeeze levels into at most n columns, keeping the strongest bin in each. */
+export function peakColumns(level, n) {
+  const m = level.length; if (m <= n) return Float32Array.from(level);
+  const out = new Float32Array(n);
+  for (let c = 0; c < n; c++) {
+    let v = -Infinity; const end = Math.floor((c + 1) * m / n);
+    for (let i = Math.floor(c * m / n); i < end; i++) if (level[i] > v) v = level[i];
+    out[c] = v;
+  }
+  return out;
 }
 
 /** Running combine helpers for page-side max/min hold and averaging. */

@@ -5,6 +5,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import { LIMITS, snapGain } from './models.js';
 
+// hackrf_sweep's levels are on a scale of their own: comparable with each other,
+// not with IQ mode's dBFS.
+const UNIT_LABEL = { 'dB(hackrf_sweep)': 'dB' };
+
 export class HackRF {
   constructor(link) {
     this.link = link;
@@ -21,8 +25,10 @@ export class HackRF {
     this.hello = this.link.hello;
     const st = await this.link.call('session.status');
     this.state = st.state; this.mode = st.mode; this.settings = st.settings || {};
-    this.preflightReport = st.state === 'idle' ? await this.link.call('device.preflight') : null;
-    return { status: st, preflight: this.preflightReport };
+    let problem = null; this.preflightReport = null;
+    // A preflight that can't run is worth showing, not a reason to give up on the bridge.
+    if (st.state === 'idle') try { this.preflightReport = await this.link.call('device.preflight'); } catch (e) { if (e.message === 'bridge disconnected') throw e; problem = e.message; }
+    return { status: st, preflight: this.preflightReport, problem };
   }
   preflight() { return this.link.call('device.preflight'); }
   detect() { return this.link.call('device.detect'); }
@@ -30,12 +36,12 @@ export class HackRF {
   status() { return this.link.call('session.status'); }
 
   /** hackrf_sweep: f_min/f_max in Hz; bin_width Hz or null for the tool's default. */
-  startSweep({ f_min, f_max, bin_width = null, lna = 16, vga = 20, amp = false }) {
+  startSweep({ f_min, f_max, bin_width = null, lna = 32, vga = 28, amp = false }) {
     f_min = Math.max(LIMITS.freqMin, Math.min(LIMITS.freqMax, f_min)); f_max = Math.max(LIMITS.freqMin, Math.min(LIMITS.freqMax, f_max));
     return this.link.call('session.start', { mode: 'sweep', f_min, f_max, bin_width, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp });
   }
   /** hackrf_transfer -r -: centre/sample_rate in Hz; the bridge does the FFT. */
-  startIq({ center, sample_rate, fft_size = 2048, avg = 4, lna = 16, vga = 20, amp = false }) {
+  startIq({ center, sample_rate, fft_size = 2048, avg = 4, lna = 32, vga = 28, amp = false }) {
     center = Math.max(LIMITS.freqMin, Math.min(LIMITS.freqMax, center)); sample_rate = Math.max(LIMITS.srMin, Math.min(LIMITS.srMax, sample_rate));
     return this.link.call('session.start', { mode: 'iq', center, sample_rate, fft_size, avg, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp });
   }
@@ -52,9 +58,12 @@ export class HackRF {
   raw(method, params) { return this.link.call(method, params); }
 }
 
-/** Turn a spectrum frame into the sweep shape the plots use: { start, stop, pts, f, dbm }. */
+/**
+ * Turn a spectrum frame into the sweep shape the plots use. start and stop are the
+ * outer edges of the first and last bins, so bin i is centred half a bin further in.
+ */
 export function frameToSweep(fr) {
   const pts = fr.points, f = new Float64Array(pts), bw = (fr.stop - fr.start) / pts;
   for (let i = 0; i < pts; i++) f[i] = fr.start + bw * (i + 0.5);
-  return { start: fr.start, stop: fr.stop, pts, f, dbm: fr.level, t: fr.t * 1000, seq: fr.seq, mode: fr.mode, unit: fr.level_unit || 'dBFS', settings: fr.settings, dropped: fr.dropped || 0, ms: 0, method: fr.mode };
+  return { start: fr.start, stop: fr.stop, pts, f, dbm: fr.level, t: fr.t * 1000, seq: fr.seq, mode: fr.mode, unit: UNIT_LABEL[fr.unit] || fr.unit || fr.level_unit || 'dB', binWidth: bw, enbw: fr.rbw ? fr.rbw / bw : 1, dcRemoved: !!fr.dc_removed, settings: fr.settings, dropped: fr.dropped || 0, ms: 0, method: fr.mode };
 }

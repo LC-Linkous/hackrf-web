@@ -30,6 +30,8 @@ select { font-family: var(--font); }
 .row.check > input[type=number] { flex: 0 0 auto; width: 64px; padding: 3px 6px; }
 .row .suffix { color: var(--ink-2); font-size: .85rem; white-space: nowrap; }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.two-col > * { min-width: 0; }
+.two-col input { width: 100%; min-width: 0; box-sizing: border-box; }
 .stack { display: flex; flex-direction: column; gap: 6px; }
 .radios label { display: flex; align-items: center; gap: 8px; font-size: .92rem; margin: 0; color: var(--ink); cursor: pointer; }
 .radios input[type=radio] { width: auto; flex: 0 0 auto; margin: 0; accent-color: var(--accent); }

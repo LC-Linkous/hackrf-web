@@ -1,172 +1,254 @@
 # The bridge protocol
 
-hackrf-web is two programs: a static page (this repo's `web/`, served from
-GitHub Pages or by the bridge itself) and the **bridge**, a small Python
-process on the computer the HackRF is plugged into. The bridge is the only
-thing that touches the device, and it does so through
-[hackrfpy](https://github.com/LC-Linkous/hackRF_python), which in turn runs
-the `hackrf-tools` binaries as child processes. The page never sees a binary,
-an argv, or a raw sample stream it did not ask for.
+The contract between the page (`web/js/device/`) and the bridge (`bridge/`).
+Everything down to [Planned](#planned) exists and works as written in
+hackrf-web 0.3.0.dev0. `hello.protocol` is 1; it becomes 2 when the planned
+part is done.
 
-This document is the contract between the two. The Python (`bridge/`) and
-JavaScript (`web/js/device/`) sides are both written to it.
+The bridge is a small Python program on the computer the HackRF is plugged
+into. It reaches the board through
+[hackrfpy](https://github.com/LC-Linkous/hackRF_python), which runs the
+`hackrf-tools` programs, and it does its signal math with
+[sdr_dsp](https://github.com/LC-Linkous/sdr_dsp_python).
 
 ```
   page ──── WebSocket ws://127.0.0.1:8765/?token=… ────► bridge ──► hackrfpy ──► hackrf_sweep
-       ◄─── JSON replies, JSON events, binary frames ────        ──► hackrf_transfer
+       ◄─── JSON replies, JSON events, binary frames ────    │               ──► hackrf_transfer
+                                                             └──► sdr_dsp  (spectrum, health, DC)
 ```
 
 ## Transport
 
-- WebSocket, loopback only. The bridge binds `127.0.0.1` and never another
-  address. The port defaults to 8765 (`--port`).
-- A **token** is generated per launch and printed. The page sends it as the
-  `token` query parameter on the WebSocket URL; any other token is closed
-  with code 4401 before the first message. The bridge opens the page with the
-  token in the URL fragment (`#bridge=127.0.0.1:8765&token=…`); fragments are
-  never sent to any server.
-- The bridge answers an HTTP `GET /` on the same port with the page (option
-  B in the README) and `GET /healthz` with `{ "tool": "hackrf-web", "version": … }`.
-  It answers CORS preflights with `Access-Control-Allow-Private-Network: true`
-  so a page on an https origin may reach loopback under Chrome's private
-  network access rules.
+- The bridge listens on `127.0.0.1` only. The port is 8765 unless `--port`
+  says otherwise.
+- A **token** is made at each launch. The page sends it as the `token` query
+  parameter; anything else gets HTTP 401. The bridge opens the page with
+  `#bridge=127.0.0.1:8765&token=…`; browsers never send that part of an
+  address to a server.
+- A browser also has to come from an accepted **origin**: the published page,
+  any page served from this computer over http, or one named with
+  `--allow-origin`. Others get HTTP 403, and so does a request whose `Host` is
+  not this computer. Programs that send no `Origin` need only the token.
+- `GET /` serves the page. `GET /healthz` answers
+  `{ "tool", "version", "protocol" }` and nothing about the board or transmit.
+- A page may send messages of up to 64 KiB. Binary frames can be large (4 bytes
+  per bin, and a very wide sweep has hundreds of thousands of bins).
 
 ## Messages
 
-Text frames are JSON. There are three shapes:
+Text frames are JSON, in three shapes:
 
 ```jsonc
-// call (page → bridge)
-{ "id": 7, "method": "session.start", "params": { … } }
-// reply (bridge → page)
-{ "id": 7, "result": { … } }
-{ "id": 7, "error": { "code": "device_busy", "message": "…", "detail": { … } } }
-// event (bridge → page, unsolicited)
-{ "event": "session", "data": { "state": "sweep", … } }
+{ "id": 7, "method": "session.start", "params": { … } }                        // call, from the page
+{ "id": 7, "result": { … } }                                                   // reply
+{ "id": 7, "error": { "code": "device_busy", "message": "…", "detail": null } }
+{ "event": "session", "data": { "state": "sweep", … } }                        // event
 ```
 
-`id` is any JSON value the page chooses; it is echoed back unchanged. Calls
-are answered in order per connection, but a long call (a `tx.tone` with a
-duration, say) does not block events.
+`id` is any JSON value; it comes back unchanged. A message that can't be read
+is answered with `bad_request` and `id: null`.
 
-Error codes: `bad_request`, `not_allowed` (TX without `--allow-tx`, a call
-that needs `confirm: true`), `busy` (a session is running and this call needs
-idle), `device_busy` (another program holds the HackRF), `device_missing`,
-`device_unresponsive`, `environment` (tools missing, disk full), `internal`.
+**Order.** Starts and stops take effect in the order they are sent, so a stop
+always ends a start sent before it. Replies can come back in another order: a
+slow call does not hold up a quick one. Match them by `id`.
 
-### Binary frames
+**Values are checked, not converted.** `"5"` is not a number, `"false"` is not
+a switch, and a value out of range is refused with `bad_request`. Leaving a
+value out gives its default, where the tables below name one.
 
-Spectrum frames and IQ snapshots are binary so the page can hand them to a
-typed array without parsing. Layout: a 4-byte little-endian `uint32` header
-length, that many bytes of UTF-8 JSON header, then the payload.
+**Waiting calls.** One page may have 32 calls waiting for a reply. More are
+refused with `busy`, except stops, which always get through.
 
+| Error code | Meaning |
+|---|---|
+| `bad_request` | unknown method, or a value that is missing or not allowed |
+| `not_allowed` | transmit without `--allow-tx` or without `confirm: true` |
+| `busy` | the call needs an idle bridge and a session is running, or the other way round |
+| `device_busy` | another program is using the HackRF |
+| `device_missing` | no board found, or it went away |
+| `device_unresponsive` | no data within 30 s, or a process that would not end |
+| `environment` | tools missing, disk full, folder not writable |
+| `internal` | a bug; please report it |
+
+## Binary frames
+
+A 4-byte little-endian `uint32` with the header's length, the header as UTF-8
+JSON, then the payload.
+
+**Spectrum**, payload `Float32Array[points]`, one level per bin in ascending
+frequency:
+
+```jsonc
+{ "kind": "spectrum", "seq": 120, "t": 1760731200.123,
+  "start": 94098046.875, "stop": 102098046.875, "points": 2048, "bin_width": 3906.25,
+  "unit": "dBFS",           // see Units
+  "level_unit": "dBFS",     // the 0.1 name; always "dBFS". Read `unit`
+  "mode": "iq", "settings": { … },
+  "dropped": 0,             // passes or blocks not shown since the session began
+  "rbw": 5859.375,          // Hz, IQ mode only
+  "tuned_offset": 0,        // IQ mode only; always 0 for now
+  "dc_removed": false }     // IQ mode only
 ```
-spectrum  header { "kind": "spectrum", "seq": 120, "t": 1760731200.123,
-                   "start": 88000000, "stop": 108000000, "points": 1024,
-                   "bin_width": 19531.25, "level_unit": "dBFS",
-                   "mode": "iq", "settings": { … }, "dropped": 0 }
-          payload Float32Array[points]       level per bin, ascending frequency
-iq        header { "kind": "iq", "seq": 3, "t": …, "center": 98100000,
-                   "sample_rate": 8000000, "count": 16384, "settings": { … } }
-          payload Int8Array[2*count]         interleaved I,Q as the HackRF sends them
+
+`start` and `stop` are the **outer edges** of the first and last bins, in both
+modes. Bin `i` is centred at `start + (i + 0.5) · bin_width`. An FFT's bins are
+centred on multiples of the bin width, so in IQ mode the edges sit half a bin
+below `center ± sample_rate / 2`, and bin `points / 2` is centred on `center`.
+
+**IQ snapshot**, payload `Int8Array[2 · count]`, interleaved I and Q as the
+HackRF sends them:
+
+```jsonc
+{ "kind": "iq", "seq": 3, "t": …, "center": 98100000, "sample_rate": 8000000,
+  "count": 16384, "tuned_offset": 0, "settings": { … } }
 ```
 
-`level_unit` is `dBFS` unless a calibration is loaded (not in v0.1); it is
-never silently `dBm`. In sweep mode the values are what `hackrf_sweep`
-prints, which are relative and depend on the gains; the unit string is still
-`dBFS` and the header carries the gains that produced them.
+A page that reads too slowly gets the newest spectrum, not a backlog. Replies,
+events and snapshots are never skipped, but a page that takes no data at all
+for 10 s is disconnected.
+
+### Units
+
+| Mode | `unit` | Meaning |
+|---|---|---|
+| iq | `dBFS` | power per bin of a Hann-windowed FFT; a full-scale complex tone reads 0 |
+| sweep | `dB(hackrf_sweep)` | what `hackrf_sweep` prints. Relative, depends on the gains, and not on the same scale as IQ mode |
 
 ## Calls
 
-### device
+### bridge and device
 
 | Method | Params | Result |
 |---|---|---|
-| `device.preflight` | — | hackrfpy's `preflight()` report: `tools`, `boards`, `tool_version`, `features`, `disk_free_bytes`, `problems[]`, plus `bridge` `{version, allow_tx, fake}` |
-| `device.detect` | — | hackrfpy's `detect()`: `found`, `ready`, `count`, `boards[]`, `problem` |
-| `device.info` | — | raw `hackrf_info` text |
+| `bridge.ping` | none | `{ t }` |
+| `device.preflight` | none | hackrfpy's `preflight()` report, plus `bridge` `{ version, protocol, allow_tx, fake, source, record_dir }` |
+| `device.detect` | none | hackrfpy's `detect()`: `found`, `ready`, `count`, `boards[]`, `problem` |
+| `device.info` | none | `{ text }`, the output of `hackrf_info` |
 
-`device.*` runs only in the `idle` state; `hackrf_info` needs the device.
+`device.*` needs an idle bridge: only one program at a time can use the board.
 
 ### session
 
-One session at a time. Every transition passes through `idle`; changing a
-setting while running is `session.stop` then `session.start`.
+One session at a time; every change goes through `idle`.
 
 | Method | Params | Notes |
 |---|---|---|
-| `session.start` | `mode: "sweep"`, `f_min`, `f_max` (Hz), `bin_width` (Hz, optional), `lna`, `vga`, `amp` | `hackrf_sweep`. Edges snap outward to whole MHz; the reply carries the snapped values and the gains as hackrfpy snapped them |
-| `session.start` | `mode: "iq"`, `center`, `sample_rate` (Hz), `fft_size` (256–8192), `lna`, `vga`, `amp`, `avg` (1–16) | `hackrf_transfer -r -`. The bridge decodes, windows (Hann), FFTs, averages and emits a spectrum frame at most `fps` times a second (default 12). Display blocks may be dropped; recorded bytes never are |
-| `session.stop` | — | Clean interrupt through hackrfpy, the same path the library uses so a recording is not cut mid-sample |
-| `session.kill` | — | Terminate the child when stop did not work |
-| `session.status` | — | `{ state, mode, settings, seq, fps, dropped, since }` |
-| `session.tune` | `offset` (Hz) | IQ mode: digital shift inside the captured band, no restart (v0.2) |
+| `session.start` | `mode: "sweep"`, `f_min`, `f_max` (Hz, 1 MHz to 6 GHz; 88 and 108 MHz), `bin_width` (Hz, 2445 to 5 MHz; the tool's own), gains | One spectrum per complete pass. Edges move outward to whole MHz, and `hackrf_sweep` may cover more than asked: read `start` and `stop`. A pass with a part missing is counted in `dropped`, not shown |
+| `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `dc` (switch, off), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording |
+| `session.stop` | none | Ends any session, including a tone. Forces it after 2 s |
+| `session.kill` | none | The same, without the 2 s |
+| `session.status` | none | `{ state, mode, settings, seq, fps, dropped, since, recording, health, last_error }` |
 
-State machine, from the build plan:
+Gains are `lna` (0 to 40 dB; 32), `vga` (0 to 62 dB; 28) and `amp` (switch,
+off). They are snapped to the board's steps.
 
-| State | Child | Entered by |
+`session.start` replies `{ state, mode, settings }` once the first data has
+arrived, so a missing board is an error, not a start. `settings` always holds
+the values in use. A start ended by a stop is answered with `busy`.
+
+`health` is `null` or sdr_dsp's `capture_health` for the last 262,144 samples,
+renewed every 2 s in IQ mode: `peak_dbfs`, `adc_counts`, `clip_fraction`,
+`dc_offset`, `dc_ratio`, `verdict`, `reasons[]`, `ok`. `null` in a field means
+not known. A `stuck_dc` verdict at low `adc_counts` (below about 20) usually
+means too little gain.
+
+| State | Running | Entered by |
 |---|---|---|
-| `idle` | none | start-up, `session.stop`, any failure |
-| `sweep` | `hackrf_sweep` | `session.start` with `mode: sweep` |
-| `iq` | `hackrf_transfer -r` | `session.start` with `mode: iq` |
-| `tx` | `hackrf_transfer -t` / `-c` | `tx.tone` from `idle` only |
+| `idle` | nothing | start-up, a stop, any failure |
+| `sweep` | `hackrf_sweep` | `session.start` with `mode: "sweep"` |
+| `iq` | `hackrf_transfer -r` | `session.start` with `mode: "iq"` |
+| `tx` | `hackrf_transfer -c` | `tx.tone` |
 
-### iq
+### iq and record
 
-| Method | Params | Result |
-|---|---|---|
-| `iq.snapshot` | `count` (samples, ≤ 65536) | a binary `iq` frame with the most recent block, from the live IQ session |
-
-### record
+These need a running IQ session.
 
 | Method | Params | Notes |
 |---|---|---|
-| `record.start` | `max_seconds` (required) | IQ mode only in v0.1. Writes interleaved int8 to `<dir>/hackrf-<stamp>.iq` with a SigMF sidecar through hackrfpy's `write_sigmf_meta`. Refused if `estimate_capture` says the disk cannot hold it |
-| `record.stop` | — | Closes the file; result has `path`, `bytes`, `seconds` |
-| `record.status` | — | `{ active, path, bytes, seconds, free_bytes }` |
+| `iq.snapshot` | `count` (16384) | A binary frame with the newest samples, 256 to 65536, then the reply `{ "binary": true }` |
+| `record.start` | `max_seconds` (required, up to 3600) | Interleaved int8 in `<dir>/hackrf-<stamp>.iq` with a `.sigmf-meta` sidecar. Refused if the disk can't hold it |
+| `record.stop` | none | `{ active: false, path, bytes, seconds }` |
+| `record.status` | none | `{ active: true, path, bytes, seconds, max_seconds }`, or `{ active: false }` when there is none |
 
-The recorder sits on the same decoded blocks the FFT uses and re-encodes
-them to int8 (`round(x * 128)` — exact, since hackrfpy normalises by 128). A
-`session.stop` while recording closes the file first.
+Recordings hold the raw samples, before DC removal. The sidecar is written with
+the first samples and again at the end. Its `hackrf-web:session_overruns` says
+how often the board lost samples in that session; it is added when the session
+ends, because the board doesn't tell earlier.
 
 ### tx
 
-Transmit is behind three gates, all three required: the bridge must have
-been started with `--allow-tx`; the call must carry `confirm: true`; and a
-duration is mandatory. The page shows the Transmit section greyed with the
-reason when the bridge was started without `--allow-tx`.
+Transmitting needs all three: the bridge started with `--allow-tx`, the call
+with `confirm: true`, and a duration.
 
 | Method | Params | Notes |
 |---|---|---|
-| `tx.tone` | `freq`, `sample_rate`, `txvga` (0–47), `amp`, `amplitude` (0–127), `duration` (s, required, ≤ `--tx-max-seconds`, default 30), `confirm: true` | hackrfpy `transmit_cw`. From `idle` only; the bridge sets the library to TX mode, transmits, and returns it to RX mode afterwards, whatever happened |
-| `tx.stop` | — | Stops early |
+| `tx.tone` | `freq` (Hz, required), `duration` (s, required, up to `--tx-max-seconds`), `confirm: true`, `sample_rate` (2 MHz), `txvga` (0 to 47; 0), `amplitude` (0 to 127; 64), `amp` (switch, off) | From `idle` only. The reply comes once the tone has run for 0.3 s; until then a failure is an error reply |
+| `tx.stop` | none | Ends the tone. Does nothing to other sessions |
 
-`tx.file` is reserved for a later release. Firmware writes (`spiflash_write`,
-`cpldjtag`) are not reachable through any call.
+`duration` is a maximum, counted from launch, so the time on air is a little
+shorter. If the board is still busy from receiving, the bridge tries again for
+about a second. `settings` holds the values that were sent to the board. On
+macOS `--allow-tx` is refused: nothing there would end a tone if the bridge
+were killed.
+
+## When a page goes away
+
+- A tone stops at once when the page that started it disconnects.
+- With no page left, a sweep or IQ session stops after 10 s. A recording runs
+  to its time limit first.
+- When the bridge ends, it stops the session before anything else.
 
 ## Events
 
 | Event | Data | When |
 |---|---|---|
-| `hello` | `{ version, allow_tx, fake, tx_max_seconds, page_version_expected }` | first message after the token is accepted |
-| `session` | `{ state, mode, settings, reason? }` | every state change |
-| `record` | `{ active, path, bytes, seconds }` | start, stop, and every ~1 s while recording |
-| `device` | `{ status: "lost" \| "unresponsive" \| "busy", stderr? }` | the child exited or went silent |
-| `log` | `{ level, text }` | one line the page shows in its console: the argv the bridge ran, hackrfpy warnings (gain snaps, MHz snapping), child stderr |
-| `tx` | `{ on, freq, seconds_left }` | every second while transmitting |
+| `hello` | see below | first, once the token is accepted |
+| `session` | `{ state, mode, settings, reason? }` | on connecting, and at every change of state. `reason` is `"stopped"` or what went wrong |
+| `record` | as `record.status` | at the start, every second, and at the end |
+| `device` | `{ status: "lost" \| "unresponsive", stderr }` | a session ended by itself |
+| `log` | `{ level, text }` | a line for the page's console |
+| `tx` | `{ on, freq, seconds_left }`, then `{ on: false }` | every second while transmitting |
 
-## The fake device
+```jsonc
+// hello
+{ "version": "0.3.0.dev0", "protocol": 1, "page_version_expected": "0.3",
+  "source": "hackrf",      // "stub" for the simulated board of --fake
+  "fake": false, "allow_tx": false, "tx_max_seconds": 30 }
+```
 
-`hackrf-web --fake` runs the whole bridge against a simulated HackRF: sweep
-rows and IQ blocks are synthesised (FM carriers at 98.1 and 103.7 MHz with
-the right deviation, a 433.92 MHz keyed transmitter, noise at the right
-level for 8-bit samples), every state transition is real, and recordings are
-real files. It exists so the page can be tested end to end on a machine
-without a board, and so the demo data shipped with the page comes from the
-same code path.
+## Planned
+
+None of this exists yet; calling it gives `bad_request`. The phases are those
+of `docs/PLAN-0.3.md`.
+
+**Phase 3**
+
+| Call or field | What it will do |
+|---|---|
+| `device.select` | choose a board by serial number |
+| `iq.dc` | switch DC removal on or off without a restart |
+| `iq.health`, `health` event | capture health without asking for the whole status |
+| `iq.autogain` | find good gains with `sdr_dsp.gain_search`, then restart with them |
+| `bridge.describe` | the running pipeline as text |
+| `record.start` with `force` | record although the health check says the gain is wrong |
+| `hello.features`, `boards`, `selected`, `units`, `replay` | what this bridge can do |
+| `--replay FILE.iq` (`source: "replay"`) | a recording in place of the board |
+
+**Phase 4**
+
+| Call | What it will do |
+|---|---|
+| `iq.tune` | listen to one channel inside the span; `tuned_offset` follows it |
+| `audio.save` | demodulate the last seconds of FM into a WAV file |
+
+**Later, names reserved:** `audio.start`, `audio.stop` and `audio` frames (live
+sound), `tx.file`, `unit: "dBm"` with a calibration file. Writing firmware will
+not be possible through any call.
 
 ## Versions
 
-The page and the bridge each carry a version. `hello` reports the bridge's;
-the page compares major.minor and shows a notice if they differ. Pages
-updates on every push; the bridge updates on `pip install -U hackrf-web`.
+- **Protocol** (`hello.protocol`): changes only when an older page could no
+  longer work.
+- **Bridge** (`hello.version`) and **page** (`APP_VERSION`) carry the same
+  number; a test checks that. The page warns when a bridge expects another
+  version. To update the bridge: `git pull`, then `uv sync` in `bridge/`.

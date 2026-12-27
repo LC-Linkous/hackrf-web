@@ -11,9 +11,34 @@ a transmit section that stays locked unless you unlock it on the bridge.
 [/protocol/](https://lc-linkous.github.io/hackrf-web/protocol/) on the same site.
 
 ```sh
-pip install hackrf-web
-hackrf-web           # starts the bridge, prints a token, opens the page
+git clone https://github.com/LC-Linkous/hackrf-web
+cd hackrf-web/bridge
+uv sync              # makes .venv with the bridge, hackrfpy and sdr_dsp
+uv run hackrf-web    # starts the bridge, prints a token, opens the page
 ```
+
+hackrf-web is installed from a checkout with [uv](https://docs.astral.sh/uv/);
+it is not published to PyPI. Its two libraries,
+[hackrfpy](https://github.com/LC-Linkous/hackRF_python) and
+[sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python), are, and `uv sync`
+fetches them.
+
+You also need:
+
+- **Python 3.11 or newer.** uv installs one if you have none.
+- **The HackRF tools** (`hackrf_info`, `hackrf_transfer`, `hackrf_sweep`) on the
+  PATH, or in a folder you name with `--tools-dir`. The HackRF project explains
+  [how to install them](https://hackrf.readthedocs.io/en/latest/installing_hackrf_software.html).
+- **On Linux, permission to use the board.** If `hackrf_info` works only with
+  `sudo`, the udev rules are missing. Most packages of the HackRF tools include
+  them; unplug the board and plug it in again after installing.
+
+`uv run hackrf-web --doctor` checks the tools, the board and the disk, and
+exits. When the browser asks whether the page may reach devices on your local
+network, choose **Allow**: that is the bridge.
+
+This is version 0.3 in progress. So far it has been tested against simulated
+hardware; reports from a real board are very welcome.
 
 The page has a *Try without hardware* mode that needs no bridge: it replays
 frames computed from a real HackRF One recording (the FM band at 8 Msps that
@@ -44,9 +69,9 @@ to it directly. A Python **bridge** stands in:
                    │  ws://127.0.0.1:8765/?token=…      (PROTOCOL.md)
                    │  JSON calls and events; spectrum + IQ as binary
    ┌───────────────▼──────────────────────────────────────────────────┐
-   │ hackrf-web bridge   (pip install hackrf-web → `hackrf-web`)      │
+   │ hackrf-web bridge   (uv sync → `uv run hackrf-web`)              │
    │   session manager   idle ─ sweep ─ iq ─ tx, one child at a time │
-   │   frames.py         sweep stitching · Hann FFT · int8 re-encode  │
+   │   pipeline.py       sdr_dsp: spectrum · health · DC removal      │
    │   recorder          int8 .iq + .sigmf-meta, time cap, disk check │
    └───────────────┬──────────────────────────────────────────────────┘
                    │  hackrfpy  (unmodified, from PyPI)
@@ -61,11 +86,11 @@ Reading it top to bottom:
 
 - **The page never sees a binary, an argv, or a raw stream it did not ask
   for.** It calls `session.start`, `iq.snapshot`, `record.start`; the bridge
-  turns those into `hackrfpy` calls (`sweep`, `open_receiver`,
+  turns those into `hackrfpy` calls (`sweep_passes`, `open_receiver`,
   `estimate_capture`, `write_sigmf_meta`, `transmit_cw`), and `hackrfpy` runs
   the tools. Every layer validates: the page against `models.js`, the bridge
   against the protocol, the library against its envelope.
-- **The FFT runs in the bridge.** 20 Msps of int8 IQ is 40 MB/s; what crosses
+- **The signal math is sdr_dsp's, and runs in the bridge.** 20 Msps of int8 IQ is 40 MB/s; what crosses
   the socket is one spectrum frame per 80 ms and, on request, one IQ block.
   The page shows the frame rate and how many blocks it did not get to see.
 - **Recordings are written by the bridge**, on the same decoded blocks the
@@ -74,7 +99,7 @@ Reading it top to bottom:
   checked first; display blocks may be dropped, recorded bytes never are.
 - **Files are the hand-off to Python.** A recording is interleaved int8 with
   a SigMF sidecar, which `hackrfpy.load_iq` and `read_sigmf_meta` read back;
-  the page's frame CSVs are `Frequency_Hz,Level_dBFS`.
+  the page's frame CSVs have the unit in their header.
 
 `hackrf-web --fake` runs the whole bridge against a simulated board — every
 state transition is real, only the samples are synthesised — and
@@ -86,17 +111,19 @@ The page is static and identical in both places:
 
 - **GitHub Pages** (default). `hackrf-web` opens
   `https://lc-linkous.github.io/hackrf-web/#bridge=127.0.0.1:8765&token=…`.
-  Chrome and Firefox let an https page open a WebSocket to loopback; the
-  bridge answers Chrome's private-network preflight. The token rides in the
+  Chrome and Firefox let an https page open a WebSocket to loopback; Chrome
+  asks you first. The token rides in the
   URL fragment, which never leaves the browser.
 - **The bridge itself** (`hackrf-web --local-page`, or just open
   `http://127.0.0.1:8765/`). Same origin, no mixed content, works in Safari
   and offline, and the page version always matches the bridge. Use this if
   the Pages route is blocked by a browser policy.
 
-Pages updates on every push; the bridge updates with `pip install -U
-hackrf-web`. The handshake carries both versions and the page says if they
-disagree.
+Pages updates on every push; the bridge updates with `git pull && uv sync`
+in `bridge/`. The handshake carries both versions and the page says if they
+disagree. A copy of the page hosted anywhere else is refused unless you start
+the bridge with `--allow-origin https://that.site`. From a checkout, `--local-page` serves the repo's own `web/`, so
+the page you are editing is the page you get.
 
 ## Layout
 
@@ -129,9 +156,9 @@ disagree.
 
 Each window has its own view tabs; *Windows 1 / 2 / 4* sets how many. The
 sidebar is an accordion; drag its edge to resize. The console shows the
-bridge calls, their replies, and the argv the bridge actually ran.
+bridge calls, their replies, and what the bridge reports.
 
-## What it does (v0.1)
+## What it does
 
 - **Bridge section** — address and token (filled from the URL when the
   bridge opens the page), *Run preflight* (hackrfpy's `preflight()`: tools
@@ -145,7 +172,7 @@ bridge calls, their replies, and the argv the bridge actually ran.
   *Snapshot* fetches the latest IQ block (auto every second by default).
 - **Gains** — LNA (8 dB steps), VGA (2 dB steps), RF amp, snapped the way
   the library snaps them, with the values in use shown.
-- **Views** — spectrum (dBFS, with the sweep median as a dashed noise-floor
+- **Views** — spectrum (with the median as a dashed noise-floor
   line and the DC bin marked in IQ mode), waterfall, IQ time (I and Q as
   int8, mean power, clipping count), constellation (log-density histogram
   with rings at 32/64/96/127).
@@ -159,13 +186,13 @@ bridge calls, their replies, and the argv the bridge actually ran.
 - **Export** — frame CSV, window PNG, snapshot CSV (int8 I,Q rows).
 - **Transmit** — test tone (`transmit_cw`), locked unless the bridge was
   started with `--allow-tx`; then a confirm dialog naming frequency, gain and
-  duration; duration capped (`--tx-max-seconds`, default 30); on-air badge;
-  the bridge returns to RX mode afterwards whatever happened.
+  duration; duration capped (`--tx-max-seconds`, default 30); on-air badge. The
+  tone also ends when you press Stop, close the page or end the bridge. Not
+  available on macOS, where nothing would end a tone if the bridge were killed.
 - **Diagnostics** — one JSON with the bridge hello, preflight, session status
   and the last frame headers.
-- **Console** — every call and reply, the argv the bridge ran, hackrfpy
-  warnings; type `method.name {json}` to call the bridge directly.
-- **Settings** — theme, trace colours, level axis (dBFS reference and
+- **Console** — every call and reply, and what the bridge reports; type `method.name {json}` to call the bridge directly.
+- **Settings** — theme, trace colours, level axis (reference and
   floor), palette, average depth, auto-snapshot and length, raw frame
   logging.
 
@@ -173,52 +200,62 @@ Not yet: digital tuning inside the IQ band (every retune restarts the
 child), offset tuning for the DC spike, calibration files (dBm), transmit
 from a file, audio. See the About page in the tool for the full list.
 
-## Levels are dBFS
+## Levels are relative
 
-The HackRF is not a calibrated instrument. Everything on the page is dBFS
-(0 dBFS = full-scale 8-bit sample) and depends on the gains; the unit string
-is on the axis, the markers table and every export. Approximate dBm through
-the library's `calibrate.py` is on the list.
+The HackRF is not a calibrated instrument, and levels depend on the gains. The
+two modes also use different scales, so don't compare one with the other:
+
+- **IQ mode** is in dBFS: a tone that fills the 8-bit range reads 0.
+- **Sweep mode** is in dB on `hackrf_sweep`'s own scale.
+
+The unit is on the axis, in the markers table and in every export.
 
 ## Shared with the other two tools
 
-| Unchanged (byte-identical with tinysa-web) | Instrument-specific |
-|---|---|
-| `css/layout.css`, `css/components.css` | `js/device/bridge-link.js`, `demo-link.js`, `hackrf.js`, `models.js` |
-| `js/plot/common.js`, `js/plot/palettes.js` | `js/plot/iq.js`; `spectrum.js` / `waterfall.js` (unit label parameter) |
-| `js/ui/sidebar.js`, `js/ui/console.js`, `js/ui/panes.js` | `js/ui/settings.js`, `about.js`; `recorder.js` / `export.js` (unit) |
-| `css/theme.css` (except one comment) | `js/sa.js` (one line: `fmtDbm` takes a unit), `index.html`, `js/main.js`, and the whole `bridge/` |
-
-The transport changed completely (WebSocket instead of Web Serial, binary
-frames instead of a console prompt) and the kit didn't notice.
+The look, the windows, the console and the palettes started as copies of
+tinysa-web's. They have since changed here, so a fix to one of these files may
+be worth carrying over by hand: `css/`, `js/plot/common.js`,
+`js/plot/palettes.js`, `js/ui/`. The rest is specific to the HackRF.
 
 ## Repository layout
 
 ```
 web/                       the page — this is what GitHub Pages deploys
   index.html  css/  js/  demo/  media/
-bridge/                    the Python package (pip install hackrf-web)
-  pyproject.toml  README.md
+bridge/                    the Python package (uv sync; not on PyPI)
+  pyproject.toml  uv.lock  README.md
   src/hackrf_web/
     cli.py                 `hackrf-web` command
-    server.py              WebSocket + tiny HTTP on 127.0.0.1, token, CORS/PNA
-    session.py             idle/sweep/iq/tx state machine, recorder, TX gates
-    frames.py              binary frames, sweep stitching, FFT, int8 re-encode
-    fake.py                simulated HackRF for --fake and the demo data
+    server.py              WebSocket + tiny HTTP on 127.0.0.1; token and origin
+    session.py             idle/sweep/iq/tx state machine, TX gates
+    device.py              the one thread that touches the board
+    pipeline.py            the sdr_dsp pipeline: health, DC removal, spectrum
+    recorder.py            .iq files and their SigMF sidecars
+    params.py              checks every value a page sends
+    frames.py              binary frames
+    stubtools/             stand-ins for the hackrf-tools programs, for --fake
+  tests/                   pytest: the bridge end to end over the WebSocket,
+                           and the layering contract (test_layering.py)
+tests/page.test.mjs        the page's arithmetic, with Node's own test runner
+docs/                      ARCHITECTURE.md (the 0.3 design), PLAN-0.3.md
 PROTOCOL.md                the contract between the two
-tests/smoke.py             drives a running --fake bridge end to end (CI)
 tools-sync-page.py         copies web/ into the package before building a wheel
 ```
 
 ## Running locally
 
 ```sh
-# page
-cd web && python -m http.server 8000          # http://localhost:8000/
-# bridge, no board
-cd bridge && PYTHONPATH=src python -m hackrf_web.cli --fake --port 8765
-# then open http://localhost:8000/#bridge=127.0.0.1:8765&token=<printed token>
+cd bridge
+uv sync                                  # once, and after every pull
+uv run hackrf-web --fake --local-page    # no board: page + bridge on :8765
+uv run pytest                            # what CI runs, plus:
+uv run ruff check && uv run mypy
+node --test ../tests/page.test.mjs       # the page's arithmetic (Node 22 or newer)
 ```
+
+To work on hackrfpy or sdr_dsp and the bridge together, uncomment the
+`[tool.uv.sources]` block in `bridge/pyproject.toml` (it points at sibling
+checkouts) and `uv sync`. Don't commit `uv.lock` in that state.
 
 ## Releasing
 
@@ -228,10 +265,11 @@ cd bridge && PYTHONPATH=src python -m hackrf_web.cli --fake --port 8765
   Pages must be set to **Source: GitHub Actions** — with the default branch
   deploy, GitHub renders only README.md through Jekyll and the app never
   appears.
-- Bridge: `python tools-sync-page.py && cd bridge && python -m build`, then
-  `twine upload dist/*`. The `bridge` workflow runs the smoke test on Linux
-  and Windows, builds the wheel on every push, and attaches it to a GitHub
-  release when one is published.
+- Bridge: not published. A release is a tag; users update with `git pull &&
+  uv sync`. The `bridge` workflow runs lint, types and the tests on
+  Linux and Windows (Python 3.11 and 3.12) from the locked environment, and
+  builds the wheel on every push to prove the `--local-page` bundling
+  (`tools-sync-page.py`) still works.
 
 ## Contributing
 

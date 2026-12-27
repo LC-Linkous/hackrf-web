@@ -1,5 +1,165 @@
 # Changelog
 
+## Unreleased — toward v0.3.0 (docs/PLAN-0.3.md)
+
+### Audit fixes — after Phases 0 to 2
+
+Four reviews of the bridge, the page, security and readiness, then these
+repairs. Tested on simulated hardware only.
+
+**Transmitting**
+
+- **Fixed:** a stop sent right after `tx.tone` could be handled first. The
+  bridge said "idle" and then transmitted for the full duration. Starts and
+  stops now take effect in the order they arrive.
+- **Fixed:** a tone went on after its page was closed. It now stops at once.
+- **Fixed:** bad values were accepted: no frequency meant 433.92 MHz, and
+  `amp: "false"` turned the amplifier on. Frequency and duration are now
+  required, and anything invalid is refused.
+- **Fixed:** the reply said "on air" before knowing that it was. It now waits
+  until the tone has run for 0.3 s, tries again if the board is still busy from
+  receiving, and reports an early end as an error.
+- **Changed:** `--allow-tx` is refused on macOS, where nothing would end a tone
+  if the bridge were killed.
+- Ending the bridge (Ctrl-C, or being told to terminate) stops the radio before
+  anything else.
+
+**What the page shows**
+
+- **Fixed:** IQ-mode frequencies read half a bin too high: 2 kHz at 8 Msps with
+  2048 points, 39 kHz at 20 Msps with 256. Recordings were never affected.
+- **Fixed:** the waterfall could hide a narrow signal when there were more bins
+  than pixels, and was slow enough to hold up *Stop* for over a minute.
+- **Fixed:** a lost board or bridge is an error in the top bar until something
+  works again, old traces are marked *NOT LIVE*, and *REC* no longer stays on.
+- **Fixed:** sweep levels were labelled dBFS. They have their own scale and now
+  say dB.
+- **Fixed:** band power read 1.8 dB high in IQ mode.
+- **Fixed:** frequencies above 1 GHz were shown only to the nearest 1 MHz.
+- **Fixed:** clicking a plot rebuilt every window; markers couldn't be deleted
+  while running; saved PNGs were transparent; the console download left out the
+  replies.
+- The recording counter moves while recording.
+- Gains start at the recommended 32/28.
+- Disconnecting one tab no longer ends a session that another one started.
+- Recording sweep frames on the page stops at 10 million points, before the tab
+  runs out of memory.
+
+**Bridge**
+
+- **Fixed:** a stalled sweep could not be stopped, and outlived the bridge.
+- **Fixed:** a sweep without a board said it had started.
+- **Fixed:** a sweep pass with a part missing was shown as if complete.
+- **Fixed:** a page that stopped reading made the bridge's memory grow without
+  limit. Only the newest spectrum waits for it now, and after 10 s without
+  reading anything it is disconnected.
+- With no page left, a session stops after 10 s; a recording runs to its limit.
+- A recording's sidecar is written with the first samples, so a killed bridge
+  still leaves a usable file.
+- A single overrun is no longer reported as lost samples: closing the stream can
+  cause one.
+- The browser opens once the port is ours; a port in use is explained instead of
+  ending in a traceback; `--help` shows the defaults.
+
+**Security**
+
+- The page puts everything it gets from outside in as text, not HTML, and only
+  connects to a bridge on this computer, whatever its link says.
+- The bridge refuses web pages from unknown origins, even with the token
+  (`--allow-origin` adds one), and `/healthz` no longer says whether transmit is
+  enabled.
+
+**Project**
+
+- **sdr-dsp 1.0 from PyPI** replaces the pinned commit.
+- PROTOCOL.md describes what exists, with the plans in a section of their own.
+- The page's arithmetic has tests. Contributing guide and issue templates are
+  about this project now. The wheel includes the licence.
+
+### Phase 2 — sdr_dsp does the math, one thread owns the board
+
+- IQ spectra come from `sdr_dsp` (`StreamingPSD`), and the bridge's own FFT is
+  gone. Each one now averages consecutive samples; before, it averaged the
+  ends of separate blocks.
+- Only the device thread touches the board. Sessions and transmissions run on
+  it from start to finish, so a transmission's time limit no longer needs a
+  timer of its own.
+- **Requires hackrfpy 1.3.1**, so a stalled IQ stream can be stopped.
+- **New:** capture health (clipping, under-driven, DC) in `session.status`,
+  and DC removal (`dc: true` in `session.start`). Recordings stay raw.
+- **New:** a recording's sidecar has the time it *started*, not when it ended,
+  and `hackrf-web:session_overruns` once the session ends: how often the board
+  lost samples during that session.
+- **Fixed:** two recordings started in the same second overwrote each other.
+- **Fixed:** stopping a recording could race with a write and end the session.
+- **Fixed:** stopping a session while it was still opening was reported as an
+  internal error.
+- A full disk ends the recording and leaves the session running.
+- A recording holds exactly the seconds asked for.
+- `iq.snapshot` can return all 65,536 samples; it was capped at 16,384.
+- Frames carry `unit`. Sweeps say `dB(hackrf_sweep)`, not dBFS; `level_unit`
+  still says dBFS for older pages. IQ frames add `rbw`, `tuned_offset` and
+  `dc_removed`.
+- Gains default to hackrfpy's recommended 32/28 when a call gives none.
+
+### Phase 1 — stub tools replace the fake board
+
+`--fake` and the tests now run the real hackrfpy over small stand-ins for
+`hackrf_info`, `hackrf_transfer` and `hackrf_sweep` (`hackrf_web/stubtools/`).
+`fake.py`, a hand-written copy of the hackrfpy API, is gone. It had been
+hiding these:
+
+- **Fixed (transmit):** the bridge reported "idle" for the whole of a
+  transmission, and nothing could stop it early. `transmit_cw(duration=…)`
+  blocks until the tone ends; the fake returned at once. The bridge now holds
+  the running process and enforces the time limit on its own thread, so
+  `tx.stop`, `session.stop`, shutdown and the limit all end the tone.
+- **Added:** the page's Transmit button becomes "Stop transmitting" while on
+  air. There was no way to stop from the page.
+- **Fixed:** wide sweeps on a real board could be drawn in pieces, because
+  passes were split by timestamp and `hackrf_sweep` stamps rows
+  individually. Uses hackrfpy's `sweep_passes()`; `SweepStitcher` is gone.
+- **Fixed:** preflight showed a real board as "board · serial ?".
+- **Fixed:** two quick starts could both launch; a stop now waits for a start
+  in progress; `kill` leaves the board in receive mode.
+- A failed transmission is reported as a `device` event.
+- A sweep that ends by itself is reported instead of going quietly idle.
+- `hello`, `/healthz` and preflight carry `source` (`stub` or `hackrf`).
+- `--fake` and `--tools-dir` can't be combined.
+- The page's own install steps now use uv; they still said `pip install`.
+
+### Phase 0 — scaffolding
+
+- **Fixed:** when the board was unplugged or the child process died
+  mid-session, the page never got the `device: lost` event. The worker
+  posted `lambda: self._failed(e)` to the event loop after the `except`
+  block had already unbound `e`, so the callback raised `NameError` on the
+  loop thread instead of reporting. Regression test:
+  `test_worker_failure_reaches_the_page`.
+- **Fixed:** a normal stop in IQ mode sometimes told the page the board was
+  lost, because closing the receiver under a read raises in the worker.
+  Regression test: `test_normal_stop_is_not_a_lost_device`.
+- **Requires hackrfpy 1.3.** Earlier versions corrupt live streams on Windows,
+  and the bridge records from that stream: treat IQ recordings made by
+  hackrf-web on Windows before this as suspect.
+- **Fixed:** `websockets>=12` was too low; the bridge uses the
+  `websockets.asyncio` API added in 13.
+- Installed from a checkout with uv (`cd bridge && uv sync && uv run
+  hackrf-web`); `uv.lock` committed. hackrf-web is not published to PyPI and
+  the docs no longer say it is.
+- `__version__` comes from package metadata (one source: `pyproject.toml`).
+  New `PROTOCOL_VERSION` (1 until phase 3), reported in `hello`,
+  `/healthz` and the preflight `bridge` block — additive.
+- `--local-page` from a checkout serves the repo's own `web/`.
+- Tests: `tests/smoke.py` (printed, never asserted) replaced by a pytest
+  suite that runs a real bridge in-process and drives it over the
+  WebSocket, plus `test_layering.py` — the ARCHITECTURE §2 contract, with
+  strict xfails for the rules phases 1, 2 and 5 will make true.
+- CI: `uv lock --check`, `uv sync --locked`, ruff and mypy with the same
+  settings as hackrfpy and sdr_dsp, pytest; Linux and Windows × 3.11/3.12.
+  The wheel is still built (it proves `--local-page` bundling) but no longer
+  attached to releases.
+
 ## v0.1.0 — first release
 
 - Bridge (`pip install hackrf-web`): loopback WebSocket server in front of

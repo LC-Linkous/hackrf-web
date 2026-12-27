@@ -1,0 +1,95 @@
+// The page's own arithmetic, without a browser: node --test tests/page.test.mjs
+// SPDX-License-Identifier: GPL-2.0-only
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const js = p => import(new URL(`../web/js/${p}`, import.meta.url));
+const root = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const sa = await js('sa.js');
+const { frameToSweep } = await js('device/hackrf.js');
+const { isLoopback, parseBinaryFrame } = await js('device/bridge-link.js');
+const { createRecorder, MAX_POINTS } = await js('ui/recorder.js');
+const { buildLut, buildPixels } = await js('plot/palettes.js');
+
+const frame = (extra = {}) => ({ kind: 'spectrum', start: 0, stop: 4000, points: 4, unit: 'dBFS', t: 1, seq: 1, mode: 'iq', level: Float32Array.of(-90, -20, -90, -90), settings: {}, ...extra });
+
+test('bins sit half a bin inside the edges, so an FFT centre bin reads its true frequency', () => {
+  const rate = 8e6, n = 2048, center = 100e6, bw = rate / n;
+  const sw = frameToSweep(frame({ start: center - rate / 2 - bw / 2, stop: center + rate / 2 - bw / 2, points: n, level: new Float32Array(n) }));
+  assert.ok(Math.abs(sw.f[n / 2] - center) < 1e-3);
+  assert.ok(Math.abs(sw.binWidth - bw) < 1e-6);
+});
+
+test('each mode is labelled with the unit the bridge sent', () => {
+  assert.equal(frameToSweep(frame()).unit, 'dBFS');
+  assert.equal(frameToSweep(frame({ unit: 'dB(hackrf_sweep)', level_unit: 'dBFS' })).unit, 'dB');
+  assert.equal(frameToSweep(frame({ unit: undefined, level_unit: 'dBFS' })).unit, 'dBFS');   // a 0.2 bridge
+});
+
+test('band power of a Hann-windowed tone is the tone, not 1.8 dB more', () => {
+  const tone = Float32Array.of(-200, -6.02, 0, -6.02, -200);         // a Hann window's main lobe
+  assert.ok(Math.abs(sa.bandPower(tone, 0, 4, 1.5)) < 0.01);
+  assert.equal(frameToSweep(frame({ rbw: 1500 })).enbw, 1.5);
+  assert.equal(frameToSweep(frame({ mode: 'sweep' })).enbw, 1);
+});
+
+test('squeezing never hides a narrow signal', () => {
+  for (const [bins, cols] of [[8192, 451], [50200, 2048], [3000, 2048], [7, 3]]) for (const at of [0, 1, bins >> 1, bins - 1]) {
+    const level = new Float32Array(bins).fill(-100); level[at] = -10;
+    const out = sa.peakColumns(level, cols);
+    assert.equal(out.length, cols); assert.equal(Math.max(...out), -10);
+    assert.ok(Math.abs(out.indexOf(-10) - at * cols / bins) <= 1);
+  }
+  assert.deepEqual([...sa.peakColumns([1, 2], 5)], [1, 2]);
+});
+
+test('frequencies get as many decimals as the bins need', () => {
+  assert.equal(sa.fmtHzTo(2437e6, 3906), '2.437000 GHz');
+  assert.notEqual(sa.fmtHzTo(5800e6, 100e3), sa.fmtHzTo(5800.1e6, 100e3));
+  assert.equal(sa.fmtHzTo(98.1e6, 1e5), '98.1 MHz'); assert.equal(sa.fmtHzTo(100e6, 20e6), '100 MHz');
+  assert.equal(sa.fmtHzTo(0, 100), '0 Hz'); assert.equal(sa.fmtHzTo(NaN, 1), '—');
+  assert.equal(sa.fmtHzExact(98.1e6), '98.1 MHz'); assert.equal(sa.fmtHzExact(6e9), '6 GHz');
+  assert.equal(sa.fmtHzExact(433.92e6), '433.92 MHz'); assert.equal(sa.fmtHzExact(100e6), '100 MHz');
+});
+
+test('only a bridge on this computer is accepted', () => {
+  for (const a of ['127.0.0.1:8765', 'localhost:1', '127.0.0.1']) assert.ok(isLoopback(a), a);
+  for (const a of ['evil.example:80', '127.0.0.1.evil.example', '127.0.0.1:80@evil.example', 'localhost:1/x', '', ' 127.0.0.1', '0.0.0.0:1', '127.0.0.1\n']) assert.ok(!isLoopback(a), a);
+});
+
+test('binary frames survive a header of any length', () => {
+  for (const pad of ['', 'a', 'ab', 'abc']) {
+    const h = new TextEncoder().encode(JSON.stringify({ kind: 'spectrum', pad })), v = Float32Array.of(-1.5, -2.5);
+    const buf = new Uint8Array(4 + h.length + 8); new DataView(buf.buffer).setUint32(0, h.length, true); buf.set(h, 4); buf.set(new Uint8Array(v.buffer), 4 + h.length);
+    assert.deepEqual([...parseBinaryFrame(buf.buffer).level], [-1.5, -2.5]);
+  }
+});
+
+test('page recording stops at its limit, and exports what it has', async () => {
+  const rec = createRecorder(); let full = 0; rec.onFull = () => full++;
+  const sw = frameToSweep(frame({ unit: 'dB(hackrf_sweep)', mode: 'sweep' }));
+  rec.start(); rec.addSweep(sw); rec.addSweep(sw);
+  const csv = (await rec.sweepsCsv().text()).split('\n');
+  assert.equal(csv.length, 10); assert.equal(csv[2].split(',').slice(4).join(), '1500,-20.00,dB');
+  assert.equal(JSON.parse(await rec.jsonBlob({ version: 'x' }).text()).sweeps[1].dbm.length, 4);
+  assert.equal((await rec.waterfallCsv().text()).trim().split('\n').length, 4);
+  rec.addSweep({ ...sw, pts: MAX_POINTS });
+  assert.ok(full === 1 && !rec.on && rec.full);
+  rec.clear(); assert.ok(!rec.full);
+});
+
+test('waterfall pixels are the palette, opaque', () => {
+  const px = new Uint8Array(buildPixels('viridis').buffer);
+  assert.equal(`rgb(${px[400]},${px[401]},${px[402]})`, buildLut('viridis')[100]); assert.equal(px[403], 255);
+});
+
+test('nothing from outside goes in as HTML', () => {
+  const main = root('web/js/main.js');
+  for (const m of main.matchAll(/(\S+)\.innerHTML\s*=/g)) assert.match(m[1], /'(presetSel|sampleRate|fftSize)'/, m[0]);
+});
+
+test('page and bridge carry the same version', () => {
+  const page = /APP_VERSION = '([^']+)'/.exec(root('web/js/main.js'))[1], bridge = /^version = "([^"]+)"/m.exec(root('bridge/pyproject.toml'))[1];
+  assert.equal(page, bridge);
+});

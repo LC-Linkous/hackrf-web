@@ -7,14 +7,14 @@ runs on the computer the HackRF One is plugged into, drives the board through
 a loopback WebSocket.
 
 ```sh
-pip install hackrf-web
-hackrf-web            # starts the bridge and opens the page with the token
-hackrf-web --fake     # no board needed: simulated HackRF, same code path
-hackrf-web --allow-tx # enables tx.* calls (see PROTOCOL.md for the gates)
+cd bridge && uv sync         # from a checkout; hackrf-web is not on PyPI
+uv run hackrf-web            # starts the bridge and opens the page with the token
+uv run hackrf-web --fake     # no board needed: real hackrfpy over stub tools
+uv run hackrf-web --allow-tx # enables tx.* calls (see PROTOCOL.md for the gates)
 ```
 
-Requires Python 3.11+ and the `hackrf-tools` binaries on the PATH (or
-`--tools-dir`). `hackrf-web --doctor` prints hackrfpy's preflight report and
+Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and the `hackrf-tools` binaries on the PATH (or
+`--tools-dir`). `uv run hackrf-web --doctor` prints hackrfpy's preflight report and
 exits.
 
 Protocol: [PROTOCOL.md](https://github.com/LC-Linkous/hackrf-web/blob/main/PROTOCOL.md).

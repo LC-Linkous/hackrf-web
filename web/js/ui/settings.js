@@ -1,11 +1,12 @@
 // settings.js — persisted user settings (localStorage) and the Settings panel.
 // SPDX-License-Identifier: GPL-2.0-only
 import { PALETTES, DEFAULT_PALETTE, cssGradient } from '../plot/palettes.js';
+import { isLoopback } from '../device/bridge-link.js';
 
 const KEY = 'hackrf-web.settings';
 const DEFAULTS = {
   theme: 'dark', traces: 'instrument', palette: DEFAULT_PALETTE,
-  refDbm: 0, floorDbm: -100,     // level axis in dBFS
+  refDbm: 0, floorDbm: -100,     // level axis
   maxMarkers: 6, avgCount: 8,
   autoSnapshot: true,            // ask for an IQ snapshot every second while an IQ session runs
   snapshotCount: 16384,
@@ -15,7 +16,15 @@ const DEFAULTS = {
 
 export const settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
-settings.maxMarkers = DEFAULTS.maxMarkers;
+// What is stored may be from an older version, or damaged: anything the form could not have produced is dropped.
+const OK = {
+  theme: v => ['dark', 'light'].includes(v), traces: v => ['instrument', 'blueamber'].includes(v),
+  palette: v => Object.hasOwn(PALETTES, v),
+  refDbm: v => [10, 0, -10, -20, -30].includes(v), floorDbm: v => [-60, -80, -100, -120].includes(v),
+  avgCount: v => Number.isInteger(v) && v >= 2 && v <= 64, snapshotCount: v => [4096, 16384, 65536].includes(v),
+  autoSnapshot: v => typeof v === 'boolean', rawFrames: v => typeof v === 'boolean', bridgeAddr: v => typeof v === 'string' && isLoopback(v),
+};
+for (const k of Object.keys(settings)) if (!OK[k]?.(settings[k])) { if (k in DEFAULTS) settings[k] = DEFAULTS[k]; else delete settings[k]; }
 
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {} }
 export function applyTheme() { const r = document.documentElement; r.setAttribute('data-theme', settings.theme); r.setAttribute('data-traces', settings.traces); }

@@ -3,6 +3,9 @@
 
 export const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
+/** Centred text, moved sideways if it would leave the canvas (W wide). */
+export function fillTextInside(ctx, text, x, y, W) { const h = ctx.measureText(text).width / 2 + 2; ctx.fillText(text, Math.min(W - h, Math.max(h, x)), y); }
+
 /** Numbered triangle marker, outlined so it reads on any trace colour. */
 export function drawMarkerGlyph(ctx, x, y, n) {
   const ink = cssVar('--marker'), bg = cssVar('--panel');

@@ -1,7 +1,7 @@
 // palettes.js — waterfall colour maps. Each is a list of RGB stops, t = 0..1.
 // SPDX-License-Identifier: GPL-2.0-only
 //
-// t = 0 is the weakest reflection shown (deep null, good match); t = 1 is 0 dB.
+// t = 0 is the floor of the level axis, t = 1 the reference level.
 // Viridis / Inferno are perceptually uniform (matplotlib). Turbo is Google's
 // improved rainbow — not uniform, included because people expect a rainbow.
 // Classic SDR is the black→blue→cyan→yellow→red of SDR# and friends.
@@ -25,6 +25,12 @@ export function buildLut(key) {
     lut[i] = `rgb(${c[0]},${c[1]},${c[2]})`;
   }
   return lut;
+}
+/** The same palette as RGBA pixels, for writing straight into an ImageData. */
+export function buildPixels(key) {
+  const px = new Uint8Array(256 * 4);
+  buildLut(key).forEach((c, i) => px.set([...c.match(/\d+/g).map(Number), 255], 4 * i));
+  return new Uint32Array(px.buffer);
 }
 /** CSS gradient string for a legend swatch. */
 export function cssGradient(key) {

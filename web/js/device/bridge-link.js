@@ -15,6 +15,11 @@ export function parseBinaryFrame(buf) {
   return head;
 }
 
+/** The bridge only ever listens on this computer, so nothing else is worth connecting to. */
+export const isLoopback = addr => /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(addr);
+// Long, because Chrome asks the person's permission first and waits for the answer.
+const OPEN_TIMEOUT = 30000;
+
 export class BridgeLink {
   constructor() {
     this.ws = null; this.nextId = 1; this.pending = new Map();
@@ -32,11 +37,10 @@ export class BridgeLink {
     return new Promise((res, rej) => {
       let ws;
       try { ws = new WebSocket(`ws://${addr}/?token=${encodeURIComponent(token)}`); } catch (e) { rej(e); return; }
-      ws.binaryType = 'arraybuffer';
-      const timer = setTimeout(() => { try { ws.close(); } catch {} rej(new Error('no reply from the bridge in 4 s — is `hackrf-web` running?')); }, 4000);
-      ws.onopen = () => {};
+      this.ws = ws; ws.binaryType = 'arraybuffer';
+      const timer = setTimeout(() => { this.closed = true; ws.close(); rej(new Error(`no reply from the bridge in ${OPEN_TIMEOUT / 1000} s — is hackrf-web running?`)); }, OPEN_TIMEOUT);
       ws.onerror = () => {};
-      ws.onclose = ev => { clearTimeout(timer); if (!this.hello) rej(new Error(ev.code === 1006 ? 'could not connect to the bridge (connection refused or wrong token)' : `bridge closed the connection (${ev.code})`)); for (const p of this.pending.values()) p.rej(new Error('bridge disconnected')); this.pending.clear(); if (this.onClose && !this.closed) this.onClose(ev); };
+      ws.onclose = ev => { clearTimeout(timer); if (!this.hello) rej(new Error(this.closed ? 'cancelled' : ev.code === 1006 ? 'the bridge is not running at that address, or the token is wrong' : `bridge closed the connection (${ev.code})`)); for (const p of this.pending.values()) p.rej(new Error('bridge disconnected')); this.pending.clear(); if (this.hello && this.onClose && !this.closed) this.onClose(ev); };
       ws.onmessage = ev => {
         if (ev.data instanceof ArrayBuffer) { const f = parseBinaryFrame(ev.data); if (this.onFrame) this.onFrame(f); return; }
         let m; try { m = JSON.parse(ev.data); } catch { return; }
@@ -49,7 +53,6 @@ export class BridgeLink {
         if (m.error) { const e = new Error(m.error.message); e.code = m.error.code; e.detail = m.error.detail; if (this.onRx) this.onRx(`✗ ${p.method}: ${m.error.code} — ${m.error.message}`); p.rej(e); }
         else { if (this.onRx && !p.quiet) this.onRx(`${p.method} → ${summarize(m.result)}`); p.res(m.result); }
       };
-      this.ws = ws;
     });
   }
   call(method, params = {}, { quiet = false } = {}) {

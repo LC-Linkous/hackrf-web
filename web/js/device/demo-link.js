@@ -13,7 +13,7 @@ const FILES = { iq: 'demo/iq_fm98.bin', sweepFm: 'demo/sweep_fm.bin', sweepWide:
 export class DemoLink {
   constructor() {
     this.onEvent = null; this.onFrame = null; this.onTx = null; this.onRx = null; this.onClose = null;
-    this.hello = { version: 'demo', allow_tx: false, fake: true, tx_max_seconds: 0, page_version_expected: '0.1' };
+    this.hello = { version: 'demo', allow_tx: false, fake: true, tx_max_seconds: 0, page_version_expected: '0.3' };
     this.state = 'idle'; this.mode = null; this.settings = {}; this.timer = null; this.seq = 0; this.rec = null; this.cache = {};
     this.addr = 'demo';
   }
@@ -80,19 +80,20 @@ export class DemoLink {
     if (p.mode === 'sweep') {
       const span = (p.f_max - p.f_min) / 1e6;
       data = await this._load(span <= 40 ? 'sweepFm' : 'sweepWide'); const h = data.head;
-      settings = { mode: 'sweep', f_min: h.f_min, f_max: h.f_max, lna: Math.round((p.lna ?? 16) / 8) * 8, vga: Math.round((p.vga ?? 20) / 2) * 2, amp: !!p.amp, bin_width: h.bin_width, level_unit: 'dBFS' };
+      settings = { mode: 'sweep', f_min: h.f_min, f_max: h.f_max, lna: Math.round((p.lna ?? 32) / 8) * 8, vga: Math.round((p.vga ?? 28) / 2) * 2, amp: !!p.amp, bin_width: h.bin_width, unit: 'dB(hackrf_sweep)', level_unit: 'dBFS' };
       this._log(`demo: replaying ${h.frames} recorded sweep frames ${h.f_min / 1e6}–${h.f_max / 1e6} MHz (the demo ignores the requested range: ${(p.f_min / 1e6).toFixed(1)}–${(p.f_max / 1e6).toFixed(1)} MHz)`);
     } else if (p.mode === 'iq') {
       data = await this._load('iq'); const h = data.head;
-      settings = { mode: 'iq', center: h.center, sample_rate: h.sample_rate, lna: h.lna, vga: h.vga, amp: h.amp, baseband_bw: 6e6, fft_size: h.fft_size, avg: h.avg, rbw: h.sample_rate / h.fft_size * 1.5, level_unit: 'dBFS' };
+      settings = { mode: 'iq', center: h.center, sample_rate: h.sample_rate, lna: h.lna, vga: h.vga, amp: h.amp, baseband_bw: 6e6, fft_size: h.fft_size, avg: h.avg, rbw: h.sample_rate / h.fft_size * 1.5, unit: 'dBFS', level_unit: 'dBFS' };
       this._log(`demo: replaying a real HackRF One recording — ${h.source} (requested centre ${(p.center / 1e6).toFixed(3)} MHz ignored)`);
     } else this._err('bad_request', "mode must be 'sweep' or 'iq'");
     this.state = p.mode; this.mode = p.mode; this.settings = settings; this._session();
-    const h = data.head, start = p.mode === 'iq' ? h.center - h.sample_rate / 2 : h.f_min, stop = p.mode === 'iq' ? h.center + h.sample_rate / 2 : h.f_max;
+    const h = data.head, iq = p.mode === 'iq', half = iq ? h.sample_rate / h.points / 2 : 0;    // bin edges, as in PROTOCOL.md
+    const start = iq ? h.center - h.sample_rate / 2 - half : h.f_min, stop = iq ? h.center + h.sample_rate / 2 - half : h.f_max;
     let i = 0;
     this.timer = setInterval(() => {
       const level = data.frames.subarray(i * h.points, (i + 1) * h.points); i = (i + 1) % h.frames; this.seq++;
-      this.onFrame?.({ kind: 'spectrum', seq: this.seq, t: Date.now() / 1000, start, stop, points: h.points, bin_width: (stop - start) / h.points, level_unit: 'dBFS', mode: p.mode, settings, dropped: 0, level });
+      this.onFrame?.({ kind: 'spectrum', seq: this.seq, t: Date.now() / 1000, start, stop, points: h.points, bin_width: (stop - start) / h.points, unit: settings.unit, level_unit: 'dBFS', rbw: settings.rbw, mode: p.mode, settings, dropped: 0, level });
       if (this.rec && (Date.now() - this.rec.started) / 1000 >= this.rec.max) { const d = { active: false, ...this._recStatus() }; this.rec = null; d.active = false; this.onEvent?.('record', d); }
       else if (this.rec && this.seq % 12 === 0) this.onEvent?.('record', this._recStatus());
     }, 1000 / 12);

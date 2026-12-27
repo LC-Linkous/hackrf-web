@@ -9,6 +9,8 @@
 <html lang="en" data-theme="dark" data-traces="instrument">
 <head>
 <meta charset="utf-8">
+<!-- The page talks to a bridge on this computer and to nothing else. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hackrf-web</title>
 <meta name="description" content="A quick bench page for the HackRF One: live spectrum and waterfall from hackrf_sweep or IQ, IQ snapshots, SigMF recording, and gated transmit — through a small local bridge built on hackrfpy.">
@@ -45,10 +47,12 @@
     <section data-section="bridge" id="bridgeSection">
       <h2><button type="button" aria-expanded="true">Bridge</button></h2>
       <div class="body">
-        <p class="hint" style="margin:0 0 8px">The HackRF is driven by a small local program. Install it once, run it, and it opens this page with its token filled in:</p>
-        <pre class="preflight" style="margin:0 0 8px">pip install hackrf-web
-hackrf-web</pre>
-        <div class="two-col">
+        <p class="hint" style="margin:0 0 8px">The HackRF is driven by a small local program. Set it up once (it needs <a href="https://docs.astral.sh/uv/">uv</a> and the <a href="https://hackrf.readthedocs.io/en/latest/installing_hackrf_software.html">HackRF tools</a>), run it, and it opens this page with its token filled in:</p>
+        <pre class="preflight" style="margin:0 0 8px">git clone https://github.com/LC-Linkous/hackrf-web
+cd hackrf-web/bridge
+uv sync
+uv run hackrf-web</pre>
+        <div class="two-col" style="grid-template-columns:3fr 2fr">
           <div class="field"><label for="bridgeAddr">Address</label><input type="text" id="bridgeAddr" value="127.0.0.1:8765" placeholder="127.0.0.1:8765"></div>
           <div class="field"><label for="bridgeToken">Token</label><input type="text" id="bridgeToken" placeholder="printed by hackrf-web" autocomplete="off"></div>
         </div>
@@ -65,7 +69,7 @@ hackrf-web</pre>
     <section data-section="sweep">
       <h2><button type="button" aria-expanded="false">Sweep mode</button></h2>
       <div class="body">
-        <p class="hint" style="margin:0 0 8px"><code>hackrf_sweep</code>: any span from 1 MHz to 6 GHz, whole-MHz edges, levels relative to the gains.</p>
+        <p class="hint" style="margin:0 0 8px"><code>hackrf_sweep</code>: any span from 1 MHz to 6 GHz, whole-MHz edges. Levels are in <code>hackrf_sweep</code>'s own dB: compare them with each other, not with IQ mode.</p>
         <div class="field"><label for="presetSel">Band</label><select id="presetSel" style="width:100%"></select></div>
         <div class="two-col">
           <div class="field"><label for="fMin">Start</label><div class="row"><input type="number" id="fMin" value="88" min="1" step="any"><span class="suffix">MHz</span></div></div>
@@ -113,8 +117,8 @@ hackrf-web</pre>
       <h2><button type="button" aria-expanded="false">Gains</button></h2>
       <div class="body">
         <p class="hint" style="margin:0 0 8px">Applied at the next start (the tools can't change gain mid-stream). Snapped to the device's steps; the bridge reports what was actually used.</p>
-        <div class="field"><label for="lna">LNA (IF) <span class="suffix"><span id="lnaOut">16</span> dB</span></label><input type="range" id="lna" min="0" max="40" step="8" value="16" style="width:100%"></div>
-        <div class="field"><label for="vga">VGA (baseband) <span class="suffix"><span id="vgaOut">20</span> dB</span></label><input type="range" id="vga" min="0" max="62" step="2" value="20" style="width:100%"></div>
+        <div class="field"><label for="lna">LNA (IF) <span class="suffix"><span id="lnaOut">32</span> dB</span></label><input type="range" id="lna" min="0" max="40" step="8" value="32" style="width:100%"></div>
+        <div class="field"><label for="vga">VGA (baseband) <span class="suffix"><span id="vgaOut">28</span> dB</span></label><input type="range" id="vga" min="0" max="62" step="2" value="28" style="width:100%"></div>
         <div class="stack"><label class="row check"><input type="checkbox" id="amp"> <span>RF amplifier (+14 dB) — off unless you know what's on the antenna port</span></label></div>
         <p class="hint" id="gainsUsed"></p>
       </div>
@@ -151,7 +155,7 @@ hackrf-web</pre>
           <button class="btn small" id="pngBtn" disabled>Window PNG</button>
           <button class="btn small" id="iqCsvBtn" disabled title="The current snapshot as I,Q rows">Snapshot CSV</button>
         </div>
-        <p class="hint">Frame CSV is <code>Frequency_Hz,Level_dBFS</code>. The snapshot CSV is int8 I and Q per row with the centre and rate in a comment line.</p>
+        <p class="hint">Frame CSV has the frequency and the level of each bin, with the unit in its header. The snapshot CSV is int8 I and Q per row with the centre and rate in a comment line.</p>
       </div>
     </section>
 
@@ -159,7 +163,7 @@ hackrf-web</pre>
       <h2><button type="button" aria-expanded="false">Transmit</button></h2>
       <div class="body">
         <div class="tx-warning" id="txLocked">Locked. The bridge was started without <code>--allow-tx</code>. Transmitting into the wrong load, band or power level can damage equipment or break the law; unlock it on purpose, on the bridge, when the antenna port is where you want it.</div>
-        <p class="hint" style="margin:0 0 8px">Test tone (<code>hackrf_transfer -c</code>). From idle only; receive is stopped first. The bridge returns to RX mode afterwards whatever happens.</p>
+        <p class="hint" style="margin:0 0 8px">Test tone (<code>hackrf_transfer -c</code>). Stop any session first. The tone ends at its time limit, when you stop it, or when this page closes.</p>
         <div class="two-col">
           <div class="field"><label for="txFreq">Frequency</label><div class="row"><input type="number" id="txFreq" value="433.92" min="1" step="any"><span class="suffix">MHz</span></div></div>
           <div class="field"><label for="txDur">Duration</label><div class="row"><input type="number" id="txDur" value="5" min="1" max="30" step="1"><span class="suffix">s</span></div></div>
@@ -192,9 +196,9 @@ hackrf-web</pre>
             <div class="radios stack"><label><input type="radio" name="traces" value="instrument"> <span>Instrument (yellow, magenta max, cyan min / Q)</span></label><label><input type="radio" name="traces" value="blueamber"> <span>Blue / amber / green</span></label></div></div>
           <div class="two-col">
             <div class="field"><label for="refDbm">Reference level</label>
-              <select id="refDbm" name="refDbm" style="width:100%"><option value="10">+10 dBFS</option><option value="0">0 dBFS</option><option value="-10">−10 dBFS</option><option value="-20">−20 dBFS</option><option value="-30">−30 dBFS</option></select></div>
+              <select id="refDbm" name="refDbm" style="width:100%"><option value="10">+10 dB</option><option value="0">0 dB</option><option value="-10">−10 dB</option><option value="-20">−20 dB</option><option value="-30">−30 dB</option></select></div>
             <div class="field"><label for="floorDbm">Floor</label>
-              <select id="floorDbm" name="floorDbm" style="width:100%"><option value="-60">−60 dBFS</option><option value="-80">−80 dBFS</option><option value="-100">−100 dBFS</option><option value="-120">−120 dBFS</option></select></div>
+              <select id="floorDbm" name="floorDbm" style="width:100%"><option value="-60">−60 dB</option><option value="-80">−80 dB</option><option value="-100">−100 dB</option><option value="-120">−120 dB</option></select></div>
           </div>
           <div class="field"><label for="paletteSel">Waterfall / constellation palette</label><select id="paletteSel" name="palette" style="width:100%"></select><span class="palette-swatch"></span></div>
           <div class="field"><label for="avgCount">Page-side average depth</label><div class="row"><input type="number" id="avgCount" name="avgCount" value="8" min="2" max="64" step="1"><span class="suffix">frames</span></div></div>
@@ -251,7 +255,7 @@ hackrf-web</pre>
       </div>
       <div class="markers-wrap">
         <table class="markers" id="markerTable">
-          <thead><tr><th>#</th><th>Frequency</th><th>Level dBFS</th><th>Max hold</th><th>−3 dB BW</th><th>Δ level dB</th><th>Δ freq</th><th></th></tr></thead>
+          <thead><tr><th>#</th><th>Frequency</th><th id="levelHead">Level</th><th>Max hold</th><th>−3 dB BW</th><th>Δ level dB</th><th>Δ freq</th><th></th></tr></thead>
           <tbody id="markerBody"></tbody>
         </table>
         <p class="hint" id="markerEmpty">No markers yet.</p>
