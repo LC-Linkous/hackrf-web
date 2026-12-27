@@ -2,47 +2,82 @@ name: bridge
 
 on:
   push:
-    paths: ['bridge/**', 'web/**', '.github/workflows/bridge.yml']
+    # Some tests read PROTOCOL.md and the page, so almost anything can break them.
+    paths-ignore: ['docs/**', 'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md']
   pull_request:
-  release:
-    types: [published]
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ['3.11', '3.12']
+    defaults:
+      run:
+        working-directory: bridge
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
         with:
+          enable-cache: true
           python-version: ${{ matrix.python }}
-      - run: pip install numpy websockets build
-      - name: Bridge smoke test against the fake device
-        shell: bash
-        run: |
-          cd bridge
-          PYTHONPATH=src python -m hackrf_web.cli --fake --no-open --token ci --port 8790 --record-dir ../_rec &
-          sleep 3
-          PYTHONPATH=src python ../tests/smoke.py
+
+      - name: Lockfile is in sync with pyproject
+        # Same guard as hackrfpy: a stale uv.lock means CI tests a different
+        # dependency set than `uv sync` on a fresh clone would install.
+        run: uv lock --check
+
+      - name: Sync environment (locked; dev group included)
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check
+
+      - name: Type check
+        run: uv run mypy
+
+      - name: Tests
+        # Includes the layering contract (tests/test_layering.py); its
+        # strict xfails turn into failures the moment a PLAN-0.3 phase fixes
+        # the rule they track, so the marker is removed in the same PR.
+        run: uv run pytest -ra
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Page tests
+        run: node --test ../tests/page.test.mjs
+
+      - name: CLI starts and reports its version
+        run: uv run hackrf-web --version
+
   build:
+    # The wheel is not published (hackrf-web is installed from a checkout);
+    # building it proves the --local-page bundling still works.
     needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: astral-sh/setup-uv@v5
         with:
           python-version: '3.12'
-      - run: pip install build
-      - run: pip install markdown && python tools-sync-page.py && cd bridge && python -m build
+      - name: Bundle the page into the package
+        run: uv run --no-project python tools-sync-page.py
+      - name: Build
+        working-directory: bridge
+        run: uv build
+      - name: Wheel carries the page
+        working-directory: bridge
+        run: python3 -c "import zipfile,glob; n=zipfile.ZipFile(glob.glob('dist/*.whl')[0]).namelist(); assert 'hackrf_web/web/index.html' in n, n[:20]; assert any(x.endswith('licenses/LICENSE') for x in n), 'no licence'; print(len(n), 'files ok')"
       - uses: actions/upload-artifact@v7
         with:
           name: hackrf-web-wheel
           path: bridge/dist/*
-      - name: Attach to the release
-        if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v3
-        with:
-          files: bridge/dist/*
