@@ -5,18 +5,18 @@ body:
   - type: markdown
     attributes:
       value: |
-        For problems with the **sweep data itself** (fails, looks wrong, disagrees
-        with the device) use the *Scan problem* template — it asks for the
-        diagnostic file.
+        If the **bridge or the data** is the problem (it won't start, a session
+        fails, a spectrum or recording is wrong) use the *Bridge problem*
+        template; it asks for the diagnostics report.
   - type: dropdown
     id: where
     attributes:
       label: Where is the problem?
       options:
-        - Connecting / port chooser
+        - Connecting to the bridge
         - Plot or a specific view (say which)
         - Markers
-        - Export (CSV / Touchstone / PNG / screenshot)
+        - Export (CSV / JSON / PNG)
         - Demo mode
         - Docs
         - Deploy (GitHub Actions)
@@ -40,10 +40,10 @@ body:
     attributes:
       label: Device connected?
       options:
-        - "Yes — HackRF Ultra"
-        - "Yes — HackRF"
-        - "Yes — other HackRF"
-        - "No — demo mode"
+        - "Yes, a HackRF One"
+        - "Yes, another HackRF-compatible board"
+        - "No, the simulated board (--fake)"
+        - "No, Try without hardware"
     validations:
       required: true
   - type: input

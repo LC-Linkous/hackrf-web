@@ -18,12 +18,14 @@ body:
     attributes:
       label: Area
       options:
-        - Sweep controls
-        - A new view (group delay, TDR, …)
+        - Sweep or IQ controls
+        - A new view
+        - Bands / presets
         - Markers / readouts
-        - Calibration
+        - Recording
+        - Transmit
         - Export / file formats
-        - Support for another HackRF model
+        - The bridge / command line
         - Docs
         - Other
     validations:
@@ -32,4 +34,4 @@ body:
     id: alternatives
     attributes:
       label: Workarounds
-      description: What you do today instead — HackRF_python, HackRF-Saver, the device's own menus, etc.
+      description: What you do today instead — hackrfpy, GNU Radio, SDR#, GQRX, etc.
