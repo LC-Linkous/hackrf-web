@@ -1,11 +1,11 @@
-// console.js — the device console drawer: log, collapsing long replies,
-// command input with history, resize handle, copy/clear.
+// console.js — the bridge console: log, collapsing long replies, input with
+// history, download/copy/clear. dock.js shows and hides it.
 // SPDX-License-Identifier: GPL-2.0-only
 
 const COLLAPSE_AFTER = 12;
 const MAX_ENTRIES = 600;
 
-export function initConsole({ log, form, input, handle, drawer, clearBtn, copyBtn, dlBtn, dlMode }, onSend) {
+export function initConsole({ log, form, input, clearBtn, copyBtn, dlBtn, dlMode }, onSend, onError) {
   const history = []; let hIdx = -1;
   const entries = [];   // { t, type: 'tx'|'rx'|'note'|'err', text }
   const stampNow = () => new Date().toISOString().slice(11, 23);
@@ -58,13 +58,5 @@ export function initConsole({ log, form, input, handle, drawer, clearBtn, copyBt
   });
   copyBtn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(log.innerText); copyBtn.textContent = 'Copied'; setTimeout(() => copyBtn.textContent = 'Copy', 1200); } catch { line('clipboard unavailable', 'err'); } });
 
-  // drag to resize
-  let dragging = false, startY = 0, startH = 0;
-  const saved = parseInt(localStorage.getItem('hackrf-web.consoleH') || '', 10);
-  if (saved > 120) log.style.height = saved + 'px';
-  handle.addEventListener('pointerdown', e => { dragging = true; startY = e.clientY; startH = log.getBoundingClientRect().height; handle.setPointerCapture(e.pointerId); });
-  handle.addEventListener('pointermove', e => { if (!dragging) return; const h = Math.max(120, Math.min(800, startH + (e.clientY - startY))); log.style.height = h + 'px'; });
-  handle.addEventListener('pointerup', () => { dragging = false; try { localStorage.setItem('hackrf-web.consoleH', String(Math.round(log.getBoundingClientRect().height))); } catch {} });
-
-  return { line, reply, tx: cmd => line('> ' + cmd, 'tx'), rx: t => line(t, 'rx'), err: t => line(t, 'err'), dim: t => line(t, 'dim'), focus: () => input.focus(), setEnabled: on => { input.disabled = !on; form.querySelector('button[type=submit]').disabled = !on; } };
+  return { line, reply, tx: cmd => line('> ' + cmd, 'tx'), rx: t => line(t, 'rx'), err: t => { line(t, 'err'); onError?.(); }, dim: t => line(t, 'dim'), focus: () => { scroll(); input.focus(); }, setEnabled: on => { input.disabled = !on; form.querySelector('button[type=submit]').disabled = !on; } };
 }

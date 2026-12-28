@@ -5,7 +5,8 @@ import { isLoopback } from '../device/bridge-link.js';
 
 const KEY = 'hackrf-web.settings';
 const DEFAULTS = {
-  theme: 'dark', traces: 'instrument', palette: DEFAULT_PALETTE,
+  look: null,                    // 'light' or 'dark'; null follows the computer
+  traces: 'instrument', palette: DEFAULT_PALETTE,
   refDbm: 0, floorDbm: -100,     // level axis
   maxMarkers: 6, avgCount: 8,
   autoSnapshot: true,            // ask for an IQ snapshot every second while an IQ session runs
@@ -18,7 +19,7 @@ export const settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
 // What is stored may be from an older version, or damaged: anything the form could not have produced is dropped.
 const OK = {
-  theme: v => ['dark', 'light'].includes(v), traces: v => ['instrument', 'blueamber'].includes(v),
+  look: v => [null, 'dark', 'light'].includes(v), traces: v => ['instrument', 'blueamber'].includes(v),
   palette: v => Object.hasOwn(PALETTES, v),
   refDbm: v => [10, 0, -10, -20, -30].includes(v), floorDbm: v => [-60, -80, -100, -120].includes(v),
   avgCount: v => Number.isInteger(v) && v >= 2 && v <= 64, snapshotCount: v => [4096, 16384, 65536].includes(v),
@@ -27,7 +28,13 @@ const OK = {
 for (const k of Object.keys(settings)) if (!OK[k]?.(settings[k])) { if (k in DEFAULTS) settings[k] = DEFAULTS[k]; else delete settings[k]; }
 
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {} }
-export function applyTheme() { const r = document.documentElement; r.setAttribute('data-theme', settings.theme); r.setAttribute('data-traces', settings.traces); }
+const light = globalThis.matchMedia?.('(prefers-color-scheme: light)');
+const computer = () => light?.matches ? 'light' : 'dark';
+export const theme = () => settings.look || computer();
+/** Switch between light and dark. Back at what the computer uses, follow the computer again. */
+export function flipTheme() { const to = theme() === 'dark' ? 'light' : 'dark'; settings.look = to === computer() ? null : to; save(); }
+export const onComputerTheme = fn => light?.addEventListener('change', fn);
+export function applyTheme() { const r = document.documentElement; r.setAttribute('data-theme', theme()); r.setAttribute('data-traces', settings.traces); }
 export const levelRange = () => [Math.min(settings.floorDbm, settings.refDbm - 10), settings.refDbm];
 
 export function initSettingsPanel(form, onChange) {
@@ -35,7 +42,6 @@ export function initSettingsPanel(form, onChange) {
   sel.innerHTML = Object.entries(PALETTES).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join('');
   const swatch = form.querySelector('.palette-swatch');
   const refresh = () => {
-    form.querySelector(`[name=theme][value=${settings.theme}]`).checked = true;
     form.querySelector(`[name=traces][value=${settings.traces}]`).checked = true;
     sel.value = settings.palette; swatch.style.background = cssGradient(settings.palette);
     form.querySelector('[name=refDbm]').value = String(settings.refDbm);

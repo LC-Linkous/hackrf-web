@@ -1,39 +1,30 @@
-/* panes.css — the plot area as 1 / 2 / 4 windows, plus the mode tabs. Copied from tinysa-web. */
+/* panes.css — the plot as one window, spectrum over waterfall, two or four. */
 /* SPDX-License-Identifier: GPL-2.0-only */
 
-.panes { display: grid; gap: 8px; }
-.panes[data-layout="1"] { grid-template-columns: 1fr; }
-.panes[data-layout="2"] { grid-template-columns: 1fr; }
-.panes[data-layout="4"] { grid-template-columns: 1fr 1fr; }
-@media (max-width: 1100px) { .panes[data-layout="4"] { grid-template-columns: 1fr; } }
-.pane { min-width: 0; }
-.pane-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.panes { display: grid; gap: 8px; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+.panes[data-layout="sw"] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
+.panes[data-layout="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.pane-head { margin-bottom: 4px; }
 .pane-head .views .btn { padding: 2px 8px; font-size: .8rem; }
-.pane .chart-wrap canvas { width: 100%; display: block; touch-action: none; cursor: crosshair; }
-.panes[data-layout="1"] .chart-wrap canvas { height: clamp(320px, 52vh, 620px); }
-.panes[data-layout="2"] .chart-wrap canvas { height: clamp(220px, 34vh, 420px); }
-.panes[data-layout="4"] .chart-wrap canvas { height: clamp(200px, 30vh, 360px); }
+.pane .chart-wrap { flex: 1; min-height: 0; }
+.pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: crosshair; }
+@media (max-width: 900px), (max-height: 479px) {
+  .panes { grid-auto-rows: auto; }
+  .panes[data-layout="sw"] { grid-template-rows: auto; }
+  .panes[data-layout="4"] { grid-template-columns: minmax(0, 1fr); }
+  .pane .chart-wrap { flex: none; height: 46vh; min-height: 220px; }
+}
 .chart-wrap[data-view="iqtime"] canvas, .chart-wrap[data-view="constellation"] canvas { cursor: default; }
-.pane-slot:empty { display: none; }
-
-.mode-tabs { border: 1px solid var(--edge); border-radius: var(--radius); padding: 2px; gap: 2px; }
-.mode-tabs .btn { border: none; }
-.mode-tabs .btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
-.mode-tabs .btn#modeTx[aria-pressed="true"] { background: var(--warn); color: #1a1a1a; }
-.sidebar section[data-mode].off { display: none; }
 .tx-warning { border: 1px solid var(--warn); border-radius: var(--radius); padding: 8px 10px; color: var(--warn); font-size: .85rem; margin: 8px 0; }
-/* the recording bar */
-.recbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 16px; border-bottom: 1px solid var(--edge); background: var(--panel); }
-.recstatus { flex: 1 1 260px; min-width: 0; font-family: var(--mono); font-size: .85rem; color: var(--ink-2); overflow-wrap: anywhere; }
+/* recording, in the top bar */
+.recbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.recstatus { font-family: var(--mono); font-size: .82rem; color: var(--ink-2); max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recstatus.on { color: var(--err); }
-.recstatus.on::before { content: '●'; margin-right: 6px; animation: pulse 1.2s ease-in-out infinite; }
-.reclimit { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--ink-2); }
-.reclimit input { width: 72px; padding: 3px 6px; }
+.recdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--err); margin-right: 6px; }
+.recbar.on .recdot { animation: pulse 1.2s ease-in-out infinite; }
+.reclimit { display: inline-flex; align-items: center; gap: 5px; font-size: .85rem; color: var(--ink-2); }
+.reclimit input { width: 62px; padding: 3px 6px; }
 .badge.onair { border-color: var(--err); color: #fff; background: var(--err); animation: pulse 1s ease-in-out infinite; font-weight: 700; }
-.preflight { font-family: var(--mono); font-size: .8rem; white-space: pre-wrap; word-break: break-word; background: var(--screen); border: 1px solid var(--edge); border-radius: var(--radius); padding: 8px 10px; max-height: 260px; overflow: auto; color: var(--ink-2); }
+.preflight { font-family: var(--mono); font-size: .8rem; white-space: pre-wrap; word-break: break-word; background: var(--screen); border: 1px solid var(--edge); border-radius: var(--radius); padding: 8px 10px; margin-top: 8px; max-height: 260px; overflow: auto; color: var(--ink-2); }
 .preflight .ok { color: var(--ok); } .preflight .bad { color: var(--err); }
-
-/* About entry at the bottom of the sidebar: a link styled like a section header */
-.sidebar .about-entry h2 button::after { content: '→'; }
-.sidebar .about-entry h2 button[aria-current="page"] { color: var(--accent); }
-.sidebar .about-entry h2 button[aria-current="page"]::after { content: '←'; }

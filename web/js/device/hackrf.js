@@ -21,7 +21,7 @@ export class HackRF {
   get env() { return LIMITS; }
   /** Can this bridge transmit at all? txOn: may this page do it now? */
   get canTx() { return !!this.hello?.tx_unlock; }
-  get label() { const b = this.preflightReport?.boards?.[0]; return b ? `${b.name || 'HackRF'} · fw ${b.firmware || b.firmware_version || '?'} · ${(b.serial || '').slice(-8)}` : (this.preflightReport ? 'no board' : 'preflight pending'); }
+  get label() { const b = this.preflightReport?.boards?.[0]; return b ? `${b.name || 'HackRF'} · fw ${b.firmware || b.firmware_version || '?'} · ${(b.serial || '').slice(-8)}` : (this.preflightReport ? 'no board' : 'HackRF'); }
 
   /** Adopt whatever the bridge is doing; run preflight only when it is idle (preflight needs the device). */
   async identify() {

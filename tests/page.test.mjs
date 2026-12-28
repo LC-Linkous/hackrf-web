@@ -109,3 +109,21 @@ test('a downloaded recording is a tar any SigMF reader can open', async () => {
   assert.deepEqual(files[`${name}/${name}.sigmf-data`], data);
   assert.deepEqual(JSON.parse(text(files[`${name}/${name}.sigmf-meta`])), meta);
 });
+
+test('documentation links work from the hosted page and from a local copy', async () => {
+  const { docUrl } = await js('ui/about.js');
+  assert.equal(docUrl('protocol', 'someone.github.io'), 'protocol/');
+  assert.equal(docUrl('protocol', '127.0.0.1:8765'), 'https://github.com/LC-Linkous/hackrf-web/blob/main/PROTOCOL.md');
+});
+
+test('every control the script uses is on the page, once', () => {
+  const ids = [...root('web/index.html').matchAll(/ id="([\w-]+)"/g)].map(m => m[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const [, id] of root('web/js/main.js').matchAll(/\$\('([\w-]+)'\)/g)) assert.ok(ids.includes(id), id);
+});
+
+test('top peaks are spread out, not all on one wide signal', () => {
+  const level = new Float32Array(1000).fill(-100); for (let i = 480; i < 520; i++) level[i] = -20 - (i % 7); level[100] = -40; level[900] = -50;
+  const at = sa.findPeaks(level, { count: 4, minSep: 20 });
+  assert.ok(at.includes(100) && at.includes(900) && at.every((a, i) => at.every((b, j) => i === j || Math.abs(a - b) >= 20)));
+});

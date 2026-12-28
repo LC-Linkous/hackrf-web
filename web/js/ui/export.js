@@ -14,11 +14,13 @@ export function csvBlob(sw) {
   return new Blob([rows.join('\n') + '\n'], { type: 'text/csv' });
 }
 
-/** The canvas is transparent; put the page's background behind it, or dark-theme labels vanish on white. */
-export function canvasPng(canvas, name) {
-  const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height;
+/** Every window as it is on screen, in one picture. A canvas is transparent: put the page's background behind it, or dark-theme labels vanish on white. */
+export function canvasPng(canvases, name) {
+  const at = canvases.map(c => c.getBoundingClientRect()), dpr = canvases[0].width / at[0].width;
+  const x0 = Math.min(...at.map(r => r.left)), y0 = Math.min(...at.map(r => r.top));
+  const c = document.createElement('canvas'); c.width = Math.round((Math.max(...at.map(r => r.right)) - x0) * dpr); c.height = Math.round((Math.max(...at.map(r => r.bottom)) - y0) * dpr);
   const ctx = c.getContext('2d'); ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--screen').trim() || '#111';
-  ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(canvas, 0, 0);
+  ctx.fillRect(0, 0, c.width, c.height); canvases.forEach((v, i) => ctx.drawImage(v, Math.round((at[i].left - x0) * dpr), Math.round((at[i].top - y0) * dpr)));
   c.toBlob(b => download(name, b), 'image/png');
 }
 

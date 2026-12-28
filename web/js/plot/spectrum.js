@@ -19,7 +19,7 @@ export function renderSpectrum(ctx, W, H, sweep, layers, held, markers, hover, o
 
   ctx.font = '12px ' + cssVar('--font'); ctx.lineWidth = 1;
   ctx.strokeStyle = cssVar('--grid'); ctx.fillStyle = cssVar('--ink-2');
-  const fs = niceStep(sweep.stop - sweep.start, Math.max(3, Math.floor(pw / 90)));
+  const fs = niceStep(sweep.stop - sweep.start, Math.max(2, Math.floor(pw / 130)));
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   for (let f = Math.ceil(sweep.start / fs) * fs; f <= sweep.stop + 1; f += fs) { const x = sx(f); ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke(); fillTextInside(ctx, fmtHzTo(f, fs), x, pad.t + ph + 6, W); }
   const ys = niceStep(y1 - y0, Math.max(3, Math.floor(ph / 45)));

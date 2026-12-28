@@ -1,8 +1,9 @@
-// about.js — About page: what hackrf-web does, how the bridge fits, what is next.
-// Opened from the "About" entry at the bottom of the sidebar (or #about in the URL).
+// about.js — the About page: what this is, how to set it up, how to use it, and
+// where the documentation is. Opened from the top bar, or #about in the address.
 // SPDX-License-Identifier: GPL-2.0-only
-import { LIMITS } from '../device/models.js';
-import { fmtHz } from '../sa.js';
+import { isLoopback } from '../device/bridge-link.js';
+
+const REPO = 'https://github.com/LC-Linkous/hackrf-web';
 
 function h(sel, attrs = {}, ...kids) {
   const [tag, ...cls] = sel.split('.');
@@ -12,70 +13,91 @@ function h(sel, attrs = {}, ...kids) {
   el.append(...kids.flat().filter(k => k != null));
   return el;
 }
-const li = (...c) => h('li', {}, ...c);
-const code = s => h('code', {}, s);
+const code = s => h('code', {}, s), a = (href, text) => h('a', { href }, text), b = s => h('b', {}, s);
+const pre = (...lines) => h('pre.code', {}, lines.join('\n'));
+const soft = (...c) => h('p.soft', {}, ...c), li = (...c) => h('li', {}, ...c);
 
-export function initAbout(root, link, swap, opts) {
-  render(root, opts);
+/** The Pages workflow renders these documents beside the page; a local copy of the page has only the source. */
+export const docUrl = (name, host = location.host) => isLoopback(host) ? `${REPO}/blob/main/${name.toUpperCase()}.md` : `${name}/`;
+
+/** onToggle(open): show or hide the rest. onDemo(): "Try without hardware". */
+export function initAbout(root, link, { version, onToggle, onDemo }) {
   let open = false;
-  function show(on) {
-    open = on; root.hidden = !on; for (const el of swap) el.hidden = on;
-    link.setAttribute('aria-current', on ? 'page' : 'false'); link.setAttribute('aria-expanded', String(on));
-    if (on) root.scrollIntoView({ block: 'start' });
-    opts.onToggle?.(on);
+  render(root, version);
+  function show(on, part) {
+    if (on !== open) {
+      open = on; root.hidden = !on; link.setAttribute('aria-expanded', String(on)); link.textContent = on ? 'Back to the plots' : 'About';
+      // The address holds the bridge's token when the bridge opened the page: leave that alone.
+      if (!/bridge=|token=/.test(location.hash)) history.replaceState(null, '', on ? '#about' : location.pathname + location.search);
+      onToggle(on);
+    }
+    if (on) { root.scrollTop = 0; if (part) root.querySelector('#' + part)?.scrollIntoView({ block: 'start' }); }
   }
-  link.addEventListener('click', e => { e.preventDefault(); show(!open); history.replaceState(null, '', open ? '#about' : location.pathname + location.search + (location.hash.startsWith('#bridge') ? location.hash : '')); });
-  root.querySelector('#aboutClose').addEventListener('click', () => { show(false); history.replaceState(null, '', location.pathname + location.search); });
-  if (location.hash === '#about') show(true);
+  link.addEventListener('click', () => show(!open));
+  root.querySelector('#aboutDemo').addEventListener('click', () => { show(false); onDemo(); });
   return { show, get open() { return open; } };
 }
 
-function render(root, { version }) {
-  const badge = (text, cls) => h('span.badge' + (cls ? '.' + cls : ''), {}, text);
-  root.replaceChildren(
-    h('div.head', {}, h('h2', {}, 'About hackrf-web'), h('p.lede', {}, 'What this page does, how it reaches the radio, and where it is going.'), h('button.btn.small', { id: 'aboutClose', type: 'button' }, 'Back to plots')),
-    h('div.cols', {},
-      h('div.card', {}, h('h3', {}, 'What it is'),
-        h('p', {}, 'A quick bench page for the HackRF One: live spectrum and waterfall from ', code('hackrf_sweep'), ' across any span up to 6 GHz, or from IQ at one centre frequency with the FFT done locally; IQ snapshots as time-domain and constellation views; IQ recording to SigMF; and a transmit section that stays locked unless you unlock it on purpose.'),
-        h('p', {}, 'It is the browser companion to the ', h('a', { href: 'https://github.com/LC-Linkous/hackRF_python' }, 'hackRF_python'), ' library (', code('hackrfpy'), '). It is deliberately not the whole library: the page covers the plug-in-and-look workflow, and scripts cover everything else.'),
-        h('p', {}, 'It is the third tool on the ', h('a', { href: 'https://github.com/LC-Linkous/nanovna-web' }, 'nanovna-web'), ' / ', h('a', { href: 'https://github.com/LC-Linkous/tinysa-web' }, 'tinysa-web'), ' kit: same sidebar, console, windows, palettes and layout; a different transport and a different device layer.')),
-      h('div.card', {}, h('h3', {}, 'How it reaches the radio'),
-        h('p', {}, 'The HackRF is not a serial device, so there is no Web Serial path. A small Python ', h('b', {}, 'bridge'), ' runs on the computer the board is plugged into:'),
-        h('ol.steps', {},
-          li('In a checkout: ', code('cd bridge'), ', ', code('uv sync'), ', then ', code('uv run hackrf-web'), '. It starts a WebSocket server on 127.0.0.1 only, prints a per-launch token, and opens the page from your own copy, with the token in the URL.'),
-          li('The page calls the bridge; the bridge calls ', code('hackrfpy'), ', which runs the ', code('hackrf-tools'), ' programs. The page never sees an argv or a raw stream it did not ask for.'),
-          li('Spectrum frames come back at up to 12 per second. In IQ mode the bridge turns samples into spectra with ', h('a', { href: 'https://github.com/LC-Linkous/sdr_dsp_python' }, 'sdr_dsp'), '; the raw 40 MB/s never crosses the socket.'),
-          li('Recordings are written by the bridge to a folder in your home directory (or ', code('--record-dir'), '), as interleaved int8 with a SigMF sidecar, with a mandatory time cap and a disk check first. ', h('i', {}, 'Download'), ' packs the last one as a .sigmf archive.')),
-        h('p.hint', {}, 'The contract between the two is ', h('a', { href: 'protocol/' }, 'PROTOCOL.md'), '. ', code('hackrf-web --fake'), ' runs the bridge with a simulated board; ', h('i', {}, 'Try without hardware'), ' on this page replays recorded frames with no bridge at all.'))),
-    h('div.cols', {},
-      h('div.card', {}, h('h3', {}, 'Envelope ', badge(LIMITS.name)),
-        h('dl.kv', {},
-          h('dt', {}, 'Frequency'), h('dd', {}, `${fmtHz(LIMITS.freqMin)} – ${fmtHz(LIMITS.freqMax)}`),
-          h('dt', {}, 'Sample rate'), h('dd', {}, `${fmtHz(LIMITS.srMin)} – ${fmtHz(LIMITS.srMax)} (warns below ${fmtHz(LIMITS.srWarnBelow)})`),
-          h('dt', {}, 'Gains'), h('dd', {}, `LNA 0–40 dB in 8 dB steps, VGA 0–62 dB in 2 dB steps, amp +${LIMITS.ampDb} dB`),
-          h('dt', {}, 'Samples'), h('dd', {}, 'signed 8-bit I and Q, interleaved'),
-          h('dt', {}, 'Levels'), h('dd', {}, 'IQ mode in dBFS, sweep mode in hackrf_sweep\'s own dB. The HackRF is not a calibrated instrument.')),
-        h('p.hint', {}, 'From ', code('hackrfpy/constants.py'), '. The page checks requests against these and the library checks them again; gains are reported back as snapped.')),
-      h('div.card', {}, h('h3', {}, 'Honest limits'),
-        h('ul', { style: 'margin:0;padding-left:1.2em' },
-          li('Levels are relative and depend on the gains. The two modes use different scales, so don\'t compare one with the other. Nothing here is in dBm.'),
-          li('Every retune in IQ mode restarts the ', code('hackrf_transfer'), ' child; expect a second of gap. Sweep mode restarts for any setting change too.'),
-          li('The centre of an IQ span has the HackRF DC spike. It is not a signal.'),
-          li('Above 10 Msps many computers lose samples. A recording\'s sidecar says how often the board overran.'),
-          li('Transmit needs ', h('i', {}, 'Enable transmit'), ' ticked on this page, a confirm, and a duration. Start the bridge with ', code('--no-tx'), ' to rule it out. A tone stops when its page closes. It is not available on macOS. The page cannot know what the antenna port is connected to or whether a band is legal to use where you are.'),
-          li('Only one program can hold the HackRF: close the bridge before running a script, and vice versa.'),
-          li('No audio, no demodulation, no sweep-mode recording on the bridge (the page records sweep frames itself), no calibration files yet.')))),
-    h('div.cols', {},
-      h('div.card', {}, h('h3', {}, 'Next'),
-        h('ul', { style: 'margin:0;padding-left:1.2em' },
-          li('Gain and signal health on the page, with automatic gain.'),
-          li('Choosing between several boards.'),
-          li('Bands drawn over the spectrum, with what to look for in each.'),
-          li('Playing a recording back through the bridge.'),
-          li('Saving FM sound as a WAV file; later, listening live.'),
-          li('Tuning inside the IQ band without a restart.'))),
-      h('div.card', {}, h('h3', {}, 'Help validate it'),
-        h('p', {}, 'Run ', code('hackrf-web --doctor'), ' first; it prints hackrfpy\'s preflight report. Then connect, start a sweep of the FM band, and compare with what you expect. If something is off, ', h('i', {}, 'Diagnostics → Download report'), ' bundles the preflight, the session status and the last frame headers into one JSON to attach to an issue.'),
-        h('p.hint', {}, 'See ', h('a', { href: 'contributing/' }, 'CONTRIBUTING.md'), ' and the short ', h('a', { href: 'https://github.com/LC-Linkous/hackrf-web/blob/main/CODE_OF_CONDUCT.md' }, 'code of conduct'), '.'))),
-    h('p.hint', {}, 'hackrf-web ', h('span.mono', {}, 'v' + version), ' · GPL-2.0 · ', h('a', { href: 'readme/' }, 'README'), ' · ', h('a', { href: 'protocol/' }, 'bridge protocol'), ' · ', h('a', { href: 'changelog/' }, 'changelog'), ' · ', h('a', { href: 'https://github.com/LC-Linkous/hackrf-web' }, 'source'), ' · ', h('a', { href: 'https://github.com/LC-Linkous/hackRF_python' }, 'hackRF_python'), '. Not affiliated with Great Scott Gadgets or the HackRF project.'));
+function render(root, version) {
+  const step = (title, ...c) => h('li', {}, h('b.t', {}, title), ...c);
+  const row = (what, ...c) => h('div', {}, what, h('span', {}, ...c));
+  const doc = (name, title, text) => h('a.doc', { href: name.startsWith('http') ? name : docUrl(name) }, b(title), h('span', {}, text));
+  root.replaceChildren(h('div.grid2', {},
+    h('div', {},
+      h('h2', {}, 'About hackrf-web'),
+      h('p.lede', {}, 'A bench page for the HackRF One: live spectrum and waterfall up to 6 GHz, IQ views, recording, and a test tone that stays locked until you enable it. The page runs in your browser. A small Python program, the bridge, runs on your computer and talks to the board. Your samples stay on your computer.'),
+
+      h('h3', { id: 'about-setup' }, 'Quick start'),
+      h('ol.steps', {},
+        step('Install the two things it needs', soft(a('https://docs.astral.sh/uv/', 'uv'), ', which also installs Python if you have none, and the ', a('https://hackrf.readthedocs.io/en/latest/installing_hackrf_software.html', 'HackRF tools'), '. If the tools are not on the PATH, step 4 says where to name their folder.')),
+        step('Get the code', pre('git clone ' + REPO, 'cd hackrf-web/bridge', 'uv sync')),
+        step('Check the board', pre('uv run hackrf-web --doctor'), soft('It should list your board and find no problems. On Linux, if it only works with ', code('sudo'), ', the udev rules are missing; most packages of the HackRF tools include them.')),
+        step('Start it', pre('uv run hackrf-web'), soft('Your own copy of this page opens, connected. To keep options such as the tools folder, copy ', code('.env.example'), ' to ', code('.env'), ' in the same folder.'))),
+      soft('To update later: ', code('git pull'), ', then ', code('uv sync'), ' in ', code('hackrf-web/bridge'), '.'),
+
+      h('h3', { id: 'about-use' }, 'Using the page'),
+      h('ol.steps', {},
+        step('Pick a mode', soft(b('Sweep'), ' shows any span from 1 MHz to 6 GHz. ', b('IQ'), ' stays on one centre frequency, up to 20 MHz wide, and gives you every sample.')),
+        step('Pick a band, or type your own', soft('Then the gains. 32 and 28 dB are a good start. Leave the RF amplifier off unless you know what is on the antenna port.')),
+        step('Press Start', soft('The button, or Enter in any field. If you change something while it runs, ', b('Apply changes'), ' appears: the HackRF tools have to restart, which takes about a second.')),
+        step('Look closer', soft('Click a plot to place a marker. ', b('Windows'), ' shows one plot, spectrum over waterfall, two or four. ', b('Tune IQ to marker 1'), ' switches to IQ mode there.')),
+        step('Record', soft(b('Record'), ' and ', b('Download'), ' are in the top bar. IQ mode gives raw samples as a ', code('.sigmf'), ' file; sweep mode gives the frames as a ', code('.csv'), '.'))),
+
+      h('h3', { id: 'about-console' }, 'The console'),
+      soft('Under the plot, beside Markers. It shows every call the page makes to the bridge, the replies, and what the bridge reports. It starts minimized, and a red number on it means that something went wrong since you last looked.'),
+      soft('You can also call the bridge yourself. Type a method and, if it needs them, its settings as JSON:'),
+      h('div.rows', {},
+        row(code('session.status'), 'What is running, with which settings, and how the signal looks'),
+        row(code('device.info'), 'The full output of hackrf_info'),
+        row(code('device.detect'), 'Which boards are plugged in. Stop any session first'),
+        row(code('record.status'), 'The recording in progress'),
+        row(code('session.start {"mode":"sweep","f_min":430000000,"f_max":440000000}'), 'The same as Start, with frequencies in Hz')),
+      h('p.soft', { style: 'margin-top:10px' }, b('Download'), ' in the console saves the whole log as text, which is useful in a bug report. ', a(docUrl('protocol'), 'The bridge protocol'), ' lists every method.'),
+
+      h('h3', {}, 'Which page opens'),
+      h('div.rows', {},
+        row(code('uv run hackrf-web'), 'Your own copy, on your computer'),
+        row(code('uv run hackrf-web --hosted'), 'The demo on GitHub Pages, connected to your bridge'),
+        row(code('uv run hackrf-web --page URL'), 'A copy that you host yourself'))),
+
+    h('aside', {},
+      h('h3', {}, 'No HackRF?'),
+      soft('Replay frames from a real recording of the FM band.'),
+      h('button.btn.primary', { id: 'aboutDemo', type: 'button' }, 'Try without hardware'),
+      h('h3', {}, 'Documentation'),
+      doc('readme', 'README', 'Everything the page and the bridge do'),
+      doc('protocol', 'Bridge protocol', 'For the console, or your own client'),
+      doc('changelog', 'Changelog', 'What changed, version by version'),
+      doc('contributing', 'Contributing', 'Reports from real boards help most'),
+      doc(REPO, 'Source on GitHub', 'Code and issues'),
+      h('h3', {}, 'Good to know'),
+      h('ul', {},
+        li('Levels are relative, not dBm. Sweep and IQ mode use different scales, so don\'t compare one with the other.'),
+        li('The spike in the centre of IQ mode comes from the HackRF. It is not a signal.'),
+        li('Above 10 Msps many computers lose samples. A recording\'s sidecar says how often.'),
+        li('Only one program at a time can use the board.'),
+        li('Transmitting is your responsibility: check the antenna port and the rules where you are. A tone stops when its page closes. Start the bridge with ', code('--no-tx'), ' to rule it out.')),
+      h('h3', {}, 'Something wrong?'),
+      soft(b('Bridge and diagnostics'), ' has a report to download. Attach it to ', a(REPO + '/issues', 'an issue'), ', after a look through it: it holds your board\'s serial number.'),
+      h('p.hint', {}, 'Version ' + version))));
 }
