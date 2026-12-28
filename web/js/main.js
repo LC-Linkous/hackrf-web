@@ -48,7 +48,7 @@ applyTheme();
 const sidebar = initSidebar($('sidebar'));
 const con = initConsole({ log: $('log'), form: $('sendForm'), input: $('sendInput'), clearBtn: $('conClear'), copyBtn: $('conCopy'), dlBtn: $('conDl'), dlMode: $('conDlMode') }, sendManual,
   () => { if (dock.open !== 'console') { state.conErrors++; refreshDock(); } });
-const dock = initDock($('dock'), $('dockHandle'), tab => { if (tab === 'console') { state.conErrors = 0; requestAnimationFrame(() => con.focus()); } refreshDock(); });
+const dock = initDock($('dock'), $('dockHandle'), tab => { if (tab === 'console') { state.conErrors = 0; con.focus(); } refreshDock(); });
 function refreshDock() { $('conErrors').hidden = !state.conErrors; $('conErrors').textContent = state.conErrors; $('markerCount').textContent = state.markers.length || ''; }
 const recorder = createRecorder();
 const about = initAbout($('about'), $('aboutLink'), { version: APP_VERSION, onToggle: () => refreshScreens(), onDemo: async () => { if (state.demo) return; if (state.rf) await disconnect(); await connect(true); } });
@@ -232,11 +232,12 @@ async function run(restart) {
   if (state.busy) { if (state.busy === 'starting') rf.stop().catch(() => {}); return; }      // pressed again: never mind
   try {
     if (state.session.state === state.form && !restart) { state.busy = 'stopping'; refreshSessionUi(); await rf.stop(); return; }
-    const p = formParams();                             // a typing mistake must not stop what is running
+    const p = formParams(), key = formKey();            // now: the form may change while this waits
+    // (and a typing mistake must not stop what is running)
     state.busy = 'starting'; refreshSessionUi();
     if (state.session.state !== 'idle') await rf.stop();
-    state.applied = formKey();
-    await (state.form === 'iq' ? rf.startIq(p) : rf.startSweep(p));
+    state.applied = key;
+    await (p.center ? rf.startIq(p) : rf.startSweep(p));
     state.mine = state.session.state !== 'idle';       // the session event came first, and it may already be over
   } catch (e) { if (cancelled(e)) con.dim(e.message); else fault(e.message); } finally { state.busy = false; refreshSessionUi(); }
 }

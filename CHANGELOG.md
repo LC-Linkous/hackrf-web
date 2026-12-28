@@ -4,6 +4,8 @@
 
 ### Documentation
 
+- Examples for `--page` with a copy on this computer or your network. The bridge
+  and the page say so when an address can't work because it is not https.
 - `docs/DESIGN.md` replaces the architecture document and the 0.3 plan. The
   sections below that mention them refer to files in the git history.
 

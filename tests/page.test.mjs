@@ -113,7 +113,8 @@ test('a downloaded recording is a tar any SigMF reader can open', async () => {
 test('documentation links work from the hosted page and from a local copy', async () => {
   const { docUrl } = await js('ui/about.js');
   assert.equal(docUrl('protocol', 'someone.github.io'), 'protocol/');
-  assert.equal(docUrl('protocol', '127.0.0.1:8765'), 'https://github.com/LC-Linkous/hackrf-web/blob/main/PROTOCOL.md');
+  assert.equal(docUrl('protocol', '127.0.0.1'), 'https://github.com/LC-Linkous/hackrf-web/blob/main/PROTOCOL.md');
+  assert.equal(docUrl('protocol', '192.168.1.50'), docUrl('protocol', '127.0.0.1'));
 });
 
 test('every control the script uses is on the page, once', () => {

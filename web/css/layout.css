@@ -110,6 +110,7 @@ pre.code { margin: 0 0 12px; padding: 10px 14px; font-family: var(--mono); font-
 .about .rows > div { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 14px; padding: 9px 0; border-top: 1px solid var(--edge); }
 .about .rows > div > :last-child { color: var(--ink-2); }
 .about .rows code { background: none; border: none; padding: 0; overflow-wrap: anywhere; }
+.about:focus-visible { outline: none; }      /* it scrolls, so an #about link focuses it */
 .about a.doc { display: block; padding: 10px 0; border-top: 1px solid var(--edge); text-decoration: none; }
 .about a.doc b { display: block; } .about a.doc span { color: var(--ink-2); font-size: .92rem; }
 

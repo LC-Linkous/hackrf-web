@@ -39,6 +39,11 @@ def _page(text: str) -> str:
     return text
 
 
+def _needs_https(page: str) -> bool:
+    u = urlsplit(page)
+    return u.scheme == "http" and u.hostname not in ("localhost", "127.0.0.1", "::1")
+
+
 def _folder(text: str) -> str:
     return os.path.expanduser(text)
 
@@ -143,6 +148,9 @@ def main(argv: list[str] | None = None) -> None:
               f"   transmit: {tx}"
               f"   recordings: {os.path.abspath(args.record_dir)}")
         print(f"  page:   {url}")
+        if _needs_https(args.page):
+            print("  Note: Chrome and Edge don't let a plain http page from another computer\n"
+                  "  reach the bridge. Host it over https, or leave out --page.")
         if args.page == "local" and not os.path.isdir(WEB_DIR):
             print("  (this copy of the bridge has no page in it; name one with --page)")
         print("  Ctrl-C to stop", flush=True)

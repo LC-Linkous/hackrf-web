@@ -1,7 +1,6 @@
 // about.js — the About page: what this is, how to set it up, how to use it, and
 // where the documentation is. Opened from the top bar, or #about in the address.
 // SPDX-License-Identifier: GPL-2.0-only
-import { isLoopback } from '../device/bridge-link.js';
 
 const REPO = 'https://github.com/LC-Linkous/hackrf-web';
 
@@ -17,8 +16,8 @@ const code = s => h('code', {}, s), a = (href, text) => h('a', { href }, text), 
 const pre = (...lines) => h('pre.code', {}, lines.join('\n'));
 const soft = (...c) => h('p.soft', {}, ...c), li = (...c) => h('li', {}, ...c);
 
-/** The Pages workflow renders these documents beside the page; a local copy of the page has only the source. */
-export const docUrl = (name, host = location.host) => isLoopback(host) ? `${REPO}/blob/main/${name.toUpperCase()}.md` : `${name}/`;
+/** The Pages workflow renders these documents beside the page. Any other copy has only the page itself. */
+export const docUrl = (name, host = location.hostname) => !host.endsWith('.github.io') ? `${REPO}/blob/main/${name.toUpperCase()}.md` : `${name}/`;
 
 /** onToggle(open): show or hide the rest. onDemo(): "Try without hardware". */
 export function initAbout(root, link, { version, onToggle, onDemo }) {
@@ -78,7 +77,11 @@ function render(root, version) {
       h('div.rows', {},
         row(code('uv run hackrf-web'), 'Your own copy, on your computer'),
         row(code('uv run hackrf-web --hosted'), 'The demo on GitHub Pages, connected to your bridge'),
-        row(code('uv run hackrf-web --page URL'), 'A copy that you host yourself'))),
+        row(code('uv run hackrf-web --page URL'), 'A copy that you host yourself. For example:'),
+        row(code('--page http://localhost:8000/'), 'From another web server on this computer, such as ', code('python -m http.server 8000'), ' in the ', code('web'), ' folder'),
+        row(code('--page https://192.168.1.50/'), 'From another computer on your network. It has to be https: Chrome and Edge don\'t let a plain http page from there reach the bridge'),
+        row(code('--page https://you.github.io/hackrf-web/'), 'From your own fork on GitHub Pages')),
+      soft('The bridge itself always runs on the computer with the HackRF, and only a browser on that computer can connect to it.')),
 
     h('aside', {},
       h('h3', {}, 'No HackRF?'),

@@ -60,6 +60,18 @@ Then name your page when you start the bridge:
 uv run hackrf-web --page https://your-name.github.io/hackrf-web/
 ```
 
+`--page` takes any address where you serve the `web/` folder:
+
+| Where the page is | Example |
+|---|---|
+| another web server on this computer | `--page http://localhost:8000/` (from `python -m http.server 8000` in `web/`) |
+| another computer on your network | `--page https://192.168.1.50/` |
+
+From another computer it has to be **https**: Chrome and Edge don't let a plain
+http page from there reach a program on your own computer. The bridge itself
+always runs on the computer with the HackRF, and only a browser on that computer
+can connect to it.
+
 ## Keep your preferences
 
 To avoid typing options each time, keep them in `bridge/.env`. Copy the example

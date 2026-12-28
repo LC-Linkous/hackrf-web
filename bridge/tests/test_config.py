@@ -122,3 +122,13 @@ def test_example_lists_every_setting_and_works(env: Any) -> None:
     env("\n".join(lines))
     assert cli.parse_args([]).page == "https://your-name.github.io/hackrf-web/"
     assert ".env" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("page,warns", [
+    ("http://192.168.1.50:8000/", True), ("https://192.168.1.50/", False),
+    ("http://localhost:8000/", False), ("http://127.0.0.1:8000/", False), ("local", False)])
+def test_plain_http_from_another_computer_is_warned_about(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        page: str, warns: bool) -> None:
+    opened(["--page", page], tmp_path, monkeypatch)
+    assert ("over https" in capsys.readouterr().out) is warns
