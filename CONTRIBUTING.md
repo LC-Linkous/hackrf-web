@@ -33,7 +33,7 @@ both sides; a test compares it with the server.
 - The bridge orchestrates. Talking to the board is
   [hackrfpy](https://github.com/LC-Linkous/hackRF_python)'s job and signal math
   is [sdr_dsp](https://github.com/LC-Linkous/sdr_dsp_python)'s
-  (`docs/ARCHITECTURE.md` §2; `bridge/tests/test_layering.py` enforces it).
+  (`docs/DESIGN.md` says why; `bridge/tests/test_layering.py` enforces it).
 - `web/js/device/` — the page's view of the bridge. `bridge-link.js` is
   transport; `hackrf.js` names its methods after hackrfpy's; `demo-link.js`
   replays recorded frames with the same surface.

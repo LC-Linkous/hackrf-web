@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased — toward v0.3.0 (docs/PLAN-0.3.md)
+## Unreleased — toward v0.3.0
+
+### Documentation
+
+- `docs/DESIGN.md` replaces the architecture document and the 0.3 plan. The
+  sections below that mention them refer to files in the git history.
 
 ### New layout
 

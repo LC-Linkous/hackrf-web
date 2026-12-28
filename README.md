@@ -307,7 +307,7 @@ bridge/                    the Python package (uv sync; not on PyPI)
   tests/                   pytest: the bridge end to end over the WebSocket,
                            and the layering contract (test_layering.py)
 tests/page.test.mjs        the page's arithmetic, with Node's own test runner
-docs/                      ARCHITECTURE.md (the 0.3 design), PLAN-0.3.md
+docs/DESIGN.md             how the code is built, and what comes next
 PROTOCOL.md                the contract between the two
 tools-sync-page.py         copies web/ into the package before building a wheel
 ```

@@ -45,7 +45,7 @@ jobs:
 
       - name: Tests
         # Includes the layering contract (tests/test_layering.py); its
-        # strict xfails turn into failures the moment a PLAN-0.3 phase fixes
+        # strict xfails turn into failures the moment a phase of docs/DESIGN.md fixes
         # the rule they track, so the marker is removed in the same PR.
         run: uv run pytest -ra
 

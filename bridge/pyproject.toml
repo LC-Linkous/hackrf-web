@@ -1,6 +1,6 @@
 [project]
 name = "hackrf-web"
-# 0.3.0 is the rebuild on hackrfpy + sdr_dsp (docs/PLAN-0.3.md). The .dev0
+# 0.3.0 is the rebuild on hackrfpy + sdr_dsp (docs/DESIGN.md). The .dev0
 # suffix stays until the tag so a dev bridge is never mistaken for a release.
 version = "0.3.0.dev0"
 description = "Local bridge for hackrf-web: drives a HackRF One through hackrfpy and serves spectrum frames to the browser page over a loopback WebSocket."

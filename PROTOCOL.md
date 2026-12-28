@@ -234,7 +234,7 @@ were killed.
 ## Planned
 
 None of this exists yet; calling it gives `bad_request`. The phases are those
-of `docs/PLAN-0.3.md`.
+of `docs/DESIGN.md`.
 
 **Phase 3**
 

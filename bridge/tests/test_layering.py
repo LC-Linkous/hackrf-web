@@ -1,11 +1,11 @@
-"""The layering contract in docs/ARCHITECTURE.md section 2, as tests.
+"""The layers in docs/DESIGN.md, as tests.
 
     page    view only: never computes a level from samples
     bridge  orchestration only: no FFTs, no DSP, no child processes
     hackrfpy owns the board; sdr_dsp owns the math
 
 Rules the code already keeps are plain tests (guards). Rules the code breaks
-today are xfail(strict=True) with the PLAN-0.3 phase that fixes them: when
+today are xfail(strict=True) with the phase that fixes them: when
 that phase lands, the test "unexpectedly passes", strict turns that into a
 failure, and whoever finished the phase removes the marker. The contract
 cannot be met silently, and cannot be broken again silently afterwards.
@@ -121,7 +121,7 @@ _LOG_ALLOWED = {"sa.js"}
 _LOG = re.compile(r"Math\.log10|Math\.log\b|Math\.LOG10E")
 
 
-@pytest.mark.xfail(strict=True, reason="PLAN-0.3 phase 5: plot/iq.js computes "
+@pytest.mark.xfail(strict=True, reason="docs/DESIGN.md, phase 5: plot/iq.js computes "
                    "dBFS from raw snapshot samples; the bridge will send it")
 def test_page_never_computes_levels_from_samples() -> None:
     bad = sorted(str(p.relative_to(ROOT)) for p in WEB_JS.rglob("*.js")
