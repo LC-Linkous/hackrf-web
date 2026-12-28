@@ -2,6 +2,42 @@
 
 ## Unreleased — toward v0.3.0
 
+### More to decode
+
+- **Added:** *Listen* shows the names and texts of FM stations (RDS).
+- **Added:** the Monitor decodes LoRa (Meshtastic, LoRaWAN), Zigbee and Thread, ships
+  (AIS), aircraft messages (ACARS), NOAA weather alerts (SAME), weather balloons
+  (RS41) and amateur positions (APRS).
+- **Added:** right-click a signal and choose *Decode here*, for kinds that can be
+  on any frequency.
+- **Changed:** choosing what to look for tunes only if its frequency is not in the span.
+- **Fixed:** with `--replay`, *Apply* stopped with "there is no recording called …"
+  unless the file was in the recordings folder.
+- **Protocol:** `freq`, `width` and `sf` in `monitor.start`, `station` in audio frames.
+
+### Decoding packets, and playing recordings
+
+- **Added:** the Monitor decodes Bluetooth LE advertisements and ADS-B (aircraft).
+  Packets can be filtered, grouped by sender, and saved as CSV or (BLE) as PCAP.
+- **Added:** *Your recordings* lists the recordings folder, and plays one in every
+  view, in Listen and in the Monitor, with a slider for the position.
+- **Protocol:** `record.list`, `file` and `from` in `session.start`, `decode` in
+  `monitor.start`, and the `packets` event.
+
+### One card for every job
+
+- **Changed:** the controls are on a card under the plot, with tabs for *Scan* (which
+  was *Sweep*), *IQ*, *Listen* and *Monitor*. Gains and signal health stay on the left.
+- **Added:** scanning for something to hear between two frequencies, over any range.
+- **Added:** *Monitor* lists every burst in the span, with a CSV to download.
+- **Added:** right-click a plot to listen there, centre IQ there or place a marker.
+- **Changed:** the arrows of *Listen*'s frequency move by 0.1 MHz for FM radio, and by
+  one channel for narrow FM (12.5 kHz) and AM (25 kHz).
+- **Fixed:** *Run preflight* and *Detect board* seemed to do nothing. Both now show
+  what they found, and when; while something is running, the page says why they wait.
+- **Protocol:** `audio.scan`, `audio.next`, `monitor.start`, `monitor.stop`, and the
+  `monitor` and `bursts` events.
+
 ### Listening
 
 - **Added:** *Listen* plays one channel of the IQ stream live: FM radio, narrow FM

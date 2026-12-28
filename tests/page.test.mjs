@@ -163,3 +163,48 @@ test('pieces of sound follow each other, and catch up after a gap or a backlog',
   assert.equal(startAt(10, 0), 10.25);                        // the first one, or it ran dry
   assert.equal(startAt(10, 9.9), 10.25); assert.equal(startAt(10, 11.5), 10.25);
 });
+
+test('a scan range is cut into spans that hold every channel once', async () => {
+  const { RANGES, scanWindows } = await js('ui/scanplan.js');
+  for (const rate of [2e6, 8e6, 20e6]) for (const r of [...RANGES.us, ...RANGES.eu, { f_min: 100e6, f_max: 120e6, step: 25e3, name: 'x' }]) {
+    const w = scanWindows(r.f_min, r.f_max, r.step, rate), all = w.flatMap(x => Array.from({ length: Math.round((x.f_max - x.f_min) / r.step) + 1 }, (_, i) => Math.round(x.f_min + i * r.step)));
+    assert.equal(all.length, Math.floor((r.f_max - r.f_min) / r.step + 1e-6) + 1, r.name); assert.equal(new Set(all).size, all.length);
+    assert.ok(Math.abs(all.at(-1) - r.f_max) < r.step);
+    for (const x of w) assert.ok(Math.max(x.f_max - x.center, x.center - x.f_min) <= 0.4 * rate + r.step, `${r.name} at ${rate}`);
+  }
+});
+
+test('packets are grouped by where they are', async () => {
+  const { busiest, fmtLength } = await js('ui/packets.js');
+  const at = f => ({ freq: f });
+  assert.deepEqual(busiest([at(433.92e6), at(433.921e6), at(868.3e6)]).map(g => g.count), [2, 1]);
+  assert.deepEqual([0.0021, 0.0204, 1.52].map(fmtLength), ['2.1 ms', '20 ms', '1.5 s']);
+});
+
+const blePacket = (extra = {}) => ({ t: 1798490000.25, type: 'ADV_IND', who: 'C0:DE:C0:FF:EE:01', name: '', info: 'maker Ruuvi, data 05', facts: { maker: 'Ruuvi' }, freq: 2426e6, level: -40, raw: 'd6be898e' + '4206' + '01eeffc0dec0' + '112233', ...extra });
+
+test('BLE packets are saved the way Wireshark reads them', async () => {
+  const { toPcap } = await js('ui/packets.js'), v = new DataView(toPcap([blePacket(), blePacket({ t: 1798489999, freq: 2480e6 })]));
+  assert.deepEqual([v.getUint32(0, true), v.getUint16(4, true), v.getUint16(6, true), v.getUint32(20, true)], [0xa1b2c3d4, 2, 4, 256]);
+  assert.deepEqual([v.getUint32(24, true), v.getUint32(28, true), v.getUint32(32, true)], [1798489999, 0, 25]);     // the older one first
+  assert.equal(v.getUint8(40), 39); assert.equal(v.getUint32(50, true), 0x8e89bed6);
+  const second = 24 + 16 + 25; assert.equal(v.getUint32(second + 4, true), 250000); assert.equal(v.getUint8(second + 16), 12); assert.equal(v.byteLength, 24 + 2 * 41);
+});
+
+test('packets add up to senders, can be filtered, and survive a comma', async () => {
+  const { matches, senders, toCsv } = await js('ui/packets.js');
+  const list = [blePacket({ t: 3 }), blePacket({ t: 2, who: 'AA', name: 'x' }), blePacket({ t: 1, name: 'tag', facts: { battery: '90' } })], [a, b] = senders(list);
+  assert.deepEqual([a.count, a.name, a.t, a.facts, b.who], [2, 'tag', 3, { maker: 'Ruuvi', battery: '90' }, 'AA']);
+  assert.deepEqual(['ruuvi', 'c0:de', 'TAG', 'nope', ''].map(f => list.filter(p => matches(p, f)).length), [3, 2, 1, 0, 3]);
+  assert.match(toCsv(list), /1970-01-01T00:00:01.000Z,ADV_IND,C0:DE:C0:FF:EE:01,tag,"maker Ruuvi, data 05",2426000000,-40.0,d6be/);
+});
+
+test('every monitor can be tuned to, with the DC spike out of the way', async () => {
+  const { MONITORS, channelsOf, usualFreq } = await js('ui/monitors.js'), html = root('web/index.html');
+  for (const [kind, m] of Object.entries(MONITORS)) {
+    assert.ok(html.includes(`<option value="${kind}">`), kind); assert.ok(m.hint.length < 240, kind);
+    if (!m.rate) continue;
+    for (const region of ['us', 'eu']) { const f = usualFreq(kind, region); assert.ok(f > 1e6 && f < 6e9, kind); for (const [name, hz] of channelsOf(kind, region)) assert.ok(name && hz > 1e8); }
+    assert.ok(m.aside >= 1e6 && m.aside < m.rate / 2 - 1.3e6, kind);
+  }
+});

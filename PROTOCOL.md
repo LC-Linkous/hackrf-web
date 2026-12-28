@@ -118,8 +118,12 @@ HackRF sends them:
   "freq": 98100000, "mode": "wfm",
   "level": -28.4,           // the channel's power, dBFS
   "open": true,             // false while the squelch keeps it silent
-  "lost": 0 }
+  "lost": 0,
+  "station": { "id": "6FD0", "callsign": "WKHK", "name": "Country", "text": "…", "type": "10" } }
 ```
+
+`station` is what an FM station says about itself (RDS), as far as it is known; `{}`
+otherwise. `callsign` is worked out from `id` the way US stations are numbered.
 
 A page that reads too slowly gets the newest spectrum, not a backlog. Replies,
 events and snapshots are never skipped, but a page that takes no data at all
@@ -154,10 +158,10 @@ One session at a time; every change goes through `idle`.
 | Method | Params | Notes |
 |---|---|---|
 | `session.start` | `mode: "sweep"`, `f_min`, `f_max` (Hz, 1 MHz to 6 GHz; 88 and 108 MHz), `bin_width` (Hz, 2445 to 5 MHz; the tool's own), gains | One spectrum per complete pass. Edges move outward to whole MHz, and `hackrf_sweep` may cover more than asked: read `start` and `stop`. A pass with a part missing is counted in `dropped`, not shown |
-| `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `dc` (switch, off), `auto_gain` (switch, off), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording |
+| `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `dc` (switch, off), `auto_gain` (switch, off), `file` and `from` (see [Playing a recording](#playing-a-recording)), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording |
 | `session.stop` | none | Ends any session, including a tone. Forces it after 2 s |
 | `session.kill` | none | The same, without the 2 s |
-| `session.status` | none | `{ state, mode, settings, seq, fps, dropped, since, recording, audio, health, last_error }` |
+| `session.status` | none | `{ state, mode, settings, seq, fps, dropped, since, recording, audio, monitor, health, last_error }` |
 
 Gains are `lna` (0 to 40 dB; 32), `vga` (0 to 62 dB; 28) and `amp` (switch,
 off). They are snapped to the board's steps.
@@ -198,7 +202,7 @@ means too little gain.
 
 ### iq and record
 
-These need a running IQ session, except `record.meta` and `record.read`.
+These need a running IQ session, except `record.meta`, `record.read` and `record.list`.
 
 | Method | Params | Notes |
 |---|---|---|
@@ -207,6 +211,7 @@ These need a running IQ session, except `record.meta` and `record.read`.
 | `record.start` | `max_seconds` (required, up to 3600) | Interleaved int8 in `<dir>/hackrf-<stamp>.iq` with a `.sigmf-meta` sidecar. Refused if the disk can't hold it |
 | `record.stop` | none | `{ active: false, path, bytes, seconds }` |
 | `record.status` | none | `{ active: true, path, bytes, seconds, max_seconds }`, or `{ active: false }` when there is none |
+| `record.list` | none | `{ folder, recordings: [{ name, t, bytes, center, sample_rate, seconds }] }`, newest first. One that can't be played has a `problem` instead. Always allowed |
 | `record.meta` | none | The last finished recording: `{ name, path, bytes, meta }`. `meta` is its SigMF sidecar |
 | `record.read` | `offset`, `length` (up to 4 MiB) | A `file` frame with that part of the same recording, then the reply `{ "binary": true }`. No other file can be read |
 
@@ -223,6 +228,8 @@ spectrum and recordings are not affected.
 | Method | Params | Notes |
 |---|---|---|
 | `audio.start` | `freq` (Hz, required), `mode` (`"wfm"` broadcast FM, `"nfm"` narrow FM, `"am"`; `"wfm"`), `squelch` (dBFS, -140 to 0, or `null` for none), `deemphasis_us` (75; 50 in Europe. For `wfm` only) | Replies as `audio.status` would. Calling it again changes the channel. `bad_request` if the channel is not inside the span, `busy` if another page is listening |
+| `audio.scan` | `f_min`, `f_max`, `step` (Hz, required), `stay` (s, 0 to 3600; 5), `mode`, `squelch`, `deemphasis_us` | Goes from one active channel to the next, up to 4000 channels, all inside the span. It leaves a channel after 2 s of quiet, or after `stay` seconds; `stay: 0` waits for the quiet. Without a `squelch`, a channel is active when it is 10 dB above the noise |
+| `audio.next` | none | Leaves the channel the scan has stopped on |
 | `audio.stop` | none | `{ on: false }` |
 | `audio.save` | `seconds` (1 to 300; 30) | Writes the last seconds heard to `<dir>/hackrf-<stamp>-<freq>MHz-<mode>.wav`: `{ path, seconds, bytes }`. Works after listening has stopped too, until it starts again. Changing the channel forgets what was heard |
 
@@ -230,6 +237,47 @@ The page that called `audio.start` gets the sound, as `audio` frames. Listening
 ends with the session, or when that page disconnects. The sample rate has to be a
 multiple of 250 kHz (`unsupported` otherwise). If the computer is too slow, sound
 is lost, not recorded samples: `lost` in the frames counts the blocks.
+
+### monitor
+
+Lists every burst in the span of the running IQ session, or decodes the packets of
+one protocol, for every page.
+
+| Method | Params | Notes |
+|---|---|---|
+| `monitor.start` | `decode` (`"bursts"` or one of the table below; `"bursts"`), `freq` (Hz, or `null` for the usual one), `width` (125, 250 or 500 kHz, in Hz; 250000) and `sf` (7 to 12, or 0 for any; 0) for LoRa, `above` (dB over the noise, 6 to 60; 12), `gap_ms` (0.5 to 500; 5) | `{ on: true, decode, above, gap_ms, freq, width, sf }`. `above` and `gap_ms` are for bursts: pauses shorter than `gap_ms` belong to the burst. Calling it again changes the settings. `bad_request` if what it decodes is not in the span, `unsupported` if the sample rate doesn't suit it |
+| `monitor.stop` | none | `{ on: false }` |
+
+A burst is `{ t, freq, width, seconds, level, above, steady }`: when it began, its
+centre and width in Hz, its length, its power in dBFS and how far that is above
+the noise in dB. A signal that lasts longer than 1 s is told once, with
+`steady: true`. The time is measured in steps of 2048 samples (0.26 ms at 8 Msps),
+so shorter bursts read as one step and weaker than they are. It says that
+something was sent, not what. An event holds at most 200 bursts; `total` counts
+all. `lost` counts blocks the computer was too slow for.
+
+| `decode` | What | Needs |
+|---|---|---|
+| `ble` | Bluetooth Low Energy advertisements, on whichever of 2402, 2426 and 2480 MHz are in the span | 4 MHz or more, in whole MHz |
+| `adsb` | aircraft: ADS-B and Mode S at 1090 MHz | 8 MHz or more, in steps of 2 MHz |
+| `ais` | ships, on 161.975 and 162.025 MHz | a multiple of 250 kHz |
+| `acars` | text messages of aircraft: all known channels within 100 kHz of `freq` (131.5 MHz) | a multiple of 250 kHz |
+| `aprs` | amateur radio positions and messages at `freq` (144.39 MHz) | a multiple of 250 kHz |
+| `same` | NOAA weather alerts, on all seven channels. Told once, about 5 s after the last of three copies | a multiple of 250 kHz |
+| `sonde` | weather balloons of type RS41 at `freq` (403 MHz) | a multiple of 250 kHz |
+| `lora` | LoRa packets with an explicit header, at `freq` (906.875 MHz) | a multiple of twice `width` |
+| `zigbee` | Zigbee, Thread and other IEEE 802.15.4 frames, on the channel at `freq`, or on all in the span | a multiple of 4 MHz |
+
+A packet is `{ t, type, who, name, info, facts, freq, level, raw }`: when, what the
+protocol calls it, the sender's address and name (`""` if unknown), one line of what
+it says, the same as an object, the frequency, dBFS, and the bytes in hex
+(BLE: from the access address to the checksum, with the whitening undone, plus its
+`channel`).
+Only packets with a good checksum are told, except weather alerts, which have none:
+of their three copies each letter is what most agree on. `bad` counts the others, where
+that is known. Mode S replies
+that don't carry a checksum of their own are told only for an aircraft heard in the
+last minute.
 
 ### tx
 
@@ -269,7 +317,10 @@ were killed.
 | `device` | `{ status: "lost" \| "unresponsive", stderr }` | a session ended by itself |
 | `health` | as `health` in `session.status` | every 2 s in IQ mode |
 | `gain` | `{ try, lna, vga }` | before each try of the gain search |
-| `audio` | `{ on: true, freq, mode, squelch, deemphasis_us }` or `{ on: false }` | listening started, changed or ended; for every page |
+| `audio` | `{ on: true, freq, mode, squelch, deemphasis_us, scan }` or `{ on: false }` | listening started, changed or ended, or a scan has moved; for every page. `scan` is `null` or `{ f_min, f_max, step, stay, passes }`; `freq` is `null` while it is between channels. `passes` counts how often it has gone through them all |
+| `monitor` | `{ on: true, … }` as `monitor.start` replies, or `{ on: false }` | the monitor started, changed or ended |
+| `bursts` | `{ bursts, total, lost }` | at most four times a second, with the bursts that ended since |
+| `packets` | `{ packets, total, bad, lost, decode }` | the same, for decoded packets. At most 200 in one event |
 | `board` | `{ serial }` | another board was chosen |
 | `log` | `{ level, text }` | a line for the page's console |
 | `tx` | `{ on, freq, seconds_left }`, then `{ on: false }` | every second while transmitting |
@@ -279,13 +330,24 @@ were killed.
 { "version": "0.3.0.dev0", "protocol": 1, "page_version_expected": "0.3",
   "source": "hackrf",      // "stub" for the simulated board of --fake, "replay" for --replay
   "replay": null,          // with --replay: { name, center, sample_rate, seconds }
-  "features": ["iq", "dc", "health", "audio", "sweep", "record", "auto_gain", "select", "tx"],
+  "features": ["iq", "dc", "health", "audio", "scan", "monitor", "play", "ble", "adsb", "ais", "acars", "aprs",
+               "same", "sonde", "lora", "zigbee",
+               "sweep", "record", "auto_gain", "select", "tx"],
   "fake": false, "tx_max_seconds": 30,
   "allow_tx": false,       // transmit is on for this page from the start
   "tx_unlock": true }      // tx.enable may switch it on
 ```
 
-## Replaying a recording
+## Playing a recording
+
+`session.start` with `mode: "iq"` and `file`, a name from `record.list`, plays that
+recording in place of the board, from the second `from` (0), over and over. No board
+is needed. `settings.replay` is then `{ name, center, sample_rate, seconds, from }`
+(`null` for a live session). Center and sample rate are the recording's, and `lna`,
+`vga` and `amp` are `null`. `record.start` and `auto_gain` are answered with
+`unsupported`. Everything else works, and the next start without `file` is live again.
+
+## Without a board: `--replay`
 
 With `--replay FILE.iq` a recording takes the place of the board. It is played at
 its own speed, over and over, with a jump where it starts again. An IQ session

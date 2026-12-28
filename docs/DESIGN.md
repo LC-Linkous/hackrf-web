@@ -88,13 +88,41 @@ because a strong signal can damage it.
 **The demo** (`web/demo/`) is made by `tools/make_demo.py`, which runs the bridge
 with `--replay` and `--fake`. Run it again when the frames change.
 
-**Listening** (`listen.py`) has a thread of its own. The device thread only puts
-blocks into a short queue, and when that is full the sound loses a block. So a slow
-computer costs sound, never samples of a recording. The channel is cut out in two
+**Listening and the monitor** have threads of their own (`worker.py`). The device
+thread only puts blocks into a short queue, and when that is full they lose a block.
+So a slow computer costs sound or bursts, never samples of a recording.
+
+**Listening** (`listen.py`): the channel is cut out in two
 steps, because only the first sees every sample and it can be a short filter. At
 20 Msps it needs about half of one processor core. To check that it really
 demodulates, replay hackrfpy's 98.1 MHz recording: two of its stations show the
 19 kHz stereo pilot more than 40 dB above the noise.
+
+**Scanning** (`scan.py`) looks at the span's spectrum ten times a second and picks the
+next channel that stands out. The bridge only scans what it receives. A wider range
+is cut up by the page (`ui/scanplan.js`), which moves IQ mode on when the bridge has
+gone through a part.
+
+**The monitor** (`monitor.py`) finds the cells of a spectrogram that stand out of the
+noise, and joins neighbours in time and frequency into bursts.
+
+**Decoders** (`decode/`) turn samples into packets. A new one is a class with
+`block(number, iq)` and a line in `DECODERS`; the protocol, the list on the page and
+the filter then work for it. sdr_dsp does the filtering and, where it can, the
+demodulation. Each needs a test against packets that somebody else made, not only
+against our own encoder. `narrow.py` has what the voice-width ones share: cutting out a
+channel, telling two tones apart, and trying every bit phase at once instead of
+recovering a clock, which works because every packet has a checksum. What the page
+needs to know about each (where it is, how to tune) is in `ui/monitors.js`.
+
+**What they were checked against:** RS41, ACARS and RDS against real recordings; AIS and
+APRS against other people's decoders; LoRa against another encoder; Zigbee against
+the chip table of the standard; SAME against our own signal, in noise. Only a few
+bytes of each are in the tests, because the recordings have other licences.
+
+**Playing a recording** from the page uses a second `Board` that runs the stand-in
+tools, so the real board is not touched. For the moment in which the tool starts,
+environment variables tell it the file and the position.
 
 ## Rules for changes
 
@@ -114,10 +142,13 @@ demodulates, replay hackrfpy's 98.1 MHz recording: two of its stations show the
 All phases of 0.3 are done.
 
 **On a real board:** sweeps, IQ mode, auto gain, a 5 s tone and unplugging have been
-tried. Still to do: a recording, listening, and watching on a second receiver
+tried. Still to do: a recording, listening, scanning, the monitor and its decoders, and watching on a second receiver
 (into a dummy load, at low power) that each way of stopping a tone ends it.
 
 **Then:** tag 0.3.0.
+
+**Next decoders,** by how soon they are worth it: Wi-Fi beacons, pagers,
+key fobs and sensors, Meteor-M weather pictures.
 
 **Later, maybe:** stereo, single sideband, levels in dBm with a calibration file, transmit from
 a file, measuring how sweep and IQ levels relate, other boards (`HackRFSource` in

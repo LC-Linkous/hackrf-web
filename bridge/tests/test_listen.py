@@ -87,7 +87,8 @@ def test_blocks_leave_no_seams() -> None:
 def test_listening_and_changing_the_channel(client: Client) -> None:
     client.result("session.start", IQ)
     d = client.result("audio.start", FM)
-    assert d == {"on": True, "freq": 98.1e6, "mode": "wfm", "squelch": None, "deemphasis_us": 75}
+    assert d == {"on": True, "freq": 98.1e6, "mode": "wfm", "squelch": None, "deemphasis_us": 75,
+                 "scan": None}
     x, got = sound(client, 12)
     a, b, no = tones(x[9600:], 1000, 3300, 2000)    # what the simulated station plays
     assert a > 0.05 and b > 0.02 and no < a / 30
@@ -156,9 +157,9 @@ def test_slow_computer_loses_sound_not_samples(monkeypatch: pytest.MonkeyPatch) 
     lis = Listener(2e6, 98.5e6, want, send=lambda d: None, fail=lambda e: None)
     t0 = time.monotonic()
     for _ in range(40):
-        lis.push(np.zeros(BLOCK, np.complex64))
+        lis.worker.push(np.zeros(BLOCK, np.complex64))
     assert time.monotonic() - t0 < 0.2 and lis.lost >= 20
-    lis.stop()
+    lis.worker.stop()
 
 
 def test_recording_is_untouched_by_listening(client: Client) -> None:

@@ -50,9 +50,9 @@ export class HackRF {
     return this.link.call('session.start', { mode: 'sweep', f_min, f_max, bin_width, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp });
   }
   /** hackrf_transfer -r -: centre/sample_rate in Hz; the bridge does the FFT. */
-  startIq({ center, sample_rate, fft_size = 2048, avg = 4, lna = 32, vga = 28, amp = false, dc = false, auto_gain = false }) {
+  startIq({ center, sample_rate, fft_size = 2048, avg = 4, lna = 32, vga = 28, amp = false, dc = false, auto_gain = false, file = null, from = 0 }) {
     center = Math.max(LIMITS.freqMin, Math.min(LIMITS.freqMax, center)); sample_rate = Math.max(LIMITS.srMin, Math.min(LIMITS.srMax, sample_rate));
-    return this.link.call('session.start', { mode: 'iq', center, sample_rate, fft_size, avg, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp, dc: !!dc, ...(auto_gain && { auto_gain }) });
+    return this.link.call('session.start', { mode: 'iq', center, sample_rate, fft_size, avg, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp, dc: !!dc, ...(auto_gain && { auto_gain }), ...(file && { file, from }) });
   }
   setDc(on) { return this.link.call('iq.dc', { on }); }
   stop() { return this.link.call('session.stop'); }
@@ -60,10 +60,15 @@ export class HackRF {
   /** Ask for the latest IQ block; it arrives as an 'iq' frame on link.onFrame. */
   snapshot(count = 16384, quiet = false) { return this.link.call('iq.snapshot', { count }, { quiet }); }
   listen(p) { return this.link.call('audio.start', p); }
+  scan(p) { return this.link.call('audio.scan', p); }
+  scanNext() { return this.link.call('audio.next'); }
+  monitor(p) { return this.link.call('monitor.start', p); }
+  monitorStop() { return this.link.call('monitor.stop'); }
   listenStop() { return this.link.call('audio.stop'); }
   saveAudio(seconds) { return this.link.call('audio.save', { seconds }); }
   recordStart(max_seconds) { return this.link.call('record.start', { max_seconds }); }
   recordStop() { return this.link.call('record.stop'); }
+  recordings() { return this.link.call('record.list', {}, { quiet: true }); }
   recordStatus() { return this.link.call('record.status'); }
   recordMeta() { return this.link.call('record.meta'); }
   /** The samples of the last finished recording, in Blobs: the browser can keep those on disk. */

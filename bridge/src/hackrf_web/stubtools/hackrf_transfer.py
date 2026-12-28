@@ -21,6 +21,36 @@ CHUNK = 262144             # bytes per write, as the real tool
 MAX_TX_SECONDS = 600       # never outlive a parent that forgot us
 
 
+# As they are on the air, with preamble. The BLE ones were made with sdr_dsp's
+# examples/ble_beacon.py; the ADS-B ones are the examples in every textbook.
+BLE = ("aad6be898ecfc81c9451f6f15a773017589f1f99802d9bcdfde93651f8defd654bc3461f",
+       "aad6be898ecfcb564fc267b8707730174769eefce65415f8445d2f33dc45640c12e911")
+ADSB = ("8d4840d6202cc371c32ce0576098", "8d40621d58c382d690c8ac2863a7",
+        "8d40621d58c386435cc412692ad6", "8d485020994409940838175b284f")
+
+
+def packets(kind: str, rate: float, n: int) -> np.ndarray:
+    """A tenth of a second with a few real packets in it, at full scale."""
+    out = np.zeros(n, np.complex64)
+    for i, text in enumerate(BLE if kind == "ble" else ADSB):
+        raw = np.frombuffer(bytes.fromhex(text), np.uint8)
+        if kind == "ble":
+            if rate % 1e6:
+                continue
+            from sdr_dsp import gfsk_modulate       # only here: it is slow to load
+            wave = gfsk_modulate(np.unpackbits(raw, bitorder="little"), rate, int(rate // 1e6),
+                                 250e3)
+        else:
+            bits = np.unpackbits(raw)
+            chips = np.zeros(16 + 2 * len(bits), np.float32)
+            chips[[0, 2, 7, 9]] = 1
+            chips[16 + 2 * np.arange(len(bits)) + (1 - bits)] = 1
+            wave = chips[(np.arange(int(len(chips) * rate / 2e6)) * 2e6 / rate).astype(int)]
+        at = int((0.008 + 0.021 * i) * rate)
+        out[at:at + len(wave)] = wave
+    return out
+
+
 def synth(freq: float, rate: float, seed: int = 0, lna: int = 32, vga: int = 28,
           amp: bool = False, noise: float = 1.0) -> tuple[bytes, bytes]:
     """Return a loop of int8 I/Q with the keyed transmitter off, and on.
@@ -49,6 +79,12 @@ def synth(freq: float, rate: float, seed: int = 0, lna: int = 32, vga: int = 28,
         elif kind == "wide":
             phase += rng.uniform(0, 2 * np.pi, n)
         x = scale * 10 ** (level / 20) * np.exp(1j * phase)
+        if kind in ("ble", "adsb"):
+            x = x * packets(kind, rate, n)
+        if kind == "pkt":                   # two tones, 50 kHz apart: 5 ms and 2 ms long
+            bits = np.where((t * 20e3).astype(int) * 7 % 11 < 6, 1.0, -1.0)
+            x = x * np.exp(1j * 2 * np.pi * 25e3 * np.cumsum(bits) / rate)
+            x[~(((t >= 0.010) & (t < 0.015)) | ((t >= 0.060) & (t < 0.062)))] = 0
         if kind == "ook":
             keyed += x
         else:
@@ -70,6 +106,7 @@ def replay(path: str, fd: int, rate: int, total: int | None, unplug: Unplug,
     """A recording at its own speed, over and over. Where it starts again there is a jump."""
     sent, t0, clocked = 0, time.monotonic(), 0
     with open(path, "rb") as fh:
+        fh.seek(2 * int(os.environ.get("HACKRF_WEB_STUB_REPLAY_FROM", 0)))
         while total is None or sent < total:
             unplug.check()
             data = fh.read(CHUNK if total is None else min(CHUNK, total - sent))

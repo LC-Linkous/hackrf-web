@@ -1,4 +1,4 @@
-"""--replay: check a recording before it takes the place of the board.
+"""Recordings: what is in the folder, and playing one in place of the board.
 
 The playing itself is done by the stand-in hackrf_transfer (stubtools/), below
 hackrfpy, so everything above it is the code that a real board goes through.
@@ -6,8 +6,10 @@ hackrfpy, so everything above it is the code that a real board goes through.
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
+import json
 import os
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, Iterator
 
 from sdr_dsp.sources import FileSource
 
@@ -24,3 +26,48 @@ def about_recording(path: str) -> dict[str, Any]:
         raise ValueError("it is shorter than a tenth of a second")
     return {"name": os.path.basename(path), "center": float(source.center_freq),
             "sample_rate": rate, "seconds": round(count / rate, 1)}
+
+
+def recordings(folder: str) -> list[dict[str, Any]]:
+    """Every recording in the folder, newest first. `problem` says why one can't be played."""
+    out = []
+    for entry in os.scandir(folder) if os.path.isdir(folder) else ():
+        stem, ext = os.path.splitext(entry.name)
+        meta = os.path.join(folder, stem + ".sigmf-meta")
+        if ext.lower() not in (".iq", ".sigmf-data") or not entry.is_file() or not os.path.exists(
+                meta):
+            continue
+        stat = entry.stat()
+        about: dict[str, Any] = {"name": entry.name, "bytes": stat.st_size, "t": stat.st_mtime}
+        try:
+            about |= about_recording(entry.path)
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as e:
+            about["problem"] = str(e)
+        out.append(about)
+    return sorted(out, key=lambda a: -a["t"])
+
+
+def find(folder: str, name: str) -> tuple[str, dict[str, Any]]:
+    """The path of one of recordings(), and what about_recording() says. Never any other file."""
+    for a in recordings(folder):
+        if a["name"] == name:
+            if "problem" in a:
+                raise ValueError(f"can't play {name}: {a['problem']}")
+            return os.path.join(folder, name), a
+    raise ValueError(f"there is no recording called {name}")
+
+
+@contextmanager
+def playing(path: str, first_sample: int) -> Iterator[None]:
+    """While this lasts, a stand-in hackrf_transfer that starts plays this file."""
+    names = {"HACKRF_WEB_STUB_REPLAY": path, "HACKRF_WEB_STUB_REPLAY_FROM": str(first_sample)}
+    before = {k: os.environ.get(k) for k in names}
+    os.environ.update(names)
+    try:
+        yield
+    finally:
+        for k, v in before.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v

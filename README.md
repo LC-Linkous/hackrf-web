@@ -121,8 +121,8 @@ You also need:
 
 This is version 0.3 in progress. Sweep mode, IQ mode, auto gain, a short test tone
 and unplugging the board have been tried on a real HackRF One (firmware 2024.02.1,
-Windows). Recording and listening have so far been tested only against simulated
-hardware, so reports are very welcome.
+Windows). Recording, listening, scanning for channels, the monitor and its decoders have so far
+been tested only against simulated hardware, so reports are very welcome.
 
 The rendered README is at
 [/readme/](https://lc-linkous.github.io/hackrf-web/readme/) and the protocol at
@@ -213,29 +213,30 @@ carries both versions, and the page says if they disagree.
 │ hackrf-web [Disconnect] ● HackRF One   ● Record  Stop  Download    │
 │                                               About Source ☀ Light │
 ├───────────────┬────────────────────────────────────────────────────┤
-│ [Sweep] [IQ]  │ Spectrum Waterfall …   Max  Min  Average Hold Clear │
-│ Band          │ live       Windows [1][Spectrum + waterfall][2][4]  │
-│ Start  Stop   │ ┌────────────────────────────────────────────────┐ │
-│ Bin width     │ │                                                │ │
-│ LNA, VGA, amp │ │            the plot gets the rest              │ │
-│ [Start sweep] │ │                                                │ │
-│ ───────────── │ │                                                │ │
-│ Transmit    + │ └────────────────────────────────────────────────┘ │
-│ Recording   + │                                                    │
-│ Bridge      + ├────────────────────────────────────────────────────┤
-│ Settings    + │ [Markers] [Console]        Mark peak  Top 4  Tune  │
+│ LNA, VGA, amp │ Spectrum Waterfall …   Max  Min  Average Hold Clear │
+│ ● Good level  │ live       Windows [1][Spectrum + waterfall][2][4]  │
+│ ───────────── │ ┌────────────────────────────────────────────────┐ │
+│ Transmit    + │ │            the plot gets the rest              │ │
+│ Recording   + │ └────────────────────────────────────────────────┘ │
+│ Bridge      + │ ┌ Scan │ IQ │ Listen │ Monitor ───── [Start scan] ┐ │
+│ Settings    + │ │ Band   Start   Stop   Bin width                │ │
+│               │ └────────────────────────────────────────────────┘ │
+│               ├────────────────────────────────────────────────────┤
+│               │ [Markers] [Packets] [Console]   Mark peak  Top 4   │
 └───────────────┴────────────────────────────────────────────────────┘
 ```
 
-The controls on the left are in the order you use them, and one button starts,
-stops or switches mode. If you change something while it runs, *Apply changes*
-appears. Markers and console share the panel at the bottom, which is one row
-high until you open it. Before you connect, the plot area shows how to get
-started.
+The card under the plot has a tab for each job, and one button that starts and
+stops it. A green dot shows what is running: listening and the monitor work on top
+of IQ mode, and can run at the same time. If you change something while it runs,
+*Apply changes* appears. Gains are on the left, because every tab uses them.
+Markers, packets and console share the panel at the bottom, which is one row high
+until you open it. Right-click the spectrum to listen there, to centre IQ there or
+to place a marker. Before you connect, the plot area shows how to get started.
 
 ## What it does
 
-- **Sweep** — `hackrf_sweep` over any span (band presets from the library: FM,
+- **Scan** — `hackrf_sweep` over any span (band presets from the library: FM,
   airband, ISM 433/868, 2.4 GHz, 1 MHz–1 GHz) and bin width. Edges snap outward
   to whole MHz.
 - **IQ** — `hackrf_transfer -r -` at a centre frequency and sample rate
@@ -248,6 +249,32 @@ started.
   restarts for each try, so it can take half a minute. It never touches the RF
   amplifier, and leaves your gains alone when nothing stands out.
 - **Hide the DC spike** — in the plots, without a restart. Recordings keep it.
+- **Monitor** — lists what is sent in the span, live or from a recording:
+  - *any burst*: when, where, how wide, how long and how strong. Bursts shorter than
+    about 0.3 ms (at 8 Msps) read longer and weaker than they are.
+  - *Bluetooth LE advertisements*: address, name, maker, services, iBeacons.
+  - *LoRa*: Meshtastic senders, hops and channel, LoRaWAN device addresses. The
+    contents are nearly always encrypted. Follows one channel at a time.
+  - *Zigbee and Thread*: addresses and network, on one channel. Contents are encrypted.
+  - *aircraft positions (ADS-B)*: callsign, altitude, position, speed, squawk.
+  - *aircraft messages (ACARS)*: registration, flight and the text.
+  - *ships (AIS)*: position, speed, name, callsign, destination.
+  - *NOAA weather alerts (SAME)*: what, for which counties, for how long. United
+    States only. **Do not rely on it for safety.**
+  - *weather balloons (RS41)*: number, position, height, speed.
+  - *amateur positions (APRS)*: position, weather, messages.
+
+  Pick what to look for and the page tunes to where it is. For LoRa, ACARS, balloons
+  and APRS you can also right-click a signal and choose *Decode here*.
+
+  Decoded packets can be filtered by name or address, and grouped by sender. Save them
+  as CSV, or for BLE as a PCAP file for Wireshark.
+- **Station names** — in *Listen*, FM stations that send them (RDS) show their name
+  and often what is playing. It takes a few seconds and a clear signal.
+- **Play a recording** — *Recording and export* lists the recordings folder. Press
+  *Play*, and every view works on the recording, as do Listen and the Monitor, with
+  no board plugged in. Drag the slider to move in it. To play a file from somewhere
+  else, copy the `.iq` and its `.sigmf-meta` into the folder.
 - **Bands** — names over the spectrum of what usually lives there, for the United
   States or Europe (choose in *Settings*). Point at the plot to read what you may
   see. They are in `web/bands.json`; corrections are welcome.
@@ -265,8 +292,11 @@ started.
   to marker 1* switches to IQ mode centred on it.
 - **Listen** — plays one channel through your speakers: FM radio, narrow FM or AM,
   with squelch. It needs no second program and no restart; if the frequency is
-  outside the span, IQ mode moves there first. *Listen to marker 1* picks the kind
-  from the band. *Save as WAV* writes up to the last 5 minutes you heard to the
+  outside the span, IQ mode moves there first. *Listen here* in the right-click menu
+  and *Listen to marker 1* pick the kind from the band. *Start scanning* goes
+  through a range and stops at each channel where something is sent. It looks at the
+  whole span at once, so empty channels cost no time; a range wider than the span is
+  done in parts. *Save as WAV* writes up to the last 5 minutes you heard to the
   recordings folder.
 - **Recording** — *● Record*, *■ Stop* and *Download* at the top of the page.
   In IQ mode every raw sample goes into a file on your computer, with a time
@@ -332,7 +362,12 @@ bridge/                    the Python package (uv sync; not on PyPI)
     pipeline.py            the sdr_dsp pipeline: health, DC removal, spectrum
     gain.py                auto gain: sdr_dsp decides, this opens the board
     listen.py              one channel as live sound, and WAV files
-    replay.py              checks a recording before it takes the board's place
+    scan.py                which channel to listen to next
+    monitor.py             the list of bursts, or of decoded packets
+    decode/                one file for each kind, and rds.py for station names
+    channel.py             cuts one channel out of the span
+    worker.py              threads for work that must not hold up the board
+    replay.py              the recordings folder, and playing from it
     recorder.py            .iq files and their SigMF sidecars
     params.py              checks every value a page sends
     config.py              preferences from bridge/.env

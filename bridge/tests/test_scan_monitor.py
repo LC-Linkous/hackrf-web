@@ -1,0 +1,146 @@
+"""Scanning channels, and the list of bursts."""
+# SPDX-License-Identifier: GPL-2.0-only
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import numpy as np
+import pytest
+from conftest import Client
+
+from hackrf_web.monitor import BurstFinder
+from hackrf_web.pipeline import BLOCK
+from hackrf_web.scan import ChannelScan
+
+SPAN = {"mode": "iq", "center": 100.6e6, "sample_rate": 8e6}
+FM = {"f_min": 97.1e6, "f_max": 104.1e6, "step": 0.2e6, "stay": 0.4}
+
+
+def noise(n: int, rms: float, seed: int = 0) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    return (rms * (rng.standard_normal(n) + 1j * rng.standard_normal(n)) / 2 ** 0.5).astype(
+        np.complex64)
+
+
+# ---------------------------------------------------------------- scanning
+def stops(c: Client, n: int) -> list[float]:
+    """The next n frequencies it stops on."""
+    out: list[float] = []
+    while len(out) < n:
+        d = c.wait_event(lambda e: e["event"] == "audio")["data"]
+        if d["freq"] is not None and (not out or out[-1] != d["freq"]):
+            out.append(d["freq"])
+    return out
+
+
+def test_scan_visits_every_station_in_turn(client: Client) -> None:
+    client.result("session.start", SPAN)
+    d = client.result("audio.scan", FM)
+    assert d["scan"]["f_min"] == FM["f_min"]
+    # the three stations of the simulated board, none beside them, and round again
+    assert stops(client, 4) == pytest.approx([98.1e6, 101.3e6, 103.7e6, 98.1e6])
+    d = client.result("session.status")["audio"]
+    assert d["scan"]["passes"] >= 1
+    client.result("audio.start", {"freq": 101.3e6})             # stay here
+    assert client.result("session.status")["audio"]["scan"] is None
+
+
+def test_next_leaves_a_station(client: Client) -> None:
+    client.result("session.start", SPAN)
+    assert client.error("audio.next")["code"] == "bad_request"
+    client.result("audio.scan", {**FM, "stay": 0})              # until it is quiet: never
+    assert stops(client, 1) == [98.1e6]
+    time.sleep(1)
+    assert client.result("session.status")["audio"]["freq"] == 98.1e6
+    client.result("audio.next")
+    assert stops(client, 1) == pytest.approx([101.3e6])
+
+
+def test_scan_settings_are_checked(client: Client) -> None:
+    client.result("session.start", SPAN)
+    for bad in ({"f_min": 90e6}, {"f_max": 110e6}, {"f_max": 97e6}, {"step": 0}, {"step": 1e3},
+                {"stay": -1}):
+        assert client.error("audio.scan", {**FM, **bad})["code"] == "bad_request"
+    assert client.error("audio.scan", {"f_max": 100e6, "step": 1e5})["code"] == "bad_request"
+
+
+def test_scan_follows_a_conversation() -> None:
+    plan = {"f_min": 150e6, "f_max": 151e6, "step": 12.5e3, "stay": 0}
+    scan = ChannelScan(2e6, 150.5e6, plan, 15e3, None)
+    t = np.arange(BLOCK) / 2e6
+    voice = (0.02 * np.exp(2j * np.pi * -0.2e6 * t)).astype(np.complex64)
+    at = []
+    for k in range(100):                                        # ten looks a second
+        on = 20 <= k < 40 or 50 <= k < 60                       # a pause of 1 s
+        scan.look(noise(BLOCK, 0.005, k) + on * voice, k / 10)
+        at.append(scan.freq)
+    assert at[:20] == [None] * 20
+    assert at[20:79] == [150.3e6] * 59                          # through the pause, and 2 s on
+    assert at[80:] == [None] * 20
+
+
+# ---------------------------------------------------------------- monitor
+def find(iq: np.ndarray, rate: float, above: float = 12, gap: float = 0.005) -> list[Any]:
+    f = BurstFinder(rate, 915e6, above, gap)
+    out = []
+    for k, b in enumerate(iq[:len(iq) // BLOCK * BLOCK].reshape(-1, BLOCK)):
+        out += f.block(k, b)
+    return out
+
+
+def test_bursts_are_measured_right() -> None:
+    rate = 8e6
+    iq = noise(60 * BLOCK, 0.01)
+    t = np.arange(len(iq)) / rate
+    def add(start: float, length: float, offset: float, amp: float) -> None:
+        on = (t >= start) & (t < start + length)
+        iq[on] += (amp * np.exp(2j * np.pi * offset * t[on])).astype(np.complex64)
+    add(0.100, 0.020, 1.0e6, 0.1)
+    add(0.110, 0.003, -2.0e6, 0.05)         # at the same time, somewhere else
+    add(0.200, 0.004, 0.5e6, 0.1)
+    add(0.207, 0.004, 0.5e6, 0.1)           # 3 ms later: the same transmission
+    add(0.300, 0.004, 0.5e6, 0.1)
+    got = sorted(find(iq, rate), key=lambda b: b["at"])
+    assert [round(b["at"], 3) for b in got] == [0.1, 0.11, 0.2, 0.3]
+    assert [b["seconds"] for b in got] == pytest.approx([0.020, 0.003, 0.011, 0.004], abs=6e-4)
+    assert [b["freq"] for b in got] == pytest.approx([916e6, 913e6, 915.5e6, 915.5e6], abs=3e3)
+    assert got[0]["level"] == pytest.approx(-20, abs=0.5)
+    assert all(b["width"] < 60e3 and not b["steady"] for b in got)
+
+
+@pytest.mark.parametrize("rate", [2e6, 20e6])
+def test_noise_makes_no_bursts(rate: float) -> None:
+    assert find(noise(200 * BLOCK, 0.01), rate) == []
+
+
+def test_a_steady_signal_is_told_once() -> None:
+    iq = noise(80 * BLOCK, 0.01)                                # 2.6 s at 2 Msps
+    iq += (0.1 * np.exp(2j * np.pi * 3e5 * np.arange(len(iq)) / 2e6)).astype(np.complex64)
+    got = find(iq, 2e6)
+    assert len(got) == 1 and got[0]["steady"]
+
+
+def test_monitor_lists_the_simulated_packets(client: Client) -> None:
+    assert client.error("monitor.start")["code"] == "busy"
+    client.result("session.start", {**SPAN, "center": 914e6})
+    assert client.error("monitor.start", {"above": 1})["code"] == "bad_request"
+    t0 = time.time()
+    assert client.result("monitor.start") == {
+        "on": True, "decode": "bursts", "above": 12, "gap_ms": 5, "freq": None,
+        "width": 250e3, "sf": 0}
+    got: list[Any] = []
+    while len(got) < 30:
+        d = client.wait_event(lambda e: e["event"] == "bursts")["data"]
+        got += d["bursts"]
+    assert d["lost"] == 0 and d["total"] >= 30
+    long = [b for b in got if b["seconds"] > 0.004]
+    short = [b for b in got if b["seconds"] < 0.003]
+    assert len(long) + len(short) == len(got) and abs(len(long) - len(short)) <= 2
+    assert all(abs(b["freq"] - 915.2e6) < 20e3 and 50e3 < b["width"] < 200e3 for b in got)
+    assert all(b["steady"] is False for b in got)
+    assert all(t0 - 1 < b["t"] < time.time() + 1 for b in got)
+    client.result("audio.start", {"freq": 913e6, "mode": "nfm"})        # both at once
+    assert client.result("session.status")["monitor"]["on"]
+    client.result("session.stop")
+    client.wait_event(lambda e: e["event"] == "monitor" and not e["data"]["on"])

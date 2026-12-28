@@ -31,17 +31,12 @@ a { color: var(--accent); }
 
 /* ---- controls ---- */
 .sidebar { background: var(--panel); display: flex; flex-direction: column; }
-.setup { padding: 12px 16px; flex: 1 0 auto; }
+.setup { padding: 10px 16px 14px; }
 .setup .field { margin: 9px 0 0; }
 .setup .row.check { margin-top: 10px; }
 .setup select, .setup input[type=number], .setup input[type=range] { width: 100%; }
 .setup input[type=range] { accent-color: var(--accent); margin: 0; display: block; }
 .setup .field label { display: flex; justify-content: space-between; }
-.mode { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.gains { border-top: 1px solid var(--edge); margin-top: 12px; padding-top: 2px; }
-/* the save row under Listen */
-.saveaudio { align-items: center; margin-top: 12px; font-size: .88rem; }
-.saveaudio input { width: 62px; padding: 3px 6px; }
 
 /* signal health, under the gains */
 .health { margin-top: 10px; }
@@ -52,9 +47,6 @@ a { color: var(--accent); }
 .meter { height: 6px; margin: 7px 0 0; border-radius: 3px; background: var(--edge); overflow: hidden; }
 .meter i { display: block; height: 100%; width: 0; background: var(--ink-3); }
 .health[data-level=ok] .meter i { background: var(--ok); } .health[data-level=warn] .meter i { background: var(--warn); } .health[data-level=bad] .meter i { background: var(--err); }
-#runBtn { margin-top: 12px; padding: 10px; position: sticky; bottom: 8px; z-index: 1; }
-#runBtn:disabled { opacity: 1; background: var(--panel); border-color: var(--edge); color: var(--ink-3); }
-#applyBtn { margin-top: 6px; border-color: var(--accent); }
 .sidebar section { border-top: 1px solid var(--edge); }
 .sidebar h2 { margin: 0; font-size: .95rem; }
 .sidebar h2 button { width: 100%; text-align: left; background: none; border: none; padding: 9px 16px; color: var(--ink); font: inherit; font-weight: 700; display: flex; gap: 8px; align-items: center; cursor: pointer; }
@@ -82,7 +74,55 @@ a { color: var(--accent); }
 .tip .band { display: block; white-space: pre-line; width: max-content; max-width: 300px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--ink-3); font-family: var(--font); }
 .tip.left { transform: translate(calc(-100% - 12px), -50%); }
 
-/* ---- markers and console ---- */
+/* playing a recording */
+.player { display: flex; align-items: center; gap: 12px; flex: none; margin-top: 8px; padding: 6px 12px; font-size: .9rem; background: color-mix(in srgb, var(--accent) 14%, var(--panel)); border: 1px solid var(--accent); border-radius: 8px; }
+.player input { flex: 1; min-width: 60px; accent-color: var(--accent); }
+.player b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .player .btn { flex: none; }
+.mono { font-family: var(--mono); font-size: .85rem; white-space: nowrap; }
+.reclist { list-style: none; margin: 6px 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.reclist li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--edge); }
+.reclist div { flex: 1; min-width: 0; font-size: .85rem; } .reclist b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } .reclist span { color: var(--ink-2); }
+
+/* ---- the card under the plot: scan, IQ, listen, monitor ---- */
+.deck { flex: none; margin-top: 8px; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; }
+.deck-bar { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 0; border-bottom: 1px solid var(--edge); }
+.tabs { display: flex; flex: none; }
+.tabs .btn { border: none; border-radius: 0; background: none; padding: 10px 18px 8px; color: var(--ink-2); border-bottom: 3px solid transparent; }
+.tabs .btn:first-child { border-top-left-radius: 8px; }
+.tabs .btn:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.tabs .btn[aria-pressed="true"] { color: var(--ink); background: none; border-bottom-color: var(--accent); }
+.tabs .btn.on::after { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-left: 7px; vertical-align: 1px; }
+#runStat { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+#runBtn { flex: none; min-width: 150px; margin: 5px 0; }
+#runBtn:disabled { opacity: 1; background: var(--panel); border-color: var(--edge); color: var(--ink-3); }
+#applyBtn { flex: none; border-color: var(--accent); }
+.deck-body { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 14px; padding: 8px 14px 12px; }
+.deck .group { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.deck #scanFields, .deck #saveFields, .deck #monitorFields { border-left: 1px solid var(--edge); padding-left: 14px; }
+.deck .field { margin: 0; }
+.deck .field label { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+.deck .num input { width: 108px; } .deck .slide input { width: 130px; display: block; height: 34px; margin: 0; accent-color: var(--accent); }
+.deck .row.check { padding-bottom: 7px; } .deck .tools { align-items: center; padding-bottom: 1px; }
+.station { flex-basis: 100%; margin: 2px 0 -4px; font-weight: 700; } .station span { font-weight: 400; color: var(--ink-2); }
+.deck .hint { margin: 0 0 7px; } .deck .hint.line { flex-basis: 100%; margin: 0; }
+.saveaudio { font-size: .88rem; } .saveaudio input { width: 58px; padding: 3px 6px; }
+.bursts tbody tr { cursor: pointer; } .packets tbody tr, .senders tbody tr { cursor: default; }
+.packets :is(th, td):nth-child(-n+5), .senders :is(th, td):nth-child(-n+2), .senders :is(th, td):last-child { text-align: left; }
+.packets td:nth-child(5), .senders td:last-child { white-space: normal; overflow-wrap: anywhere; min-width: 200px; }
+#packetFilter { width: 190px; padding: 3px 8px; font-size: .85rem; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--field); } .bursts tbody tr:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.menu { position: fixed; z-index: 20; display: flex; flex-direction: column; min-width: 200px; padding: 5px; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .28); }
+.menu button { text-align: left; border: none; background: none; padding: 7px 12px; border-radius: 5px; }
+.menu button:hover:not(:disabled), .menu button:focus-visible { background: color-mix(in srgb, var(--accent) 20%, var(--panel)); outline: none; }
+
+@media (max-width: 900px) {
+  .deck-bar { flex-wrap: wrap; padding: 0 0 8px; }
+  .tabs { flex: 1 0 100%; } .tabs .btn { flex: 1; padding-inline: 6px; }
+  #runStat { order: 3; flex-basis: 100%; text-align: left; padding: 0 14px; }
+  #runBtn, #applyBtn { margin-left: 14px; }
+  .deck #scanFields, .deck #saveFields, .deck #monitorFields { border-left: none; padding-left: 0; }
+}
+
+/* ---- markers, packets and console ---- */
 .dock { background: var(--panel); border-top: 1px solid var(--edge); flex: none; }
 .dock-handle { height: 7px; margin-bottom: -4px; cursor: ns-resize; background: linear-gradient(var(--edge), var(--edge)) center / 48px 2px no-repeat; touch-action: none; }
 .dock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 14px; }
@@ -137,7 +177,10 @@ footer a { color: var(--ink-2); }
   body { height: 100vh; overflow: hidden; }
   .topbar, .fault, footer { flex: none; }
   .sidebar, .about, .welcome { overflow-y: auto; min-height: 0; }
-  .plot-area { min-height: 180px; }
+  .main { overflow-y: auto; }                    /* in a low window: scroll, rather than squeeze the plot away */
+  .plot-area { flex-shrink: 0; }
+  .main .panes { min-height: 190px; } .main .panes[data-layout=sw] { min-height: 340px; } .main .panes[data-layout="4"] { min-height: 460px; }
+  .dock-body { height: min(var(--dock-h, 220px), 34vh); }
   .choices { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
   .dock-body { max-height: 55vh; }
 }

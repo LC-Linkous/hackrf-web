@@ -51,24 +51,9 @@
 <div class="app" id="app">
   <!-- ================================================================ controls, in the order they are used -->
   <aside class="sidebar" id="sidebar" aria-label="Controls">
-    <form class="setup" id="setupForm">
+    <form class="setup" id="gainForm">
       <div class="field" id="boardField" style="margin:0 0 10px" hidden><label for="boardSel">Board</label><select id="boardSel"></select></div>
       <p class="hint" id="replayNote" style="margin:0 0 10px" hidden></p>
-      <div class="mode" role="group" aria-label="Mode">
-        <button type="button" class="btn" id="modeSweep" aria-pressed="true" title="hackrf_sweep: any span from 1 MHz to 6 GHz">Sweep</button>
-        <button type="button" class="btn" id="modeIq" aria-pressed="false" title="hackrf_transfer: one centre frequency, with every sample">IQ</button>
-      </div>
-      <div class="field"><label for="presetSel">Band</label><select id="presetSel"></select></div>
-      <div id="sweepFields">
-        <div class="two-col"><div class="field"><label for="fMin">Start (MHz)</label><input type="number" id="fMin" value="88" min="1" step="any"></div><div class="field"><label for="fMax">Stop (MHz)</label><input type="number" id="fMax" value="108" min="1" step="any"></div></div>
-        <div class="field"><label for="binWidth">Bin width</label><select id="binWidth"><option value="">tool default</option><option value="20000">20 kHz</option><option value="50000">50 kHz</option><option value="100000" selected>100 kHz</option><option value="250000">250 kHz</option><option value="500000">500 kHz</option><option value="1000000">1 MHz</option></select></div>
-      </div>
-      <div id="iqFields" hidden>
-        <div class="two-col"><div class="field"><label for="center">Centre (MHz)</label><input type="number" id="center" value="98.1" min="1" step="any"></div><div class="field"><label for="sampleRate">Sample rate</label><select id="sampleRate"></select></div></div>
-        <div class="two-col"><div class="field"><label for="fftSize">FFT size</label><select id="fftSize"></select></div><div class="field"><label for="avgN">Average</label><select id="avgN"><option value="1">1 (none)</option><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option><option value="16">16</option></select></div></div>
-        <p class="hint" id="rbwHint"></p>
-        <label class="row check" title="Takes the offset in the centre out of the plots. Recordings keep it."><input type="checkbox" id="dcBox"> <span>Hide the DC spike</span></label>
-      </div>
       <div class="gains">
         <div class="field"><label for="lna">LNA gain <span><span id="lnaOut">32</span> dB</span></label><input type="range" id="lna" min="0" max="40" step="8" value="32"></div>
         <div class="field"><label for="vga">VGA gain <span><span id="vgaOut">28</span> dB</span></label><input type="range" id="vga" min="0" max="62" step="2" value="28"></div>
@@ -80,26 +65,7 @@
           <p class="hint" id="autoGainText" role="status" hidden></p>
         </div>
       </div>
-      <button type="submit" class="btn primary block" id="runBtn" disabled>Connect first</button>
-      <button type="button" class="btn block" id="applyBtn" hidden>Apply changes</button>
-      <p class="hint" id="runStat" role="status"></p>
     </form>
-
-    <section data-section="listen">
-      <h2><button type="button" aria-expanded="false">Listen <span class="state" id="listenState"></span></button></h2>
-      <div class="body">
-        <div class="two-col">
-          <div class="field"><label for="listenFreq">Frequency (MHz)</label><input type="number" id="listenFreq" value="98.1" min="1" step="any"></div>
-          <div class="field"><label for="listenMode">Kind</label><select id="listenMode"><option value="wfm">FM radio</option><option value="nfm">Narrow FM</option><option value="am">AM</option></select></div>
-        </div>
-        <button type="button" class="btn primary block" id="listenBtn" disabled>Listen</button>
-        <p class="hint" id="listenText" role="status"></p>
-        <div class="field"><label for="volume">Volume</label><input type="range" id="volume" min="0" max="100" step="1" value="80" style="width:100%"></div>
-        <div class="field"><label for="squelch">Squelch <span class="suffix" id="squelchOut">off</span></label><input type="range" id="squelch" min="-100" max="0" step="1" value="-100" style="width:100%" title="Silence below this level. All the way left is off."></div>
-        <div class="tools saveaudio"><button type="button" class="btn small" id="saveAudio" disabled>Save as WAV</button><label>the last <input type="number" id="saveSecs" value="30" min="1" max="300" step="1"> s</label></div>
-        <p class="hint" id="savedText" role="status"></p>
-      </div>
-    </section>
 
     <section data-section="transmit" id="txSection">
       <h2><button type="button" aria-expanded="false">Transmit <span class="state" id="txState">locked</span></button></h2>
@@ -134,10 +100,14 @@
           <button class="btn small" id="iqCsvBtn" disabled title="int8 I and Q per row, with the centre and rate in a comment line">Snapshot CSV</button>
         </div>
         <p class="hint" id="snapStat"></p>
+        <span class="label group">Your recordings</span>
+        <p class="hint" id="recListNote">Connect to see them.</p>
+        <ul class="reclist" id="recList"></ul>
+        <div class="tools"><button class="btn small" id="recRefresh" type="button" disabled>Look again</button></div>
         <span class="label group">Recorded in IQ mode</span>
         <p class="hint">Every sample, as SigMF. The bridge writes the file on this computer while it records, so it is safe even if you never press Download.</p>
         <dl class="kv"><dt>File</dt><dd id="recPath">—</dd><dt>Written</dt><dd id="recBytes">—</dd></dl>
-        <span class="label group">Recorded in sweep mode</span>
+        <span class="label group">Recorded while scanning</span>
         <p class="hint">The frames shown on this page, kept in this tab until you download them.</p>
         <dl class="kv"><dt>Frames</dt><dd id="recSweeps">0</dd><dt>Size</dt><dd id="recSize">0 kB</dd></dl>
         <div class="tools">
@@ -157,7 +127,8 @@
           <button class="btn small" id="detectBtn" disabled>Detect board</button>
           <button class="btn small" id="diagBtn" disabled title="Versions, preflight, session status and the last frame headers, in one file for an issue">Download report</button>
         </div>
-        <div class="preflight" id="preflightOut" hidden></div>
+        <p class="hint" id="diagHint" hidden>Stop what is running first: only one program at a time can use the board.</p>
+        <div class="preflight" id="preflightOut" role="status" hidden></div>
         <p class="hint">The report holds your board's serial number and the recordings folder. Look through it before you post it.</p>
       </div>
     </section>
@@ -251,13 +222,86 @@ uv run hackrf-web</pre>
         </div>
       </div>
       <div class="panes" id="panes"></div>
+      <!-- while a recording is played in place of the board -->
+      <div class="player" id="player" hidden>
+        <b id="playName"></b>
+        <span class="mono" id="playAt"></span>
+        <input type="range" id="playPos" min="0" max="1" step="0.01" value="0" aria-label="Position in the recording">
+        <span class="mono" id="playLength"></span>
+        <button type="button" class="btn small" id="playStop">Back to live</button>
+      </div>
+      <!-- what to do with it: one tab for each job, and one button that starts and stops it -->
+      <form class="deck" id="setupForm" novalidate>
+        <div class="deck-bar">
+          <div class="tabs" role="group" aria-label="What to do">
+            <button type="button" class="btn" id="modeSweep" aria-pressed="true" title="Any span from 1 MHz to 6 GHz, over and over">Scan</button>
+            <button type="button" class="btn" id="modeIq" aria-pressed="false" title="One centre frequency, with every sample">IQ</button>
+            <button type="button" class="btn" id="tabListen" aria-pressed="false" title="Hear one channel, or go through a range of them">Listen</button>
+            <button type="button" class="btn" id="tabMonitor" aria-pressed="false" title="List every burst in the span">Monitor</button>
+          </div>
+          <span class="hint" id="runStat" role="status"></span>
+          <button type="button" class="btn" id="applyBtn" hidden>Apply changes</button>
+          <button type="submit" class="btn primary" id="runBtn" disabled>Connect first</button>
+        </div>
+        <div class="deck-body">
+          <div class="group" id="bandField"><div class="field"><label for="presetSel">Band</label><select id="presetSel"></select></div></div>
+          <div class="group" id="sweepFields">
+            <div class="field num"><label for="fMin">Start (MHz)</label><input type="number" id="fMin" value="88" min="1" step="any"></div>
+            <div class="field num"><label for="fMax">Stop (MHz)</label><input type="number" id="fMax" value="108" min="1" step="any"></div>
+            <div class="field"><label for="binWidth">Bin width</label><select id="binWidth"><option value="">tool default</option><option value="20000">20 kHz</option><option value="50000">50 kHz</option><option value="100000" selected>100 kHz</option><option value="250000">250 kHz</option><option value="500000">500 kHz</option><option value="1000000">1 MHz</option></select></div>
+          </div>
+          <div class="group" id="iqFields" hidden>
+            <div class="field num"><label for="center">Centre (MHz)</label><input type="number" id="center" value="98.1" min="1" step="any"></div>
+            <div class="field"><label for="sampleRate">Sample rate</label><select id="sampleRate"></select></div>
+          </div>
+          <div class="group" id="iqMore" hidden>
+            <div class="field"><label for="fftSize">FFT size</label><select id="fftSize"></select></div>
+            <div class="field"><label for="avgN">Average</label><select id="avgN"><option value="1">1 (none)</option><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option><option value="16">16</option></select></div>
+            <label class="row check" title="Takes the offset in the centre out of the plots. Recordings keep it."><input type="checkbox" id="dcBox"> <span>Hide the DC spike</span></label>
+            <p class="hint" id="rbwHint"></p>
+          </div>
+          <div class="group" id="monitorFields" hidden>
+            <div class="field"><label for="decodeSel">Look for</label><select id="decodeSel"><option value="bursts">any burst</option>
+              <optgroup label="Devices"><option value="ble">Bluetooth LE advertisements</option><option value="lora">LoRa: Meshtastic, LoRaWAN</option><option value="zigbee">Zigbee and Thread</option></optgroup>
+              <optgroup label="Aircraft and ships"><option value="adsb">aircraft positions (ADS-B)</option><option value="acars">aircraft messages (ACARS)</option><option value="ais">ships (AIS)</option></optgroup>
+              <optgroup label="Weather and amateur radio"><option value="same">NOAA weather alerts (SAME)</option><option value="sonde">weather balloons (RS41)</option><option value="aprs">amateur positions (APRS)</option></optgroup></select></div>
+            <div class="field" id="chanField" hidden><label for="monChannel">Channel</label><select id="monChannel"></select></div>
+            <div class="field num" id="freqField" hidden><label for="monFreq">Frequency (MHz)</label><input type="number" id="monFreq" value="403" min="1" step="any"></div>
+            <div class="field" id="widthField" hidden><label for="loraWidth">Bandwidth</label><select id="loraWidth"><option value="125000">125 kHz</option><option value="250000" selected>250 kHz</option><option value="500000">500 kHz</option></select></div>
+            <div class="field num" data-bursts><label for="above">Above the noise (dB)</label><input type="number" id="above" value="12" min="6" max="60" step="1"></div>
+            <div class="field num" data-bursts><label for="gapMs" title="Pauses shorter than this belong to the same burst">Join pauses up to (ms)</label><input type="number" id="gapMs" value="5" min="0.5" max="500" step="1"></div>
+            <p class="hint" id="monitorText"></p>
+          </div>
+          <div class="group" id="listenFields" hidden>
+            <div class="field num"><label for="listenFreq">Frequency (MHz)</label><input type="number" id="listenFreq" value="98.1" min="1" step="0.1"></div>
+            <div class="field"><label for="listenMode">Kind</label><select id="listenMode"><option value="wfm">FM radio</option><option value="nfm">Narrow FM</option><option value="am">AM</option></select></div>
+            <div class="field slide"><label for="volume">Volume</label><input type="range" id="volume" min="0" max="100" step="1" value="80"></div>
+            <div class="field slide"><label for="squelch">Squelch <span id="squelchOut">off</span></label><input type="range" id="squelch" min="-100" max="0" step="1" value="-100" title="Silence below this level. All the way left is off."></div>
+          </div>
+          <div class="group" id="saveFields" hidden>
+            <div class="tools saveaudio"><button type="button" class="btn small" id="saveAudio" disabled>Save as WAV</button><label>the last <input type="number" id="saveSecs" value="30" min="1" max="300" step="1"> s</label></div>
+          </div>
+          <div class="group" id="scanFields" hidden>
+            <div class="field"><label for="rangeSel">Scan a range</label><select id="rangeSel"></select></div>
+            <div class="field num"><label for="scanMin">From (MHz)</label><input type="number" id="scanMin" value="88.1" min="1" step="0.1"></div>
+            <div class="field num"><label for="scanMax">To (MHz)</label><input type="number" id="scanMax" value="107.9" min="1" step="0.1"></div>
+            <div class="field"><label for="scanStep">Step</label><select id="scanStep"><option value="5000">5 kHz</option><option value="6250">6.25 kHz</option><option value="8333.333333333334">8.33 kHz</option><option value="10000">10 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option><option value="50000">50 kHz</option><option value="100000">100 kHz</option><option value="200000" selected>200 kHz</option></select></div>
+            <div class="field"><label for="stay">Stay</label><select id="stay"><option value="3">3 s</option><option value="5" selected>5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="0">until it is quiet</option></select></div>
+            <div class="tools"><button type="button" class="btn" id="scanBtn" disabled>Start scanning</button><button type="button" class="btn" id="nextBtn" disabled>Next</button><button type="button" class="btn" id="stayBtn" disabled>Stay here</button></div>
+          </div>
+          <p class="station line" id="station" hidden></p>
+          <p class="hint line" id="listenText" role="status" hidden></p>
+          <p class="hint line" id="savedText" role="status" hidden></p>
+        </div>
+      </form>
     </div>
 
     <!-- markers and console: one panel, minimized until it is needed -->
-    <section class="dock" id="dock" aria-label="Markers and console">
+    <section class="dock" id="dock" aria-label="Markers, packets and console">
       <div class="dock-handle" id="dockHandle" title="Drag to resize"></div>
       <div class="dock-bar">
         <button type="button" class="btn small" data-dock="markers" aria-expanded="false" aria-controls="markersPanel">Markers <span id="markerCount"></span></button>
+        <button type="button" class="btn small" data-dock="bursts" aria-expanded="false" aria-controls="burstsPanel">Packets <span id="burstCount"></span></button>
         <button type="button" class="btn small" data-dock="console" aria-expanded="false" aria-controls="console">Console <span class="count" id="conErrors" hidden></span></button>
         <span class="hint" id="markerStatus" role="status"></span>
         <span class="spacer"></span>
@@ -267,6 +311,15 @@ uv run hackrf-web</pre>
           <button class="btn small" id="listenMarker" disabled title="Play what is at marker 1, in IQ mode">Listen to marker 1</button>
           <button class="btn small" id="tuneBtn" disabled title="Switch to IQ mode, centred on marker 1">Tune IQ to marker 1</button>
           <button class="btn small" id="clearMarkersBtn" disabled>Clear markers</button>
+        </div>
+        <div class="tools" data-for="bursts" hidden>
+          <span class="tools" id="packetTools" hidden>
+            <input type="search" id="packetFilter" placeholder="Filter: name, address…" aria-label="Show only packets with this text" spellcheck="false">
+            <button class="btn small" id="bySender" type="button" aria-pressed="false" title="One row for each sender, with everything it has said">By sender</button>
+          </span>
+          <button class="btn small" id="burstsCsv" type="button" title="What is in the list, after the filter">Save CSV</button>
+          <button class="btn small" id="packetsPcap" type="button" title="For Wireshark, after the filter" hidden>Save PCAP</button>
+          <button class="btn small" id="burstsClear" type="button">Clear</button>
         </div>
         <div class="tools" data-for="console" hidden>
           <select id="conDlMode" aria-label="What to download"><option value="full">calls + replies</option><option value="cmd">calls only</option></select>
@@ -282,6 +335,13 @@ uv run hackrf-web</pre>
           <tbody id="markerBody"></tbody>
         </table>
         <p class="hint" id="bandPower"></p>
+      </div>
+      <div class="dock-body" id="burstsPanel" hidden>
+        <p class="hint" id="burstsNote">Start the Monitor to list every burst in the span.</p>
+        <table class="markers bursts" id="burstsTable">
+          <thead><tr></tr></thead>
+          <tbody id="burstsBody"></tbody>
+        </table>
       </div>
       <div class="dock-body console" id="console" hidden>
         <div class="log" id="log"></div>

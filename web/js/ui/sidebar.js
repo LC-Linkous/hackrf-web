@@ -26,5 +26,5 @@ export function initSidebar(root) {
     handle.addEventListener('pointerup', () => { dragging = false; handle.classList.remove('active'); try { localStorage.setItem(WKEY, String(Math.round(root.getBoundingClientRect().width))); } catch {} });
     handle.addEventListener('dblclick', () => { setW(280); try { localStorage.removeItem(WKEY); } catch {} });
   }
-  return { open(name) { open(name); sections.find(s => s.dataset.section === name)?.scrollIntoView({ block: 'nearest' }); } };
+  return { open };
 }

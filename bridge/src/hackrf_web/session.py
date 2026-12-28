@@ -17,6 +17,7 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import TimeoutError as FutureTimeout
+from contextlib import nullcontext
 from typing import Any, Callable
 
 import numpy as np
@@ -25,13 +26,17 @@ from hackrfpy import encode_iq
 from sdr_dsp.core import power_dbfs
 from sdr_dsp.stream import Pipeline
 
-from .device import DeviceThread, Job
+from .decode import DECODERS
+from .device import Board, DeviceThread, Job
 from .frames import clean, pack_frame, spectrum_frame
 from .gain import BUSY_TRIES, find_gain, is_busy, patiently
 from .listen import Listener, wanted
+from .monitor import Monitor
 from .params import BridgeError, integer, number, switch
 from .pipeline import DcRemoval, HackRFSource, HealthTap, SpectrumTap, build
 from .recorder import Recorder
+from .replay import find, playing, recordings
+from .stubtools import make_tools_dir
 
 START_TIMEOUT = 30.0        # seconds for a child to launch and deliver its first data
 GAIN_TIMEOUT = 120.0        # the same when it has to find the gain first
@@ -70,6 +75,8 @@ class SessionManager:
         self._sent: deque[float] = deque(maxlen=200)
         self._job: Job | None = None
         self._admit_lock = threading.Lock()
+        self._player: Board | None = None           # plays recordings; has no board
+        self._playing = False                       # this session is one of them
         self._pipeline: Pipeline | None = None
         self._health: HealthTap | None = None
         self._dc = DcRemoval()
@@ -82,6 +89,7 @@ class SessionManager:
         self._listening = False
         self._listen_owner: object = None
         self._listen_lock = threading.Lock()
+        self._monitor: Monitor | None = None
         self._rec_told = 0.0
 
     # ---------------------------------------------------------------- state
@@ -106,6 +114,7 @@ class SessionManager:
                 "seq": self.seq, "fps": sum(now - t < 2.0 for t in list(self._sent)) / 2.0,
                 "dropped": self.dropped, "since": self.since,
                 "recording": self.record_status(), "audio": self.audio_status(),
+                "monitor": self.monitor_status(),
                 "health": clean(self.health()),
                 "last_error": self._last_err}
 
@@ -188,6 +197,7 @@ class SessionManager:
             try:
                 self._end_recording()               # nobody can start listening after this
                 self._end_listening()
+                self.monitor_stop()
             finally:
                 self._pipeline = self._health = self._latest = None
                 self._job = None
@@ -330,14 +340,18 @@ class SessionManager:
     def _iq(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
         center = number(p, "center", *FREQ, 98.1e6)
         rate = number(p, "sample_rate", 2e6, 20e6, 8e6)
-        if self.replay:                             # it is what it is, whatever was asked for
-            center, rate = self.replay["center"], self.replay["sample_rate"]
+        replay, scene = self.replay, nullcontext()
+        if p.get("file") is not None:
+            replay, scene, dev = self._recording(p)
+        self._playing = replay is not None
+        if replay:                                  # it is what it is, whatever was asked for
+            center, rate = replay["center"], replay["sample_rate"]
         nfft, avg = integer(p, "fft_size", 256, 8192, 2048), integer(p, "avg", 1, 16, 4)
         if nfft & (nfft - 1):
             raise BridgeError("bad_request", f"fft_size must be a power of two, got {nfft}")
         dc, gains, found = switch(p, "dc"), _gains(p), None
         if switch(p, "auto_gain"):
-            if self.replay:
+            if replay:
                 raise BridgeError("unsupported", "a recording's gain can't be changed")
             self._log("looking for a good gain")
             found = find_gain(dev, job, center, rate, gains["amp"],
@@ -346,8 +360,9 @@ class SessionManager:
                 gains.update(lna=found["lna"], vga=found["vga"])
             self._log(f"gain search: {found['status']}, lna {gains['lna']} vga {gains['vga']}, "
                       f"{found['tries']} tries")
-        rx, source, blocks, first = patiently(
-            job, lambda: self._open_receiver(dev, job, center, rate, gains))
+        with scene:
+            rx, source, blocks, first = patiently(
+                job, lambda: self._open_receiver(dev, job, center, rate, gains))
         recorded: list[Recorder] = []
         try:
             used: dict[str, Any] = dict(dev.last_params or {})
@@ -359,8 +374,8 @@ class SessionManager:
                 "amp": bool(used.get("amp")), "baseband_bw": used.get("baseband_bw"),
                 "fft_size": nfft, "avg": avg,
                 "rbw": 1.5 * rate / nfft,               # a Hann window's noise bandwidth
-                "auto_gain": found}
-            if self.replay:                         # the gains it was made with aren't known here
+                "auto_gain": found, "replay": replay}
+            if replay:                              # the gains it was made with aren't known here
                 settings.update(lna=None, vga=None, amp=None)
             self._dc.on = dc
 
@@ -388,10 +403,10 @@ class SessionManager:
             self._recordable = True                 # before anyone can hear that we began
             self._began(job, settings)
             job.started.set_result(settings)
-            self._log(f"replaying {self.replay['name']}" if self.replay else
+            self._log(f"playing {replay['name']}" if replay else
                       f"receiving {center / 1e6:g} MHz at {rate / 1e6:g} Msps, "
                       f"lna {settings['lna']} vga {settings['vga']} amp {int(gains['amp'])}")
-            if rate > 10e6 and not self.replay:
+            if rate > 10e6 and not replay:
                 self._log("above 10 Msps many computers lose samples; a recording's sidecar "
                           "says how often, once the session ends", "warn")
             self._pipeline.process_block(first)
@@ -404,6 +419,28 @@ class SessionManager:
             rx.close()                              # at once: a gap here counts as an overrun
             self._end_recording()
             self._report_overruns(rx.transfer_stats, recorded)
+
+    def _recording(self, p: dict[str, Any]) -> tuple[dict[str, Any], Any, Board]:
+        """Device thread: what it takes to play one from the recordings folder."""
+        if not isinstance(p["file"], str):
+            raise BridgeError("bad_request", "file must be the name of a recording")
+        try:
+            path, about = find(self.record_dir, p["file"])
+        except (OSError, ValueError) as e:
+            raise BridgeError("bad_request", str(e)) from e
+        start = number(p, "from", 0, 1e6, 0) % about["seconds"]
+        if self._player is None:
+            self._player = Board(tools_dir=make_tools_dir())
+        about = {k: about[k] for k in ("name", "center", "sample_rate", "seconds")}
+        return ({**about, "from": round(start, 3)},
+                playing(path, int(start * about["sample_rate"])), self._player)
+
+    def recordings(self) -> dict[str, Any]:
+        try:
+            return {"folder": os.path.abspath(self.record_dir),
+                    "recordings": recordings(self.record_dir)}
+        except OSError as e:
+            raise BridgeError("environment", f"can't read the recordings folder: {e}") from e
 
     @staticmethod
     def _open_receiver(dev: Any, job: Job, center: float, rate: float,
@@ -468,7 +505,7 @@ class SessionManager:
     # ---------------------------------------------------------------- recording
     def record_start(self, max_seconds: float) -> dict[str, Any]:
         self._require_iq("record.start")
-        if self.replay:
+        if self._playing:
             raise BridgeError("unsupported", "this is a recording already")
         # arithmetic and a free-space check only: no board involved
         try:
@@ -574,6 +611,7 @@ class SessionManager:
                 self._listener.tune(want)
             else:
                 self._listener = Listener(rate, center, want, fail=self._listening_failed,
+                                          moved=self._scan_moved,
                                           send=lambda data: self.send_to(owner, data))
                 self._listen_owner, self._listening = owner, True
         d = self.audio_status()
@@ -582,7 +620,18 @@ class SessionManager:
 
     def audio_status(self) -> dict[str, Any]:
         lis = self._listener
-        return {"on": True, **lis.want} if self._listening and lis is not None else {"on": False}
+        return lis.status() if self._listening and lis is not None else {"on": False}
+
+    def audio_next(self) -> dict[str, Any]:
+        lis = self._listener
+        if not self._listening or lis is None or not lis.skip():
+            raise BridgeError("bad_request", "no scan is running")
+        return self._scan_moved()
+
+    def _scan_moved(self) -> dict[str, Any]:
+        d = self.audio_status()
+        self.emit("audio", d)
+        return d
 
     def audio_stop(self) -> dict[str, Any]:
         self._end_listening()
@@ -603,19 +652,66 @@ class SessionManager:
     def _listen(self, block: np.ndarray) -> None:
         lis = self._listener
         if self._listening and lis is not None:
-            lis.push(block)
+            lis.worker.push(block)
+        mon = self._monitor
+        if mon is not None:
+            mon.worker.push(block)
 
     def _end_listening(self) -> None:
         with self._listen_lock:
             was, self._listening, self._listen_owner = self._listening, False, None
             if was and self._listener is not None:
-                self._listener.stop()
+                self._listener.worker.stop()
         if was:
             self.emit("audio", {"on": False})
 
     def _listening_failed(self, e: Exception) -> None:
         self._log(f"listening stopped: {type(e).__name__}: {e}", "error")
         self._end_listening()
+
+    # ---------------------------------------------------------------- monitor
+    def monitor_start(self, p: dict[str, Any]) -> dict[str, Any]:
+        """List every burst in the span. Again: with other settings."""
+        self._require_iq("monitor.start")
+        decode = p.get("decode", "bursts")
+        if decode != "bursts" and decode not in DECODERS:
+            raise BridgeError("bad_request", f"decode must be 'bursts' or one of {list(DECODERS)}")
+        want = {"decode": decode, "above": number(p, "above", 6, 60, 12),
+                "gap_ms": number(p, "gap_ms", 0.5, 500, 5),
+                "freq": None if p.get("freq") is None else number(p, "freq", *FREQ),
+                "width": number(p, "width", 125e3, 500e3, 250e3), "sf": integer(p, "sf", 0, 12, 0)}
+        if want["width"] not in (125e3, 250e3, 500e3) or 0 < want["sf"] < 7:
+            raise BridgeError("bad_request", "LoRa: width is 125, 250 or 500 kHz, sf is 7 to 12 "
+                                             "or 0 for any")
+        with self._listen_lock:
+            if not self._recordable:
+                raise BridgeError("busy", "the IQ session just ended")
+            new = Monitor(self.settings["sample_rate"], self.settings["center"], want,
+                          tell=lambda kind, d: self.emit(kind, clean(d)),
+                          fail=self._monitor_failed)
+            if self._monitor is not None:
+                self._monitor.worker.stop()
+            self._monitor = new
+        d = self.monitor_status()
+        self.emit("monitor", d)
+        return d
+
+    def monitor_status(self) -> dict[str, Any]:
+        mon = self._monitor
+        return {"on": True, **mon.want} if mon is not None else {"on": False}
+
+    def monitor_stop(self) -> dict[str, Any]:
+        with self._listen_lock:
+            was, self._monitor = self._monitor, None
+            if was is not None:
+                was.worker.stop()
+        if was is not None:
+            self.emit("monitor", {"on": False})
+        return {"on": False}
+
+    def _monitor_failed(self, e: Exception) -> None:
+        self._log(f"monitoring stopped: {type(e).__name__}: {e}", "error")
+        self.monitor_stop()
 
     # ---------------------------------------------------------------- transmit
     def tx_tone(self, p: dict[str, Any], owner: object = None) -> Wait:

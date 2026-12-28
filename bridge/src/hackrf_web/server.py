@@ -26,6 +26,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
 from . import PROTOCOL_VERSION, __version__
+from .decode import DECODERS
 from .listen import KEEP_SECONDS
 from .params import BridgeError, integer, number, switch
 from .session import SessionManager
@@ -232,7 +233,7 @@ class Bridge:
 
     def features(self) -> list[str]:
         """What this bridge can do, so that the page needn't offer the rest."""
-        have = ["iq", "dc", "health", "audio"]
+        have = ["iq", "dc", "health", "audio", "scan", "monitor", "play", *DECODERS]
         if not self.replay:
             have += ["sweep", "record", "auto_gain", "select"]
         if self.tx_unlock:
@@ -363,7 +364,17 @@ class Bridge:
             count = integer(p, "count", 1, 1_000_000, 16384)
             return lambda: sm.snapshot(count)
         if method == "audio.start":
+            return lambda: sm.audio_start({k: v for k, v in p.items() if k != "f_min"}, c)
+        if method == "audio.scan":
+            if "f_min" not in p:
+                raise BridgeError("bad_request", "f_min is required")
             return lambda: sm.audio_start(p, c)
+        if method == "audio.next":
+            return sm.audio_next
+        if method == "monitor.start":
+            return lambda: sm.monitor_start(p)
+        if method == "monitor.stop":
+            return sm.monitor_stop
         if method == "audio.stop":
             return sm.audio_stop
         if method == "audio.save":
@@ -376,6 +387,8 @@ class Bridge:
             return sm.record_stop
         if method == "record.meta":
             return sm.record_meta
+        if method == "record.list":
+            return sm.recordings
         if method == "record.read":
             offset, length = integer(p, "offset", 0, 2 ** 53), integer(p, "length", 1, MAX_READ)
             return lambda: sm.record_read(offset, length)

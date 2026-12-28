@@ -16,6 +16,8 @@ def clean(x: Any) -> Any:
         return {k: clean(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
         return [clean(v) for v in x]
+    if isinstance(x, np.bool_):
+        return bool(x)
     if isinstance(x, (float, np.floating)):
         return float(x) if math.isfinite(x) else None
     return x

@@ -20,6 +20,9 @@ SIGNALS = [  # (centre Hz, level dBFS, kind, bandwidth Hz)
     (433.92e6, -18.0, "ook", 20e3),
     (462.5625e6, -55.0, "nfm", 12.5e3),
     (868.3e6, -60.0, "nfm", 25e3),
+    (915.2e6, -30.0, "pkt", 100e3),      # two packets every tenth of a second
+    (1090e6, -25.0, "adsb", 2e6),        # three aircraft
+    (2402e6, -30.0, "ble", 1e6),         # two devices, advertising
     (2.437e9, -48.0, "wide", 20e6),
 ]
 

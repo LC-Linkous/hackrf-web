@@ -125,7 +125,7 @@ def build(source: HackRFSource, *, record: Callable[[np.ndarray], None],
     return (Pipeline(source)
             .tap(record, "record")
             .tap(latest, "latest block (snapshots)")
-            .tap(listen, "listen")
+            .tap(listen, "listen, monitor")
             .tap(health, "health")
             .add(dc, "dc removal")
             .tap(spectrum, "spectrum"))
