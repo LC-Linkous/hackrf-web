@@ -46,7 +46,7 @@ def test_only_this_computer_can_connect(bridge: RunningBridge) -> None:
 
 
 @pytest.mark.parametrize("origin,ok", [
-    ("https://lc-linkous.github.io", True), ("http://127.0.0.1:8765", True),
+    ("https://lc-linkous.github.io", False), ("http://127.0.0.1:8765", True),
     ("http://localhost:8000", True), ("https://my.example", True),
     ("https://evil.example", False), ("https://lc-linkous.github.io.evil.example", False),
     ("http://127.0.0.1.evil.example", False), ("null", False)])
@@ -182,7 +182,10 @@ def test_recording_outlives_the_page_up_to_its_limit(make_bridge: Any) -> None:
 
 def test_transmit_is_off_unless_asked_for(tmp_path: Path) -> None:
     base = ["--fake", "--record-dir", str(tmp_path)]
-    assert cli.build_bridge(cli.parse_args(base)).allow_tx is False
+    b = cli.build_bridge(cli.parse_args(base))
+    assert b.allow_tx is False and b.tx_unlock is True
+    b = cli.build_bridge(cli.parse_args([*base, "--no-tx"]))
+    assert b.allow_tx is False and b.tx_unlock is False
     b = cli.build_bridge(cli.parse_args([*base, "--allow-tx", "--tx-max-seconds", "4"]))
     assert b.allow_tx is True and b.tx_max_seconds == 4 and b.host == "127.0.0.1"
 
@@ -201,11 +204,13 @@ def test_no_transmit_on_macos(monkeypatch: pytest.MonkeyPatch,
         cli.parse_args(["--allow-tx"])
     assert "macOS" in capsys.readouterr().err
     assert cli.parse_args(["--allow-tx", "--fake"]).allow_tx
-    cli.parse_args([])
+    assert cli.parse_args([]).tx_unlock is False        # nor from the page
+    assert cli.parse_args(["--fake"]).tx_unlock is True
 
 
 @pytest.mark.parametrize("args", [["--tx-max-seconds", "0"], ["--tx-max-seconds", "601"],
-                                  ["--fps", "0"], ["--fake", "--tools-dir", "x"]])
+                                  ["--fps", "0"], ["--fake", "--tools-dir", "x"],
+                                  ["--allow-tx", "--no-tx"]])
 def test_bad_options_are_refused(args: list[str]) -> None:
     with pytest.raises(SystemExit):
         cli.parse_args(args)

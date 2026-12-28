@@ -12,6 +12,7 @@ function that waits for the outcome, to be run where waiting does no harm.
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
+import os
 import threading
 import time
 from collections import deque
@@ -42,11 +43,15 @@ Wait = Callable[[], dict[str, Any]]                     # waits for the outcome 
 class SessionManager:
     def __init__(self, dev: Any, *, emit: Callable[[str, Any], None],
                  send_spectrum: Callable[[bytes], None], allow_tx: bool, tx_max_seconds: float,
-                 record_dir: str, fps: float = 12.0) -> None:
+                 record_dir: str, fps: float = 12.0, tx_unlock: bool = False) -> None:
         # emit and send_spectrum are called from the device thread
         self.device = DeviceThread(dev)
         self.emit, self.send_spectrum = emit, send_spectrum
-        self.allow_tx, self.tx_max_seconds = allow_tx, tx_max_seconds
+        # allow_tx: every page may transmit from the start. tx_unlock: a page may
+        # switch it on for itself. Either way it is per page, and ends with it.
+        self.allow_tx, self.tx_unlock = allow_tx, allow_tx or tx_unlock
+        self.tx_max_seconds = tx_max_seconds
+        self._tx_pages: set[object] = set()
         self.record_dir, self.fps = record_dir, fps
         self.state = "idle"
         self.mode: str | None = None
@@ -63,6 +68,7 @@ class SessionManager:
         self._dc = DcRemoval()
         self._latest: np.ndarray | None = None
         self._rec: Recorder | None = None
+        self._last_rec: Recorder | None = None      # finished, and there to be downloaded
         self._rec_lock = threading.Lock()
         self._recordable = False
         self._rec_told = 0.0
@@ -194,12 +200,33 @@ class SessionManager:
             return {"state": "idle"}
         return wait
 
+    def joined(self, owner: object) -> None:
+        if self.allow_tx:
+            self._tx_pages.add(owner)
+
     def left(self, owner: object) -> None:
         """A page has gone. A tone it started must not go on without it."""
+        self._tx_off(owner, "the page that started it has closed")
+
+    def tx_enable(self, on: bool, owner: object) -> dict[str, Any]:
+        """Let one page transmit, or stop letting it. Acts at once, like a stop."""
+        if on and not self.tx_unlock:
+            raise BridgeError("not_allowed", "this bridge does not let pages enable transmit "
+                                             "(--no-tx, or macOS)")
+        if on:
+            self._tx_pages.add(owner)
+        else:
+            self._tx_off(owner, "transmit was switched off")
+        self._log(f"transmit {'enabled' if on else 'locked'} by a page",
+                  "warn" if on else "info")
+        return {"enabled": on}
+
+    def _tx_off(self, owner: object, why: str) -> None:
+        self._tx_pages.discard(owner)
         job = self._job
         if job is not None and job.mode == "tx" and job.owner is owner and not job.stop.is_set():
             job.stop.set()
-            self._log("transmission stopped: the page that started it has closed", "warn")
+            self._log(f"transmission stopped: {why}", "warn")
 
     def unattended(self) -> bool:
         """Every page has gone. Stop, but let a recording reach its time limit.
@@ -433,10 +460,36 @@ class SessionManager:
             rec.close()
         except OSError as e:
             self._log(f"closing {rec.path}: {e}", "error")
+        self._last_rec = rec
         d = rec.status(False)
         self.emit("record", d)
         self._log(f"recorded {d['bytes'] / 1e6:.1f} MB ({d['seconds']:.1f} s) → {rec.path}")
         return d
+
+    def _last_recording(self) -> Recorder:
+        if self._last_rec is None:
+            raise BridgeError("bad_request", "there is no finished recording yet")
+        return self._last_rec
+
+    def record_meta(self) -> dict[str, Any]:
+        """The last finished recording: its name, size and SigMF sidecar."""
+        rec = self._last_recording()
+        try:
+            return {"name": os.path.splitext(os.path.basename(rec.path))[0], "path": rec.path,
+                    "bytes": os.path.getsize(rec.path), "meta": rec.read_sidecar()}
+        except (OSError, ValueError) as e:
+            raise BridgeError("environment", f"can't read the recording: {e}") from e
+
+    def record_read(self, offset: int, length: int) -> bytes:
+        """Part of the last finished recording, as a frame. Never any other file."""
+        rec = self._last_recording()
+        try:
+            with open(rec.path, "rb") as fh:
+                fh.seek(offset)
+                data = fh.read(length)
+        except OSError as e:
+            raise BridgeError("environment", f"can't read the recording: {e}") from e
+        return pack_frame({"kind": "file", "offset": offset, "bytes": len(data)}, data)
 
     def record_status(self) -> dict[str, Any]:
         rec = self._rec
@@ -444,9 +497,8 @@ class SessionManager:
 
     # ---------------------------------------------------------------- transmit
     def tx_tone(self, p: dict[str, Any], owner: object = None) -> Wait:
-        if not self.allow_tx:
-            raise BridgeError("not_allowed",
-                              "transmit is disabled: start the bridge with --allow-tx")
+        if owner not in self._tx_pages:
+            raise BridgeError("not_allowed", "transmit is locked: enable it first (tx.enable)")
         if p.get("confirm") is not True:
             raise BridgeError("not_allowed", "tx.tone needs confirm: true")
         # Everything is checked here, before a job exists. The frequency and

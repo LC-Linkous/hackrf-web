@@ -10,3 +10,6 @@ bridge/src/hackrf_web/web/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# personal preferences; .env.example is the one in the repository
+.env

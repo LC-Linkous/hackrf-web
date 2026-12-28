@@ -28,6 +28,7 @@ export class BridgeLink {
     this.onTx = null;         // (text) for the console
     this.onRx = null;         // (text) for the console
     this.onClose = null;
+    this.file = null;         // the piece of a recording that record.read sent last
     this.hello = null; this.addr = ''; this.closed = false;
   }
   info() { return `ws://${this.addr}`; }
@@ -40,9 +41,9 @@ export class BridgeLink {
       this.ws = ws; ws.binaryType = 'arraybuffer';
       const timer = setTimeout(() => { this.closed = true; ws.close(); rej(new Error(`no reply from the bridge in ${OPEN_TIMEOUT / 1000} s — is hackrf-web running?`)); }, OPEN_TIMEOUT);
       ws.onerror = () => {};
-      ws.onclose = ev => { clearTimeout(timer); if (!this.hello) rej(new Error(this.closed ? 'cancelled' : ev.code === 1006 ? 'the bridge is not running at that address, or the token is wrong' : `bridge closed the connection (${ev.code})`)); for (const p of this.pending.values()) p.rej(new Error('bridge disconnected')); this.pending.clear(); if (this.hello && this.onClose && !this.closed) this.onClose(ev); };
+      ws.onclose = ev => { clearTimeout(timer); if (!this.hello) rej(new Error(this.closed ? 'cancelled' : ev.code === 1006 ? `the bridge is not running at that address, the token is wrong, or the bridge was not told to accept this page${/^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? '' : ` (start it with --page ${location.origin}${location.pathname})`}` : `bridge closed the connection (${ev.code})`)); for (const p of this.pending.values()) p.rej(new Error('bridge disconnected')); this.pending.clear(); if (this.hello && this.onClose && !this.closed) this.onClose(ev); };
       ws.onmessage = ev => {
-        if (ev.data instanceof ArrayBuffer) { const f = parseBinaryFrame(ev.data); if (this.onFrame) this.onFrame(f); return; }
+        if (ev.data instanceof ArrayBuffer) { const f = parseBinaryFrame(ev.data); if (f.kind === 'file') this.file = f; else if (this.onFrame) this.onFrame(f); return; }
         let m; try { m = JSON.parse(ev.data); } catch { return; }
         if (m.event) {
           if (m.event === 'hello' && !this.hello) { this.hello = m.data; clearTimeout(timer); res(m.data); }

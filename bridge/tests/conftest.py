@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 from websockets.sync.client import ClientConnection, connect
 
+from hackrf_web import config
 from hackrf_web.device import Board
 from hackrf_web.server import Bridge
 from hackrf_web.stubtools import install
@@ -144,6 +145,14 @@ def _start(dev: Any, record_dir: Path, **kw: Any) -> tuple[Bridge, threading.Thr
     t.start()
     assert b.ready.wait(10), "bridge did not bind"
     return b, t
+
+
+@pytest.fixture(autouse=True)
+def no_personal_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whoever runs the tests may have a .env of their own."""
+    monkeypatch.setattr(config, "ENV_FILE", tmp_path / ".env")
+    for name in config.NAMES:
+        monkeypatch.delenv(config.PREFIX + name, raising=False)
 
 
 @pytest.fixture

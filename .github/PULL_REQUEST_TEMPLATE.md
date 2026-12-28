@@ -18,7 +18,7 @@ Closes #
 
 - [ ] From `bridge/`: `uv run pytest && uv run ruff check && uv run mypy`
 - [ ] `node --test tests/page.test.mjs`
-- [ ] In a browser with `uv run hackrf-web --fake --local-page`, light **and** dark (page changes)
+- [ ] In a browser with `uv run hackrf-web --fake`, light **and** dark (page changes)
 - [ ] On a real board. Board, firmware, hackrf-tools version and OS:
 
 ## Checklist

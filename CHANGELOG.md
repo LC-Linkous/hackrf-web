@@ -2,6 +2,26 @@
 
 ## Unreleased — toward v0.3.0 (docs/PLAN-0.3.md)
 
+### Recording bar, transmit switch, your own page and preferences
+
+- **Changed:** `uv run hackrf-web` opens the page from your own copy. The demo on
+  GitHub Pages opens only with `--hosted`, and a copy you host with `--page URL`.
+- **Changed:** the bridge no longer accepts the GitHub Pages demo unless you ask
+  for it. Only pages from this computer and the one you name can connect.
+- **Added:** preferences in `bridge/.env` (see `.env.example`).
+- **Added:** *● Record*, *■ Stop* and *Download* at the top of the page, as in
+  espsdr-web. In IQ mode *Download* gives the recording as one `.sigmf` archive
+  (new calls `record.meta` and `record.read`); in sweep mode, the frame log.
+- **Added:** an *Enable transmit* checkbox, so the bridge needs no restart. It
+  counts for the page it was ticked on, ends with that page, and unticking it
+  ends a tone (new call `tx.enable`).
+- **Added:** `--no-tx`, for a bridge that must never transmit. `--allow-tx` now
+  means "start with transmit enabled".
+- **Changed:** the README separates the hosted page from running your own copy.
+- **Changed:** a sweep recording ends when its sweep ends.
+- Sweep mode was run on a real HackRF One: about 407 passes a second over
+  20 MHz, the board's rated 8 GHz/s.
+
 ### Audit fixes — after Phases 0 to 2
 
 Four reviews of the bridge, the page, security and readiness, then these

@@ -22,6 +22,13 @@
 .mode-tabs .btn#modeTx[aria-pressed="true"] { background: var(--warn); color: #1a1a1a; }
 .sidebar section[data-mode].off { display: none; }
 .tx-warning { border: 1px solid var(--warn); border-radius: var(--radius); padding: 8px 10px; color: var(--warn); font-size: .85rem; margin: 8px 0; }
+/* the recording bar */
+.recbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 16px; border-bottom: 1px solid var(--edge); background: var(--panel); }
+.recstatus { flex: 1 1 260px; min-width: 0; font-family: var(--mono); font-size: .85rem; color: var(--ink-2); overflow-wrap: anywhere; }
+.recstatus.on { color: var(--err); }
+.recstatus.on::before { content: '●'; margin-right: 6px; animation: pulse 1.2s ease-in-out infinite; }
+.reclimit { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--ink-2); }
+.reclimit input { width: 72px; padding: 3px 6px; }
 .badge.onair { border-color: var(--err); color: #fff; background: var(--err); animation: pulse 1s ease-in-out infinite; font-weight: 700; }
 .preflight { font-family: var(--mono); font-size: .8rem; white-space: pre-wrap; word-break: break-word; background: var(--screen); border: 1px solid var(--edge); border-radius: var(--radius); padding: 8px 10px; max-height: 260px; overflow: auto; color: var(--ink-2); }
 .preflight .ok { color: var(--ok); } .preflight .bad { color: var(--err); }

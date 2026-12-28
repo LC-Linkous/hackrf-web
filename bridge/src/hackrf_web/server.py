@@ -26,13 +26,13 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
 from . import PROTOCOL_VERSION, __version__
-from .params import BridgeError, integer, number
+from .params import BridgeError, integer, number, switch
 from .session import SessionManager
 
-PAGES_ORIGIN = "https://lc-linkous.github.io"
 LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 MAX_MESSAGE = 64 * 1024         # bytes a page may send in one message
 MAX_CALLS = 32                  # calls one page may have waiting; stops are never refused
+MAX_READ = 4 * 1024 * 1024      # bytes of a recording in one frame
 MAX_QUEUE = 2000                # replies and events one page may leave unread
 SEND_TIMEOUT = 10.0             # seconds a page may take no data at all before we hang up
 # Not mimetypes: on Windows that reads the registry, where .js can be anything.
@@ -42,7 +42,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 
 
 def _find_web_dir() -> str:
-    """The page this bridge serves at GET / (--local-page).
+    """The page this bridge serves at GET / (the default).
 
     In a checkout that is the repo's own web/: the page you are editing is the
     page you get. A built wheel has a copy in hackrf_web/web/, put there by
@@ -113,13 +113,15 @@ class Bridge:
     def __init__(self, dev: Any, *, host: str = "127.0.0.1", port: int = 8765,
                  token: str | None = None, allow_tx: bool = False, tx_max_seconds: float = 30.0,
                  record_dir: str = ".", fake: bool = False, fps: float = 12.0,
+                 tx_unlock: bool = False,
                  allow_origins: tuple[str, ...] = (), grace: float = 10.0,
                  on_ready: Callable[[], None] | None = None) -> None:
         self.dev, self.host, self.port = dev, host, port
         self.token = token or secrets.token_urlsafe(18)
         self.allow_tx, self.tx_max_seconds = allow_tx, tx_max_seconds
+        self.tx_unlock = allow_tx or tx_unlock
         self.record_dir, self.fake, self.fps = record_dir, fake, fps
-        self.allow_origins = (PAGES_ORIGIN, *(o.rstrip("/") for o in allow_origins))
+        self.allow_origins = tuple(o.rstrip("/") for o in allow_origins)
         self.grace = grace                  # seconds a session may go on with no page open
         self.on_ready = on_ready
         self.clients: set[Client] = set()
@@ -156,7 +158,7 @@ class Bridge:
 
     # ---------------------------------------------------------------- http
     def _origin_ok(self, origin: str | None) -> bool:
-        """Our own page, the published one, or no browser at all."""
+        """A page from this computer, one named at the start, or no browser at all."""
         if origin is None or origin in self.allow_origins:
             return True
         u = urlsplit(origin)
@@ -194,7 +196,7 @@ class Bridge:
         full = self._page_file(path)
         if full is None:
             if not os.path.isdir(WEB_DIR):
-                missing = f"This bridge has no copy of the page; open {PAGES_ORIGIN}/hackrf-web/\n"
+                missing = "This bridge has no copy of the page; name one with --page\n"
                 return Response(404, "Not Found", head, missing.encode())
             return Response(404, "Not Found", head, b"not found\n")
         with open(full, "rb") as fh:
@@ -216,7 +218,8 @@ class Bridge:
     # ---------------------------------------------------------------- ws
     def _about(self) -> dict[str, Any]:
         return {"version": __version__, "protocol": PROTOCOL_VERSION, "allow_tx": self.allow_tx,
-                "fake": self.fake, "source": "stub" if self.fake else "hackrf"}
+                "tx_unlock": self.tx_unlock, "fake": self.fake,
+                "source": "stub" if self.fake else "hackrf"}
 
     async def handler(self, ws: Any) -> None:
         assert self.sm is not None
@@ -227,6 +230,7 @@ class Bridge:
         c.send(_dumps({"event": "session", "data": {
             "state": self.sm.state, "mode": self.sm.mode, "settings": self.sm.settings}}))
         self.clients.add(c)
+        self.sm.joined(c)
         if self._unattended is not None:
             self._unattended.cancel()
         writer = asyncio.create_task(c.write())
@@ -262,7 +266,8 @@ class Bridge:
             params = {} if params is None else params
             if not isinstance(params, dict) or not isinstance(method, str):
                 raise BridgeError("bad_request", "method must be text and params an object")
-            stopping = method in ("session.stop", "session.kill", "tx.stop")
+            stopping = method in ("session.stop", "session.kill", "tx.stop") or (
+                method == "tx.enable" and params.get("enabled") is False)
             if c.calls >= MAX_CALLS and not stopping:
                 raise BridgeError("busy", "too many calls waiting for a reply")
             work = self._begin(c, method, params)
@@ -307,6 +312,11 @@ class Bridge:
             return sm.start(p, c)
         if method == "tx.tone":
             return sm.tx_tone(p, c)
+        if method == "tx.enable":
+            if "enabled" not in p:
+                raise BridgeError("bad_request", "enabled is required")
+            done = sm.tx_enable(switch(p, "enabled"), c)
+            return lambda: done
         if method == "session.stop":
             return sm.stop()
         if method == "session.kill":
@@ -329,6 +339,11 @@ class Bridge:
             return lambda: sm.record_start(seconds)
         if method == "record.stop":
             return sm.record_stop
+        if method == "record.meta":
+            return sm.record_meta
+        if method == "record.read":
+            offset, length = integer(p, "offset", 0, 2 ** 53), integer(p, "length", 1, MAX_READ)
+            return lambda: sm.record_read(offset, length)
         if method == "record.status":
             return sm.record_status
         if method == "bridge.ping":
@@ -353,7 +368,8 @@ class Bridge:
         self._closing = asyncio.Event()
         self.sm = SessionManager(self.dev, emit=self.emit, send_spectrum=self.send_spectrum,
                                  allow_tx=self.allow_tx, tx_max_seconds=self.tx_max_seconds,
-                                 record_dir=self.record_dir, fps=self.fps)
+                                 record_dir=self.record_dir, fps=self.fps,
+                                 tx_unlock=self.tx_unlock)
         async with serve(self.handler, self.host, self.port, process_request=self.process_request,
                          max_size=MAX_MESSAGE, close_timeout=1) as server:
             self.port = server.sockets[0].getsockname()[1]
@@ -387,4 +403,6 @@ class Bridge:
 
     def page_url(self, base: str | None) -> str:
         frag = f"#bridge={self.host}:{self.port}&token={self.token}"
-        return (base.rstrip("/") + "/" if base else f"http://{self.host}:{self.port}/") + frag
+        if base and not base.endswith((".html", "/")):
+            base += "/"
+        return (base if base else f"http://{self.host}:{self.port}/") + frag

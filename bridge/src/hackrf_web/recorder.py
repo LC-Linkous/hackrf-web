@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -66,6 +67,10 @@ class Recorder:
                          amp=s["amp"], start_time=self.start_time,
                          extra={"hackrf-web:bridge": True,
                                 **{f"hackrf-web:{k}": v for k, v in extra.items()}})
+
+    def read_sidecar(self) -> Any:
+        with open(os.path.splitext(self.path)[0] + ".sigmf-meta", encoding="utf-8") as fh:
+            return json.load(fh)
 
     def status(self, active: bool) -> dict[str, Any]:
         d = {"active": active, "path": self.path, "bytes": 2 * self.samples,

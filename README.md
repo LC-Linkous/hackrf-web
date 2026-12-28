@@ -4,18 +4,92 @@ A quick bench page for the HackRF One. Run a small bridge on the computer the
 board is plugged into, open the page, and you have live spectrum and waterfall
 across any span to 6 GHz, IQ at one centre frequency with the FFT done locally,
 IQ snapshots as time-domain and constellation views, IQ recording to SigMF, and
-a transmit section that stays locked unless you unlock it on the bridge.
+a transmit section that stays locked until you enable it.
 
-**Use it:** https://lc-linkous.github.io/hackrf-web/ — this README, rendered, lives at
-[/readme/](https://lc-linkous.github.io/hackrf-web/readme/) and the protocol at
-[/protocol/](https://lc-linkous.github.io/hackrf-web/protocol/) on the same site.
+## Three ways to use it
+
+| | You need | The page comes from |
+|---|---|---|
+| **[Run your own](#run-your-own)** with your HackRF | the bridge | your computer |
+| **[Quick test](#quick-test-the-hosted-demo)** with your HackRF | the bridge, internet | the demo on GitHub Pages |
+| **[Look around](#look-around-no-hardware)** | a browser | the demo on GitHub Pages |
+
+With a HackRF you always run the bridge on your own computer, and your samples
+and recordings stay there. The only difference is where the page is loaded from.
+
+### Run your own
+
+[Set up the bridge](#set-up-the-bridge) once, then:
+
+```sh
+cd hackrf-web/bridge
+uv run hackrf-web
+```
+
+This opens the page from your own copy, at `http://127.0.0.1:8765/`. It works
+offline, always matches your bridge, and changes only when you change it. To
+modify the page, edit the files in `web/` and reload.
+
+### Quick test, the hosted demo
+
+[Set up the bridge](#set-up-the-bridge) once, then:
+
+```sh
+cd hackrf-web/bridge
+uv run hackrf-web --hosted
+```
+
+This opens the demo at https://lc-linkous.github.io/hackrf-web/, connected to
+your bridge. If the browser asks whether the page may reach devices on your
+local network, choose **Allow**: that is the bridge. The demo always shows the
+newest version of this repository, so if it says that your bridge is older,
+update the bridge.
+
+### Look around, no hardware
+
+Open the demo, **https://lc-linkous.github.io/hackrf-web/**, and press *Try
+without hardware*. It replays frames computed from a real HackRF One recording
+of the FM band. Nothing to install.
+
+### Host your own copy
+
+Fork this repository and turn on GitHub Pages for it (source: *GitHub Actions*).
+Then name your page when you start the bridge:
+
+```sh
+uv run hackrf-web --page https://your-name.github.io/hackrf-web/
+```
+
+## Keep your preferences
+
+To avoid typing options each time, keep them in `bridge/.env`. Copy the example
+and remove the `#` in front of the lines you want:
+
+```sh
+cd hackrf-web/bridge
+cp .env.example .env
+```
+
+```ini
+HACKRF_WEB_PAGE=https://your-name.github.io/hackrf-web/
+HACKRF_WEB_TOOLS_DIR=C:\hackrf-tools-windows
+HACKRF_WEB_RECORD_DIR=D:\recordings
+```
+
+Git ignores `.env`, so it stays yours when you update. Options on the command
+line win over it. `.env.example` lists every setting. Two things can't be kept
+there on purpose: the token, which is new at each start, and `--allow-tx`.
+
+## Set up the bridge
 
 ```sh
 git clone https://github.com/LC-Linkous/hackrf-web
 cd hackrf-web/bridge
-uv sync              # makes .venv with the bridge, hackrfpy and sdr_dsp
-uv run hackrf-web    # starts the bridge, prints a token, opens the page
+uv sync                       # makes .venv with the bridge and its libraries
+uv run hackrf-web --doctor    # checks the tools, the board and the disk
 ```
+
+To update later: `git pull`, then `uv sync` in `bridge/`.
 
 hackrf-web is installed from a checkout with [uv](https://docs.astral.sh/uv/);
 it is not published to PyPI. Its two libraries,
@@ -33,16 +107,13 @@ You also need:
   `sudo`, the udev rules are missing. Most packages of the HackRF tools include
   them; unplug the board and plug it in again after installing.
 
-`uv run hackrf-web --doctor` checks the tools, the board and the disk, and
-exits. When the browser asks whether the page may reach devices on your local
-network, choose **Allow**: that is the bridge.
+This is version 0.3 in progress. Sweep mode has run on a real HackRF One
+(firmware 2024.02.1, Windows). IQ mode, recording and transmit have so far been
+tested only against simulated hardware, so reports are very welcome.
 
-This is version 0.3 in progress. So far it has been tested against simulated
-hardware; reports from a real board are very welcome.
-
-The page has a *Try without hardware* mode that needs no bridge: it replays
-frames computed from a real HackRF One recording (the FM band at 8 Msps that
-ships with the library's tests).
+The rendered README is at
+[/readme/](https://lc-linkous.github.io/hackrf-web/readme/) and the protocol at
+[/protocol/](https://lc-linkous.github.io/hackrf-web/protocol/).
 
 <p align="center"><img src="web/media/screenshot.png" alt="hackrf-web with four windows: spectrum of the FM band from a real HackRF recording with markers on the stations, waterfall, IQ time domain, and constellation; sidebar with IQ-mode controls on the left" width="900"></p>
 
@@ -107,23 +178,20 @@ state transition is real, only the samples are synthesised — and
 
 ### Where the page is served from
 
-The page is static and identical in both places:
+The page is static, so every copy works the same way:
 
-- **GitHub Pages** (default). `hackrf-web` opens
-  `https://lc-linkous.github.io/hackrf-web/#bridge=127.0.0.1:8765&token=…`.
-  Chrome and Firefox let an https page open a WebSocket to loopback; Chrome
-  asks you first. The token rides in the
-  URL fragment, which never leaves the browser.
-- **The bridge itself** (`hackrf-web --local-page`, or just open
-  `http://127.0.0.1:8765/`). Same origin, no mixed content, works in Safari
-  and offline, and the page version always matches the bridge. Use this if
-  the Pages route is blocked by a browser policy.
+- **The bridge itself** (default), at `http://127.0.0.1:8765/`. From a checkout
+  it serves the repo's own `web/`, so the page you are editing is the page you
+  get.
+- **The hosted demo** (`--hosted`) or **a copy of your own** (`--page URL`). The
+  bridge opens it with `#bridge=127.0.0.1:8765&token=…` at the end; that part of
+  an address never leaves the browser. Chrome and Firefox let an https page
+  open a WebSocket to this computer, and Chrome asks you first. Safari doesn't
+  allow it.
 
-Pages updates on every push; the bridge updates with `git pull && uv sync`
-in `bridge/`. The handshake carries both versions and the page says if they
-disagree. A copy of the page hosted anywhere else is refused unless you start
-the bridge with `--allow-origin https://that.site`. From a checkout, `--local-page` serves the repo's own `web/`, so
-the page you are editing is the page you get.
+The bridge accepts only pages from this computer and the one you named. To accept
+another without opening it, use `--allow-origin https://that.site`. The handshake
+carries both versions, and the page says if they disagree.
 
 ## Layout
 
@@ -180,15 +248,19 @@ bridge calls, their replies, and what the bridge reports.
 - **Markers** — up to six; peak and top-4 finders; interpolated peak
   frequency, −3 dB bandwidth, band power between markers 1 and 2; *Tune IQ
   to marker 1* restarts IQ mode centred on it.
-- **Recording** — IQ → SigMF on the bridge with a time cap and the size
-  estimate; sweep frames → waterfall-matrix CSV / frame log / JSON on the
-  page.
+- **Recording** — *● Record*, *■ Stop* and *Download* at the top of the page.
+  In IQ mode every raw sample goes into a file on your computer, with a time
+  limit and the size shown first; *Download* packs it as one `.sigmf` archive
+  (up to 2 GB; larger files are still in the recordings folder). In sweep mode
+  the page records the frames it shows: frame log or waterfall CSV, or JSON.
 - **Export** — frame CSV, window PNG, snapshot CSV (int8 I,Q rows).
-- **Transmit** — test tone (`transmit_cw`), locked unless the bridge was
-  started with `--allow-tx`; then a confirm dialog naming frequency, gain and
+- **Transmit** — test tone (`transmit_cw`), locked until you tick
+  *Enable transmit*. That counts for the one page you tick it on, and ends when
+  you untick it, disconnect or close the page. Each tone then has a confirm dialog naming frequency, gain and
   duration; duration capped (`--tx-max-seconds`, default 30); on-air badge. The
-  tone also ends when you press Stop, close the page or end the bridge. Not
-  available on macOS, where nothing would end a tone if the bridge were killed.
+  tone also ends when you press Stop, untick the box, close the page or end the
+  bridge. `--allow-tx` starts the bridge with transmit enabled; `--no-tx` makes
+  it impossible, for a shared setup. Not available on macOS, where nothing would end a tone if the bridge were killed.
 - **Diagnostics** — one JSON with the bridge hello, preflight, session status
   and the last frame headers.
 - **Console** — every call and reply, and what the bridge reports; type `method.name {json}` to call the bridge directly.
@@ -232,6 +304,7 @@ bridge/                    the Python package (uv sync; not on PyPI)
     pipeline.py            the sdr_dsp pipeline: health, DC removal, spectrum
     recorder.py            .iq files and their SigMF sidecars
     params.py              checks every value a page sends
+    config.py              preferences from bridge/.env
     frames.py              binary frames
     stubtools/             stand-ins for the hackrf-tools programs, for --fake
   tests/                   pytest: the bridge end to end over the WebSocket,
@@ -247,7 +320,7 @@ tools-sync-page.py         copies web/ into the package before building a wheel
 ```sh
 cd bridge
 uv sync                                  # once, and after every pull
-uv run hackrf-web --fake --local-page    # no board: page + bridge on :8765
+uv run hackrf-web --fake    # no board: page + bridge on :8765
 uv run pytest                            # what CI runs, plus:
 uv run ruff check && uv run mypy
 node --test ../tests/page.test.mjs       # the page's arithmetic (Node 22 or newer)
@@ -268,7 +341,7 @@ checkouts) and `uv sync`. Don't commit `uv.lock` in that state.
 - Bridge: not published. A release is a tag; users update with `git pull &&
   uv sync`. The `bridge` workflow runs lint, types and the tests on
   Linux and Windows (Python 3.11 and 3.12) from the locked environment, and
-  builds the wheel on every push to prove the `--local-page` bundling
+  builds the wheel on every push to prove the page bundling
   (`tools-sync-page.py`) still works.
 
 ## Contributing

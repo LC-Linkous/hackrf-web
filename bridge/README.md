@@ -8,10 +8,13 @@ a loopback WebSocket.
 
 ```sh
 cd bridge && uv sync         # from a checkout; hackrf-web is not on PyPI
-uv run hackrf-web            # starts the bridge and opens the page with the token
+uv run hackrf-web            # starts the bridge and opens the page from this checkout
+uv run hackrf-web --hosted   # the same, with the demo on GitHub Pages
 uv run hackrf-web --fake     # no board needed: real hackrfpy over stub tools
-uv run hackrf-web --allow-tx # enables tx.* calls (see PROTOCOL.md for the gates)
+uv run hackrf-web --no-tx    # transmitting can't be enabled, not even on the page
 ```
+
+Preferences go in `.env`; copy `.env.example`.
 
 Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and the `hackrf-tools` binaries on the PATH (or
 `--tools-dir`). `uv run hackrf-web --doctor` prints hackrfpy's preflight report and

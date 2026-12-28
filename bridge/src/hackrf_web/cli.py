@@ -9,12 +9,13 @@ import os
 import signal
 import sys
 import webbrowser
+from urllib.parse import urlsplit
 
-from . import __version__
+from . import __version__, config
 from .device import Board
-from .server import PAGES_ORIGIN, WEB_DIR, Bridge
+from .server import WEB_DIR, Bridge
 
-PAGES_URL = PAGES_ORIGIN + "/hackrf-web/"
+HOSTED_PAGE = "https://lc-linkous.github.io/hackrf-web/"      # the demo; only with --hosted
 
 
 def build_device(args: argparse.Namespace) -> Board:
@@ -24,31 +25,69 @@ def build_device(args: argparse.Namespace) -> Board:
     return Board(tools_dir=args.tools_dir, verbose=args.verbose)
 
 
+def _page(text: str) -> str:
+    """--page: "local", or the address of a page somewhere else."""
+    if text.lower() == "local":
+        return "local"
+    if text.lower() == "hosted":
+        return HOSTED_PAGE
+    u = urlsplit(text)
+    if (u.scheme not in ("http", "https") or not u.netloc or "@" in u.netloc
+            or u.query or u.fragment):
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not local, hosted or an address like https://name.github.io/hackrf-web/")
+    return text
+
+
+def _folder(text: str) -> str:
+    return os.path.expanduser(text)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         prog="hackrf-web",
-        description="Local bridge between the hackrf-web page and a HackRF One.")
-    ap.add_argument("--port", type=int, default=8765, help="port on 127.0.0.1 (default: 8765)")
+        description="Local bridge between the hackrf-web page and a HackRF One.",
+        epilog=f"Defaults can be kept in {config.ENV_FILE}; see .env.example next to it.")
+    try:
+        env = config.load()
+        env_open, env_no_tx = config.switch(env, "OPEN", True), config.switch(env, "NO_TX", False)
+    except config.ConfigError as e:
+        ap.error(str(e))
+    page = ap.add_mutually_exclusive_group()
+    page.add_argument("--page", type=_page, default=env.get("PAGE", "local"), metavar="WHICH",
+                      help="page to open: local (this copy, the default), hosted (the demo at "
+                           f"{HOSTED_PAGE}), or the address of your own")
+    page.add_argument("--hosted", dest="page", action="store_const", const=HOSTED_PAGE,
+                      help="the same as --page hosted")
+    page.add_argument("--local-page", dest="page", action="store_const", const="local",
+                      help="the same as --page local")
+    opening = ap.add_mutually_exclusive_group()
+    opening.add_argument("--open", action="store_true", default=env_open, help=argparse.SUPPRESS)
+    opening.add_argument("--no-open", dest="open", action="store_false",
+                         help="don't open the browser")
+    ap.add_argument("--port", type=int, default=env.get("PORT", 8765),
+                    help="port on 127.0.0.1 (default: 8765)")
     ap.add_argument("--token", help="use this token instead of a random one (for scripts)")
-    ap.add_argument("--allow-tx", action="store_true",
-                    help="allow transmitting (each tone still needs a confirmation and a duration)")
-    ap.add_argument("--tx-max-seconds", type=float, default=30.0, metavar="S",
-                    help="longest tone allowed, up to 600 (default: 30)")
-    ap.add_argument("--record-dir", metavar="DIR",
-                    default=os.path.join(os.path.expanduser("~"), "hackrf-web-recordings"),
+    tx = ap.add_mutually_exclusive_group()
+    tx.add_argument("--allow-tx", action="store_true",
+                    help="start with transmit enabled, instead of ticking the box on the page")
+    tx.add_argument("--no-tx", action="store_true",
+                    help="never transmit: the page can't enable it either")
+    ap.add_argument("--tx-max-seconds", type=float, default=env.get("TX_MAX_SECONDS", 30.0),
+                    metavar="S", help="longest tone allowed, up to 600 (default: 30)")
+    ap.add_argument("--record-dir", metavar="DIR", type=_folder,
+                    default=env.get("RECORD_DIR", "~/hackrf-web-recordings"),
                     help="where recordings go (default: ~/hackrf-web-recordings)")
     tools = ap.add_mutually_exclusive_group()
-    tools.add_argument("--tools-dir", metavar="DIR",
+    tools.add_argument("--tools-dir", metavar="DIR", type=_folder, default=env.get("TOOLS_DIR"),
                        help="folder holding hackrf_info, hackrf_transfer and hackrf_sweep")
     tools.add_argument("--fake", action="store_true",
                        help="simulated board: no HackRF and no hackrf-tools needed")
-    ap.add_argument("--fps", type=float, default=12.0,
+    ap.add_argument("--fps", type=float, default=env.get("FPS", 12.0),
                     help="most spectra per second sent to the page (default: 12)")
-    ap.add_argument("--no-open", action="store_true", help="don't open the browser")
-    ap.add_argument("--local-page", action="store_true",
-                    help="open the page from this computer instead of GitHub Pages")
-    ap.add_argument("--allow-origin", action="append", default=[], metavar="URL",
-                    help="also accept a page hosted here, e.g. your own copy (repeatable)")
+    ap.add_argument("--allow-origin", action="append", metavar="URL",
+                    default=env.get("ALLOW_ORIGIN", "").replace(",", " ").split(),
+                    help="also accept a page hosted here (repeatable)")
     ap.add_argument("--doctor", action="store_true",
                     help="check the tools and the board, print the report and exit")
     ap.add_argument("--verbose", action="store_true", help="print each hackrf-tools command")
@@ -58,15 +97,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ap.error("--tx-max-seconds must be above 0 and at most 600")
     if not 0 < args.fps <= 60:
         ap.error("--fps must be above 0 and at most 60")
+    if not 0 <= args.port <= 65535:
+        ap.error("--port must be 0 to 65535")
     if args.allow_tx and sys.platform == "darwin" and not args.fake:
         ap.error("--allow-tx is not available on macOS. If the bridge were killed there, nothing "
                  "would stop the transmitter; Linux and Windows do that by themselves.")
+    if env_no_tx and not args.allow_tx:
+        args.no_tx = True
+    args.tx_unlock = not args.no_tx and (sys.platform != "darwin" or args.fake)
+    if args.page != "local":                # a page we open must be able to connect
+        u = urlsplit(args.page)
+        args.allow_origin = [*args.allow_origin, f"{u.scheme}://{u.netloc}".lower()]
     return args
 
 
 def build_bridge(args: argparse.Namespace) -> Bridge:
     return Bridge(build_device(args), port=args.port, token=args.token, allow_tx=args.allow_tx,
-                  tx_max_seconds=args.tx_max_seconds, record_dir=args.record_dir, fake=args.fake,
+                  tx_unlock=args.tx_unlock, tx_max_seconds=args.tx_max_seconds,
+                  record_dir=args.record_dir, fake=args.fake,
                   fps=args.fps, allow_origins=tuple(args.allow_origin))
 
 
@@ -87,16 +135,18 @@ def main(argv: list[str] | None = None) -> None:
     b = build_bridge(args)
 
     def ready() -> None:                    # only now is the port surely ours
-        url = b.page_url(None if args.local_page else PAGES_URL)
+        tx = ('ENABLED (--allow-tx)' if args.allow_tx else
+              'locked (enable it on the page)' if args.tx_unlock else 'not available')
+        url = b.page_url(None if args.page == "local" else args.page)
         print(f"hackrf-web bridge {__version__}  ws://127.0.0.1:{b.port}/  token {b.token}")
         print(f"  device: {'simulated (--fake)' if args.fake else 'HackRF, through hackrf-tools'}"
-              f"   transmit: {'ENABLED (--allow-tx)' if args.allow_tx else 'disabled'}"
+              f"   transmit: {tx}"
               f"   recordings: {os.path.abspath(args.record_dir)}")
         print(f"  page:   {url}")
-        if args.local_page and not os.path.isdir(WEB_DIR):
-            print("  (this copy of the bridge has no page in it; leave out --local-page)")
+        if args.page == "local" and not os.path.isdir(WEB_DIR):
+            print("  (this copy of the bridge has no page in it; name one with --page)")
         print("  Ctrl-C to stop", flush=True)
-        if not args.no_open:
+        if args.open:
             try:
                 webbrowser.open(url)
             except Exception:

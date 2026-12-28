@@ -16,6 +16,7 @@ import { initSidebar } from './ui/sidebar.js';
 import { createPanes } from './ui/panes.js';
 import { download, stamp, csvBlob, canvasPng } from './ui/export.js';
 import { createRecorder } from './ui/recorder.js';
+import { sigmfArchive } from './ui/sigmf.js';
 import { initAbout } from './ui/about.js';
 
 const APP_VERSION = '0.3.0.dev0';       // the same as bridge/pyproject.toml
@@ -25,6 +26,9 @@ const $ = id => document.getElementById(id);
 const state = {
   rf: null, demo: false, connecting: null,
   connected: null,       // [text, class] of the status bar while nothing is wrong
+  iqRec: null,           // the bridge's record.status while it is recording
+  saved: null,           // what Download gives: { kind: 'iq' | 'frames', text, done }
+  fetching: '',          // progress of a download
   mine: false,           // the running session was started from this tab
   sweep: null, held: null, history: [], markers: [],
   layers: { max: null, min: null, avg: null }, maxOn: false, minOn: false, avgOn: false, avgN: 0,
@@ -66,10 +70,12 @@ function refreshSessionUi() {
   const sweepRun = s.state === 'sweep', iqRun = s.state === 'iq';
   $('sweepBtn').textContent = sweepRun ? 'Stop sweep' : 'Start sweep'; $('sweepBtn').classList.toggle('running', sweepRun); $('sweepBtn').setAttribute('aria-pressed', String(sweepRun)); $('sweepBtn').disabled = !on || (run && !sweepRun);
   $('iqBtn').textContent = iqRun ? 'Stop IQ' : 'Start IQ'; $('iqBtn').classList.toggle('running', iqRun); $('iqBtn').setAttribute('aria-pressed', String(iqRun)); $('iqBtn').disabled = !on || (run && !iqRun);
-  $('snapBtn').disabled = !iqRun; $('recIqBtn').disabled = !iqRun; $('tuneBtn').disabled = !on || !state.markers.length;
+  $('snapBtn').disabled = !iqRun; $('tuneBtn').disabled = !on || !state.markers.length;
   ['preflightBtn', 'detectBtn'].forEach(id => $(id).disabled = !on || run);
-  const txOk = on && state.rf.allowTx; $('txLocked').hidden = txOk; const onAir = s.state === 'tx'; $('txBtn').disabled = !txOk || (run && !onAir); $('txBtn').textContent = onAir ? 'Stop transmitting' : 'Transmit tone…'; $('txBtn').classList.toggle('running', onAir);
+  const txOk = on && state.rf.txOn, txCan = on && state.rf.canTx; $('txEnable').disabled = !txCan; $('txEnable').checked = txOk; const onAir = s.state === 'tx'; $('txBtn').disabled = !txOk || (run && !onAir); $('txBtn').textContent = onAir ? 'Stop transmitting' : 'Transmit tone…'; $('txBtn').classList.toggle('running', onAir);
   $('txBadge').hidden = s.state !== 'tx';
+  $('txEnable').title = !on || txCan ? '' : state.demo ? 'The demo cannot transmit.' : state.hello?.tx_unlock === undefined ? 'This bridge is older than the page: git pull, then uv sync in bridge/.' : 'This bridge was started with --no-tx, or runs on macOS.';
+  refreshRecBar();
   $('gainsUsed').textContent = run && s.settings.lna != null ? `In use: LNA ${s.settings.lna} dB, VGA ${s.settings.vga} dB, amp ${s.settings.amp ? 'on' : 'off'}` : '';
   const auto = iqRun && settings.autoSnapshot;
   if (auto && !state.snapTimer) state.snapTimer = setInterval(() => takeSnapshot(true), 1000);
@@ -100,7 +106,7 @@ async function connect(demo) {
   try {
     state.hello = await link.open(addr, token);
     if (demo) con.dim('demo: no bridge — replaying recorded frames (a real HackRF One FM recording for IQ mode, simulated sweeps)');
-    else { con.dim(`bridge ${state.hello.version}${state.hello.fake ? ' (simulated board)' : ''} · transmit ${state.hello.allow_tx ? 'ENABLED' : 'locked'}`); if (state.hello.page_version_expected && !APP_VERSION.startsWith(state.hello.page_version_expected)) con.err(`bridge expects page ${state.hello.page_version_expected}.x, this page is ${APP_VERSION} — run git pull and uv sync in bridge/, or use the bridge's own copy at http://${addr}/`); }
+    else { con.dim(`bridge ${state.hello.version}${state.hello.fake ? ' (simulated board)' : ''} · transmit ${state.hello.allow_tx ? 'ENABLED' : state.hello.tx_unlock ? 'locked' : 'not available'}`); if (state.hello.page_version_expected && !APP_VERSION.startsWith(state.hello.page_version_expected)) con.err(`bridge expects page ${state.hello.page_version_expected}.x, this page is ${APP_VERSION} — run git pull and uv sync in bridge/, or use the bridge's own copy at http://${addr}/`); }
     const id = await rf.identify();
     state.rf = rf; state.demo = demo; state.connecting = null;
     if (state.session.state === 'idle') state.session = { state: id.status.state, mode: id.status.mode, settings: id.status.settings || {} };   // unless an event was newer
@@ -130,7 +136,7 @@ async function disconnect(lost) {
   try { if (!lost && state.mine) await rf.stop(); } catch {}
   rf.link.close(); state.demo = false; state.hello = null; state.connected = null; state.mine = false;
   state.session = { state: 'idle', mode: null, settings: {} };
-  refreshIqRec({ active: false }); $('txStatus').textContent = lost && $('txStatus').textContent ? 'connection lost: the bridge stops a tone when its page goes' : '';
+  stopFrames(); refreshIqRec({ active: false }); if (state.saved?.kind === 'iq') state.saved = null; $('txStatus').textContent = lost && $('txStatus').textContent ? 'connection lost: the bridge stops a tone when its page goes' : '';
   setEnabled(false); buildLegend(); chart.dirty = true;
   if (lost) fault(lost); else setStatus('Not connected', '');
 }
@@ -156,7 +162,7 @@ function onEvent(name, data) {
     const was = state.session.state;
     state.session = { state: data.state, mode: data.mode, settings: data.settings || {} };
     if (data.state === 'idle') {
-      state.mine = false;
+      state.mine = false; stopFrames();
       if (data.reason) con.dim(`session idle (${data.reason})`);
       if (was === 'tx') $('txStatus').textContent = data.reason && data.reason !== 'stopped' ? `Transmit failed: ${data.reason}` : 'transmit ended';
     } else {
@@ -199,29 +205,72 @@ async function toggleIq() {
     if (state.session.state === 'iq') { await rf.stop(); return; }
     await rf.startIq({ center: parseFloat($('center').value) * 1e6, sample_rate: +$('sampleRate').value, fft_size: +$('fftSize').value, avg: +$('avgN').value, ...gains() });
     state.mine = state.session.state !== 'idle';       // the session event came first, and it may already be over
-    $('recEstimate').textContent = estimateText();
   } catch (e) { fault(e.message); } finally { state.busy = false; }
 }
 async function takeSnapshot(auto) {
   const rf = state.rf; if (!rf || state.session.state !== 'iq' || (auto && state.busy)) return;
   try { await rf.snapshot(settings.snapshotCount, auto); } catch (e) { if (!auto) con.err(e.message); }
 }
-function estimateText() { const sr = +$('sampleRate').value, s = +$('recMax').value || 0; return `≈ ${(sr * 2 * s / 1e6).toFixed(0)} MB for ${s} s at ${fmtHz(sr)} (2 bytes per sample)`; }
-function refreshIqRec(d) {
-  const active = !!d.active;
-  $('recIqBtn').textContent = active ? 'Stop' : 'Start'; $('recIqBtn').classList.toggle('running', active);
-  if (!state.iqRec && !active && !d.path) return;            // nothing was running and nothing is
-  $('recBadge').hidden = !active && !recorder.on; if (active) $('recBadge').textContent = `● REC ${Math.floor(d.seconds ?? 0)} s`;
-  if (d.path) $('recPath').textContent = d.path; if (d.bytes != null) $('recBytes').textContent = `${(d.bytes / 1e6).toFixed(1)} MB · ${(d.seconds ?? 0).toFixed(1)} s`;
-  if (!active && d.path) con.dim(`recording saved: ${d.path}`);
-  state.iqRec = active;
+const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(1) + ' MB';
+/** What Record would record now: raw IQ on the bridge, or the frames shown on this page. */
+function recKind() { const s = state.session.state; return !state.rf || !(s === 'iq' || s === 'sweep') ? null : s === 'iq' && !state.demo ? 'iq' : 'frames'; }
+function refreshRecBar() {
+  const kind = recKind(), on = !!state.iqRec || recorder.on, n = recorder.sweeps.length, r = state.iqRec, saved = state.saved;
+  const iq = state.session.settings, rate = iq?.sample_rate || 0, secs = +$('recMax').value || 0;
+  $('recStart').disabled = !kind || on || !!state.fetching; $('recStop').disabled = !on; $('recDownload').disabled = !saved || on || !!state.fetching;
+  $('recDownload').textContent = (saved?.kind || kind) === 'iq' ? 'Download .sigmf' : (saved?.kind || kind) ? 'Download .csv' : 'Download';
+  $('recLimit').hidden = kind !== 'iq'; $('recMax').disabled = on;
+  $('recStatus').className = 'recstatus' + (on ? ' on' : '');
+  $('recStatus').textContent = state.fetching || (r ? `recording · ${Math.floor(r.seconds)} of ${r.max_seconds} s · ${mb(r.bytes)}`
+    : recorder.on ? `recording · ${n} frames`
+    : saved ? saved.text
+    : kind === 'iq' ? `Ready to record raw IQ: ${mb(2 * rate * secs)} for ${secs} s`
+    : kind ? 'Ready to record the spectrum frames'
+    : state.rf ? 'Start a sweep or an IQ session, then record.' : 'Connect, or try without hardware, then record.');
 }
-async function toggleIqRec() {
-  const rf = state.rf; if (!rf) return;
-  try { if (state.iqRec) await rf.recordStop(); else { $('recEstimate').textContent = estimateText(); await rf.recordStart(+$('recMax').value); } } catch (e) { con.err(e.message); $('recEstimate').textContent = e.message; }
+function refreshIqRec(d) {
+  const was = state.iqRec; state.iqRec = d.active ? d : null;
+  if (d.path) { $('recPath').textContent = d.path; $('recBytes').textContent = `${mb(d.bytes)} · ${d.seconds.toFixed(1)} s`; }
+  if (!d.active && was && d.path) { state.saved = { kind: 'iq', text: `recorded ${d.seconds.toFixed(1)} s · ${mb(d.bytes)} · ${d.path}` }; con.dim(`recording saved: ${d.path}`); }
+  refreshRecBar();
+}
+const unsavedFrames = () => recorder.sweeps.length > 0 && (recorder.on || (state.saved?.kind === 'frames' && !state.saved.done));
+async function startRec() {
+  const rf = state.rf, kind = recKind(); if (!kind) return;
+  if (kind === 'frames' && unsavedFrames() && !confirm('Discard the frames recorded before? They have not been downloaded.')) return;
+  if (kind === 'frames') { state.saved = null; recorder.clear(); recorder.start(); con.dim('recording spectrum frames on this page'); return; }
+  try { await rf.recordStart(+$('recMax').value); state.saved = null; refreshRecBar(); } catch (e) { fault(e.message); }
+}
+function stopFrames() {
+  if (!recorder.on) return;
+  recorder.stop(); framesSaved();
+}
+function framesSaved() { const n = recorder.sweeps.length; state.saved = n ? { kind: 'frames', text: `${n} frames ready to download` } : null; refreshRecBar(); }
+async function stopRec() {
+  stopFrames();
+  if (state.iqRec) try { await state.rf.recordStop(); } catch (e) { fault(e.message); }
+}
+// A browser holds a download in memory or its own temporary files until it is complete.
+const MAX_DOWNLOAD = 2e9;
+async function downloadRec() {
+  const saved = state.saved, rf = state.rf; if (!saved) return;
+  if (saved.kind === 'frames') { download(`hackrf-frames-${stamp()}.csv`, recorder.sweepsCsv()); saved.done = true; return; }
+  try {
+    state.fetching = 'reading the recording…'; refreshRecBar();
+    const { name, bytes, meta, path } = await rf.recordMeta();
+    if (bytes > MAX_DOWNLOAD) { saved.text = `${mb(bytes)} is too large to download through the browser. The file is here: ${path}`; return; }
+    const parts = await rf.recordData(bytes, x => { state.fetching = `reading the recording… ${Math.round(100 * x)}%`; refreshRecBar(); });
+    download(`${name}.sigmf`, sigmfArchive(name, meta, parts, bytes)); saved.done = true;
+  } catch (e) { con.err(`download: ${e.message}`); saved.text = `Download failed: ${e.message}. The file is still here: ${$('recPath').textContent}`; }
+  finally { state.fetching = ''; refreshRecBar(); }
+}
+async function enableTx() {
+  const rf = state.rf, on = $('txEnable').checked; if (!rf) return;
+  try { await rf.txEnable(on); } catch (e) { fault(e.message); }
+  refreshSessionUi();
 }
 async function transmitTone() {
-  const rf = state.rf; if (!rf || !rf.allowTx) return;
+  const rf = state.rf; if (!rf || !rf.txOn) return;
   if (state.session.state === 'tx') { try { await rf.txStop(); } catch (e) { con.err(e.message); $('txStatus').textContent = e.message; } return; }
   const freq = parseFloat($('txFreq').value) * 1e6, duration = parseFloat($('txDur').value), most = state.hello?.tx_max_seconds || 30, txvga = +$('txvga').value, amplitude = +$('txAmpl').value, amp = $('txAmp').checked;
   if (!(freq >= LIMITS.freqMin && freq <= LIMITS.freqMax)) { $('txStatus').textContent = `Set a frequency from ${fmtHzExact(LIMITS.freqMin)} to ${fmtHzExact(LIMITS.freqMax)}.`; return; }
@@ -237,7 +286,7 @@ function resetLayers() { state.layers = { max: null, min: null, avg: null }; sta
 function clearTrace() { state.sweepShown = false; state.sweep = null; state.history = []; resetLayers(); state.snap = null; chart.dirty = true; }
 function acceptSweep(sw) {
   if (!sameGrid(state.sweep, sw)) { resetLayers(); state.history = []; $('levelHead').textContent = `Level ${sw.unit}`; state.markers = state.markers.filter(f => f >= sw.start && f <= sw.stop); }
-  state.sweep = sw; if (sw.mode === 'sweep') recorder.addSweep(sw);
+  state.sweep = sw; recorder.addSweep(sw);
   const L = state.layers;
   if (state.maxOn) L.max = L.max ? holdMax(L.max, sw.dbm) : sw.dbm.slice();
   if (state.minOn) L.min = L.min ? holdMin(L.min, sw.dbm) : sw.dbm.slice();
@@ -357,20 +406,19 @@ async function sendManual(line) {
 function refreshRec() {
   const n = recorder.sweeps.length;
   $('recSweeps').textContent = n; $('recSize').textContent = (recorder.bytes() / 1024).toFixed(0) + ' kB';
-  $('recBtn').textContent = recorder.on ? 'Stop recording frames' : 'Start recording frames'; $('recBtn').classList.toggle('running', recorder.on); $('recBtn').setAttribute('aria-pressed', String(recorder.on));
-  $('recBadge').hidden = !recorder.on && !state.iqRec; if (recorder.on) $('recBadge').textContent = `● REC ${n}`;
+  refreshRecBar();
   $('recWfBtn').disabled = $('recSweepsBtn').disabled = $('recJsonBtn').disabled = $('recClearBtn').disabled = !n;
 }
 recorder.onChange = refreshRec;
-const FULL = 'This page holds as many recorded frames as it can. Export them, then Clear.';
-recorder.onFull = () => fault(FULL);
+const FULL = 'This page holds as many recorded frames as it can. Recording stopped; download them.';
+recorder.onFull = () => { framesSaved(); fault(FULL); };
 
 // ---------------------------------------------------------------- wiring
 $('presetSel').innerHTML = '<option value="">—</option>' + PRESETS.map(p => `<option value="${p.key}">${p.name}</option>`).join('');
 $('presetSel').addEventListener('change', () => { const p = PRESETS.find(x => x.key === $('presetSel').value); if (!p) return; $('fMin').value = p.f_min / 1e6; $('fMax').value = p.f_max / 1e6; $('center').value = p.center / 1e6; $('sampleRate').value = String(p.sample_rate); updateRbw(); });
 $('sampleRate').innerHTML = LIMITS.sampleRates.map(r => `<option value="${r}"${r === 8e6 ? ' selected' : ''}>${fmtHz(r)}${r < LIMITS.srWarnBelow ? ' (library warns)' : ''}</option>`).join('');
 $('fftSize').innerHTML = LIMITS.fftSizes.map(n => `<option value="${n}"${n === 2048 ? ' selected' : ''}>${n}</option>`).join('');
-function updateRbw() { const sr = +$('sampleRate').value, n = +$('fftSize').value; $('rbwHint').textContent = `${sr > 10e6 ? 'Above 10 Msps many computers lose samples. ' : ''}RBW ≈ ${fmtHz(sr / n * 1.5)} (Hann) · span ${fmtHz(sr)} · ${fmtHz(sr / n)} per bin`; $('recEstimate').textContent = estimateText(); }
+function updateRbw() { const sr = +$('sampleRate').value, n = +$('fftSize').value; $('rbwHint').textContent = `${sr > 10e6 ? 'Above 10 Msps many computers lose samples. ' : ''}RBW ≈ ${fmtHz(sr / n * 1.5)} (Hann) · span ${fmtHz(sr)} · ${fmtHz(sr / n)} per bin`; refreshRecBar(); }
 ['sampleRate', 'fftSize', 'recMax'].forEach(id => $(id).addEventListener('change', updateRbw)); updateRbw();
 $('lna').addEventListener('input', () => $('lnaOut').textContent = snapGain('lna', +$('lna').value)); $('vga').addEventListener('input', () => $('vgaOut').textContent = snapGain('vga', +$('vga').value));
 $('txvga').addEventListener('input', () => $('txvgaOut').textContent = $('txvga').value); $('txAmpl').addEventListener('input', () => $('txAmplOut').textContent = $('txAmpl').value);
@@ -379,7 +427,7 @@ $('demoBtn').addEventListener('click', () => state.rf ? disconnect() : connect(t
 $('preflightBtn').addEventListener('click', async () => { if (!state.rf) return; try { state.preflight = await state.rf.preflight(); showPreflight(state.preflight); } catch (e) { con.err(e.message); } });
 $('detectBtn').addEventListener('click', async () => { if (!state.rf) return; try { const d = await state.rf.detect(); con.reply(JSON.stringify(d, null, 1)); } catch (e) { con.err(e.message); } });
 $('sweepBtn').addEventListener('click', toggleSweep); $('iqBtn').addEventListener('click', toggleIq); $('snapBtn').addEventListener('click', () => takeSnapshot(false));
-$('recIqBtn').addEventListener('click', toggleIqRec); $('txBtn').addEventListener('click', transmitTone);
+$('recStart').addEventListener('click', startRec); $('recStop').addEventListener('click', stopRec); $('recDownload').addEventListener('click', downloadRec); $('txEnable').addEventListener('change', enableTx); $('txBtn').addEventListener('click', transmitTone);
 document.querySelectorAll('button[data-layout]').forEach(b => b.addEventListener('click', () => panes.setLayout(+b.dataset.layout)));
 ['max', 'min', 'avg'].forEach(w => $(w + 'Btn').addEventListener('click', () => toggleLayer(w)));
 $('holdBtn').addEventListener('click', () => { if (state.held) state.held = null; else if (state.sweep) state.held = { ...state.sweep, f: state.sweep.f.slice(), dbm: state.sweep.dbm.slice() }; $('holdBtn').setAttribute('aria-pressed', String(!!state.held)); buildLegend(); chart.dirty = true; });
@@ -393,13 +441,12 @@ $('csvBtn').addEventListener('click', () => download(`hackrf-${state.sweep.mode}
 $('pngBtn').addEventListener('click', () => { const p = panes.panes[0]; canvasPng(p.canvas, `hackrf-${p.view}-${stamp()}.png`); });
 $('iqCsvBtn').addEventListener('click', () => { const s = state.snap; if (!s) return; const rows = [`# hackrf-web IQ snapshot: center_hz=${s.center} sample_rate=${s.sample_rate} count=${s.count} int8`, 'i,q']; for (let i = 0; i < s.count; i++) rows.push(`${s.iq[2 * i]},${s.iq[2 * i + 1]}`); download(`hackrf-iq-${stamp()}.csv`, new Blob([rows.join('\n') + '\n'], { type: 'text/csv' })); });
 $('diagBtn').addEventListener('click', async () => { if (!state.rf) return; let status = null; try { status = await state.rf.status(); } catch (e) { status = { error: e.message }; } download(`hackrf-diag-${stamp()}.json`, new Blob([JSON.stringify({ tool: 'hackrf-web', version: APP_VERSION, when: new Date().toISOString(), userAgent: navigator.userAgent, origin: location.origin, bridge: state.rf.link.info(), hello: state.hello, preflight: state.preflight, status, lastFrames: state.lastHeaders, settings }, null, 2)], { type: 'application/json' })); });
-$('recBtn').addEventListener('click', () => { if (recorder.on) recorder.stop(); else if (recorder.full) con.err(FULL); else { recorder.start(); con.dim('recording sweep frames on the page'); } });
 $('recWfBtn').addEventListener('click', () => download(`hackrf-waterfall-${stamp()}.csv`, recorder.waterfallCsv()));
 $('recSweepsBtn').addEventListener('click', () => download(`hackrf-frames-${stamp()}.csv`, recorder.sweepsCsv()));
 $('recJsonBtn').addEventListener('click', () => download(`hackrf-recording-${stamp()}.json`, recorder.jsonBlob({ version: APP_VERSION, hello: state.hello, settings: state.session.settings })));
-$('recClearBtn').addEventListener('click', () => { if (confirm('Discard the recorded frames?')) recorder.clear(); });
+$('recClearBtn').addEventListener('click', () => { if (confirm('Discard the recorded frames?')) { recorder.clear(); if (state.saved?.kind === 'frames') state.saved = null; refreshRec(); } });
 initSettingsPanel($('settingsForm'), key => { if (key === 'palette') { state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); } if (key === 'autoSnapshot') refreshSessionUi(); buildLegend(); chart.dirty = true; });
-window.addEventListener('beforeunload', e => { if (recorder.on && recorder.sweeps.length) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (unsavedFrames()) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('hashchange', () => { if (readHash()) connect(false); });
 
 $('appVersion').textContent = 'v' + APP_VERSION;

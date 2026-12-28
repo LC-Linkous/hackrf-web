@@ -93,3 +93,19 @@ test('page and bridge carry the same version', () => {
   const page = /APP_VERSION = '([^']+)'/.exec(root('web/js/main.js'))[1], bridge = /^version = "([^"]+)"/m.exec(root('bridge/pyproject.toml'))[1];
   assert.equal(page, bridge);
 });
+
+test('a downloaded recording is a tar any SigMF reader can open', async () => {
+  const { sigmfArchive } = await js('ui/sigmf.js');
+  const name = 'hackrf-2026-12-28-12-00-00', data = new Uint8Array(1300).map((_, i) => i), meta = { global: { 'core:datatype': 'ci8' } };
+  const tar = new Uint8Array(await sigmfArchive(name, meta, [new Blob([data.slice(0, 1000)]), data.slice(1000)], 1300).arrayBuffer());
+  assert.equal(tar.length % 512, 0);
+  const files = {}, text = b => new TextDecoder().decode(b).split('\0')[0];
+  for (let at = 0; tar[at];) {
+    const h = tar.slice(at, at + 512), size = parseInt(text(h.slice(124, 136)), 8), sum = parseInt(text(h.slice(148, 156)), 8);
+    h.fill(32, 148, 156); assert.equal(h.reduce((a, b) => a + b, 0), sum);
+    files[text(h.slice(0, 100))] = tar.slice(at + 512, at + 512 + size); at += 512 + Math.ceil(size / 512) * 512;
+  }
+  assert.deepEqual(Object.keys(files), [`${name}/${name}.sigmf-meta`, `${name}/${name}.sigmf-data`]);
+  assert.deepEqual(files[`${name}/${name}.sigmf-data`], data);
+  assert.deepEqual(JSON.parse(text(files[`${name}/${name}.sigmf-meta`])), meta);
+});

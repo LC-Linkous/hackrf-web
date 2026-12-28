@@ -61,7 +61,7 @@ jobs:
 
   build:
     # The wheel is not published (hackrf-web is installed from a checkout);
-    # building it proves the --local-page bundling still works.
+    # building it proves the page bundling still works.
     needs: test
     runs-on: ubuntu-latest
     steps:

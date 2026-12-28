@@ -29,7 +29,6 @@
   <button class="btn" id="demoBtn" aria-pressed="false">Try without hardware</button>
   <span class="status" id="status"><span class="dot"></span><span id="statusText">Not connected</span></span>
   <span class="badge" id="sessBadge" hidden>idle</span>
-  <span class="badge rec" id="recBadge" hidden>● REC</span>
   <span class="badge onair" id="txBadge" hidden>● ON AIR</span>
   <span class="spacer"></span>
   <nav>
@@ -40,6 +39,14 @@
   </nav>
 </header>
 
+<div class="recbar" id="recBar">
+  <span class="recstatus" id="recStatus" role="status">Connect, or try without hardware, then record.</span>
+  <label class="reclimit" id="recLimit" hidden>stop after <input type="number" id="recMax" value="10" min="1" max="3600" step="1"> s</label>
+  <button class="btn small" id="recStart" disabled>● Record</button>
+  <button class="btn small" id="recStop" disabled>■ Stop</button>
+  <button class="btn small" id="recDownload" disabled>Download</button>
+</div>
+
 <div class="app">
   <!-- ================================================================ sidebar -->
   <aside class="sidebar" id="sidebar" aria-label="Controls">
@@ -47,7 +54,7 @@
     <section data-section="bridge" id="bridgeSection">
       <h2><button type="button" aria-expanded="true">Bridge</button></h2>
       <div class="body">
-        <p class="hint" style="margin:0 0 8px">The HackRF is driven by a small local program. Set it up once (it needs <a href="https://docs.astral.sh/uv/">uv</a> and the <a href="https://hackrf.readthedocs.io/en/latest/installing_hackrf_software.html">HackRF tools</a>), run it, and it opens this page with its token filled in:</p>
+        <p class="hint" style="margin:0 0 8px">The HackRF is driven by a small local program. Set it up once (it needs <a href="https://docs.astral.sh/uv/">uv</a> and the <a href="https://hackrf.readthedocs.io/en/latest/installing_hackrf_software.html">HackRF tools</a>), run it, and it opens your own copy of this page, connected. (For this page on GitHub, add <code>--hosted</code>.)</p>
         <pre class="preflight" style="margin:0 0 8px">git clone https://github.com/LC-Linkous/hackrf-web
 cd hackrf-web/bridge
 uv sync
@@ -127,16 +134,15 @@ uv run hackrf-web</pre>
     <section data-section="recording">
       <h2><button type="button" aria-expanded="false">Recording</button></h2>
       <div class="body">
-        <span class="label">IQ → SigMF (on the bridge)</span>
-        <p class="hint" style="margin:0 0 8px">Raw int8 I/Q, written by the bridge next to its recordings folder, with a <code>.sigmf-meta</code> sidecar. A time cap is required and the disk is checked first.</p>
-        <div class="field"><label for="recMax">Time cap</label><div class="row"><input type="number" id="recMax" value="10" min="1" max="3600" step="1"><span class="suffix">s</span><button class="btn small primary" id="recIqBtn" disabled>Start</button></div>
-          <p class="hint" id="recEstimate"></p></div>
+        <p class="hint" style="margin:0 0 8px"><b>● Record</b>, <b>■ Stop</b> and <b>Download</b> are at the top of the page. What they record depends on what is running.</p>
+        <span class="label">IQ mode: raw samples</span>
+        <p class="hint" style="margin:0 0 8px">Every sample, as SigMF. The bridge writes the file on this computer as it goes, so it is safe even if you never download it. It stops by itself after the time you set, and checks the disk first.</p>
         <dl class="kv">
           <dt>File</dt><dd id="recPath">—</dd>
           <dt>Written</dt><dd id="recBytes">—</dd>
         </dl>
-        <span class="label group">Sweep frames (on this page)</span>
-        <div class="stack"><button class="btn block" id="recBtn" aria-pressed="false">Start recording frames</button></div>
+        <span class="label group">Sweep mode: spectrum frames</span>
+        <p class="hint" style="margin:0 0 8px">The frames this page shows, kept in this tab until you download them. <b>Download</b> gives the frame log; the other formats are here.</p>
         <dl class="kv"><dt>Frames</dt><dd id="recSweeps">0</dd><dt>Size</dt><dd id="recSize">0 kB</dd></dl>
         <div class="tools">
           <button class="btn small" id="recWfBtn" disabled title="One row per frame, one column per bin">Waterfall CSV</button>
@@ -162,7 +168,8 @@ uv run hackrf-web</pre>
     <section data-section="transmit" id="txSection">
       <h2><button type="button" aria-expanded="false">Transmit</button></h2>
       <div class="body">
-        <div class="tx-warning" id="txLocked">Locked. The bridge was started without <code>--allow-tx</code>. Transmitting into the wrong load, band or power level can damage equipment or break the law; unlock it on purpose, on the bridge, when the antenna port is where you want it.</div>
+        <label class="row check"><input type="checkbox" id="txEnable" disabled> <span><b>Enable transmit</b></span></label>
+        <div class="tx-warning" id="txWarning">Transmitting into the wrong load, band or power level can damage equipment or break the law. Check what is on the antenna port before you tick this. It stays on until you untick it, disconnect or close this page.</div>
         <p class="hint" style="margin:0 0 8px">Test tone (<code>hackrf_transfer -c</code>). Stop any session first. The tone ends at its time limit, when you stop it, or when this page closes.</p>
         <div class="two-col">
           <div class="field"><label for="txFreq">Frequency</label><div class="row"><input type="number" id="txFreq" value="433.92" min="1" step="any"><span class="suffix">MHz</span></div></div>

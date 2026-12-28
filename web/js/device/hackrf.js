@@ -9,20 +9,23 @@ import { LIMITS, snapGain } from './models.js';
 // not with IQ mode's dBFS.
 const UNIT_LABEL = { 'dB(hackrf_sweep)': 'dB' };
 
+const READ = 4 * 1024 * 1024;      // the most the bridge sends at once
+
 export class HackRF {
   constructor(link) {
     this.link = link;
-    this.hello = link.hello || null;
+    this.hello = link.hello || null; this.txOn = false;
     this.state = 'idle'; this.mode = null; this.settings = {};
     this.preflightReport = null;
   }
   get env() { return LIMITS; }
-  get allowTx() { return !!(this.hello && this.hello.allow_tx); }
+  /** Can this bridge transmit at all? txOn: may this page do it now? */
+  get canTx() { return !!this.hello?.tx_unlock; }
   get label() { const b = this.preflightReport?.boards?.[0]; return b ? `${b.name || 'HackRF'} · fw ${b.firmware || b.firmware_version || '?'} · ${(b.serial || '').slice(-8)}` : (this.preflightReport ? 'no board' : 'preflight pending'); }
 
   /** Adopt whatever the bridge is doing; run preflight only when it is idle (preflight needs the device). */
   async identify() {
-    this.hello = this.link.hello;
+    this.hello = this.link.hello; this.txOn = !!this.hello?.allow_tx;
     const st = await this.link.call('session.status');
     this.state = st.state; this.mode = st.mode; this.settings = st.settings || {};
     let problem = null; this.preflightReport = null;
@@ -52,7 +55,20 @@ export class HackRF {
   recordStart(max_seconds) { return this.link.call('record.start', { max_seconds }); }
   recordStop() { return this.link.call('record.stop'); }
   recordStatus() { return this.link.call('record.status'); }
-  /** transmit_cw. The bridge enforces --allow-tx, confirm and the duration cap; the page asks the user first. */
+  recordMeta() { return this.link.call('record.meta'); }
+  /** The samples of the last finished recording, in Blobs: the browser can keep those on disk. */
+  async recordData(bytes, onProgress) {
+    const parts = [];
+    for (let at = 0; at < bytes;) {
+      await this.link.call('record.read', { offset: at, length: Math.min(READ, bytes - at) }, { quiet: true });
+      const f = this.link.file; this.link.file = null;
+      if (!f || f.offset !== at || !f.bytes) throw new Error('the recording changed while it was being read');
+      parts.push(new Blob([f.payload])); at += f.bytes; onProgress?.(at / bytes);
+    }
+    return parts;
+  }
+  async txEnable(enabled) { this.txOn = (await this.link.call('tx.enable', { enabled })).enabled; }
+  /** transmit_cw. The bridge enforces the lock, confirm and the duration cap; the page asks the user first. */
   txTone({ freq, sample_rate = 2e6, txvga = 0, amp = false, amplitude = 64, duration }) { return this.link.call('tx.tone', { freq, sample_rate, txvga: Math.max(0, Math.min(LIMITS.txvgaMax, txvga)), amp: !!amp, amplitude, duration, confirm: true }); }
   txStop() { return this.link.call('tx.stop'); }
   raw(method, params) { return this.link.call(method, params); }

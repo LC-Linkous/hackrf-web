@@ -3,7 +3,7 @@
 
 export function download(name, blob) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 export const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
 

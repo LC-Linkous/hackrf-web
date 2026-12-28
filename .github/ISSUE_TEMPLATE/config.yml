@@ -11,4 +11,4 @@ contact_links:
     about: The library the bridge drives. If a call behaves differently in a script, say so in the issue.
   - name: Which browsers allow an https page to reach loopback
     url: https://developer.chrome.com/blog/private-network-access-update
-    about: Chrome and Firefox do; Safari does not. The bridge can serve the page itself instead (hackrf-web --local-page).
+    about: Chrome and Firefox do; Safari does not. The bridge serves the page itself unless you ask for another one.

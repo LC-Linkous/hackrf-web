@@ -218,3 +218,41 @@ def test_short_write_leaves_whole_samples(tmp_path: Path) -> None:
     rec._fh.write(b"\x01" * 7)
     rec.close()
     assert Path(rec.path).stat().st_size == 2 * rec.samples == 2000
+
+
+# ---------------------------------------------------------------- downloading a recording
+
+def test_download_is_the_file(client: Client) -> None:
+    assert client.error("record.meta")["code"] == "bad_request"
+    assert client.error("record.read", {"offset": 0, "length": 10})["code"] == "bad_request"
+    client.result("session.start", IQ)
+    path = Path(client.result("record.start", {"max_seconds": 0.4})["path"])
+    client.wait_event(lambda e: e["event"] == "record" and not e["data"]["active"])
+    info = client.result("record.meta")
+    assert (info["name"], info["bytes"]) == (path.stem, 6_400_000)
+    assert info["meta"] == json.loads(path.with_suffix(".sigmf-meta").read_text())
+    client.frames.clear()
+    got = b""
+    while len(got) < info["bytes"]:             # while the session goes on, as on the page
+        client.result("record.read", {"offset": len(got), "length": 4 * 1024 * 1024})
+        f = next(f for f in reversed(client.frames) if f.header["kind"] == "file")
+        assert f.header["offset"] == len(got) and f.header["bytes"] == len(f.payload)
+        got += f.payload
+    assert got == path.read_bytes()
+    client.result("session.stop")
+
+
+@pytest.mark.parametrize("params", [{"offset": -1, "length": 1}, {"offset": 0, "length": 0},
+                                    {"offset": 0, "length": 4 * 1024 * 1024 + 1}, {"offset": 0}])
+def test_odd_reads_are_refused(client: Client, params: dict[str, Any]) -> None:
+    assert client.error("record.read", params)["code"] == "bad_request"
+
+
+def test_deleted_recording_is_explained(client: Client) -> None:
+    client.result("session.start", IQ)
+    path = Path(client.result("record.start", {"max_seconds": 0.1})["path"])
+    client.wait_event(lambda e: e["event"] == "record" and not e["data"]["active"])
+    client.result("session.stop")
+    path.unlink()
+    assert client.error("record.meta")["code"] == "environment"
+    assert client.error("record.read", {"offset": 0, "length": 1})["code"] == "environment"

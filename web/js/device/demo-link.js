@@ -13,7 +13,7 @@ const FILES = { iq: 'demo/iq_fm98.bin', sweepFm: 'demo/sweep_fm.bin', sweepWide:
 export class DemoLink {
   constructor() {
     this.onEvent = null; this.onFrame = null; this.onTx = null; this.onRx = null; this.onClose = null;
-    this.hello = { version: 'demo', allow_tx: false, fake: true, tx_max_seconds: 0, page_version_expected: '0.3' };
+    this.hello = { version: 'demo', allow_tx: false, tx_unlock: false, fake: true, tx_max_seconds: 0, page_version_expected: '0.3' };
     this.state = 'idle'; this.mode = null; this.settings = {}; this.timer = null; this.seq = 0; this.rec = null; this.cache = {};
     this.addr = 'demo';
   }
@@ -63,7 +63,7 @@ export class DemoLink {
       }
       case 'record.stop': { const r = this._recStatus(); this.rec = null; const d = { active: false, path: r.path, bytes: r.bytes, seconds: r.seconds }; this.onEvent?.('record', d); return d; }
       case 'record.status': return this._recStatus();
-      case 'tx.tone': this._err('not_allowed', 'the demo cannot transmit (and a real bridge needs --allow-tx)');
+      case 'tx.tone': this._err('not_allowed', 'the demo cannot transmit');
       case 'tx.stop': return { state: this.state };
       case 'bridge.ping': return { t: Date.now() / 1000 };
       default: this._err('bad_request', `unknown method ${method}`);

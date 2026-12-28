@@ -49,8 +49,8 @@ node --test ../tests/page.test.mjs      # Node 22 or newer
 
 The Python tests start a real bridge and drive it over the WebSocket; new calls
 get a test there. If you change dependencies, commit the updated `uv.lock`.
-Page changes also need a look in a browser, with `uv run hackrf-web --fake
---local-page` and with *Try without hardware*, in light and dark.
+Page changes also need a look in a browser, with `uv run hackrf-web
+--fake` and with *Try without hardware*, in light and dark.
 
 **Changes to transmitting** need a test in `bridge/tests/test_transmit.py` that
 fails without the change. The stand-in tools log how they were called, so a

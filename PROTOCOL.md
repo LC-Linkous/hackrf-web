@@ -25,8 +25,8 @@ into. It reaches the board through
   parameter; anything else gets HTTP 401. The bridge opens the page with
   `#bridge=127.0.0.1:8765&token=…`; browsers never send that part of an
   address to a server.
-- A browser also has to come from an accepted **origin**: the published page,
-  any page served from this computer over http, or one named with
+- A browser also has to come from an accepted **origin**: any page
+  served from this computer over http, or one named with `--page`, `--hosted` or
   `--allow-origin`. Others get HTTP 403, and so does a request whose `Host` is
   not this computer. Programs that send no `Origin` need only the token.
 - `GET /` serves the page. `GET /healthz` answers
@@ -62,7 +62,7 @@ refused with `busy`, except stops, which always get through.
 | Error code | Meaning |
 |---|---|
 | `bad_request` | unknown method, or a value that is missing or not allowed |
-| `not_allowed` | transmit without `--allow-tx` or without `confirm: true` |
+| `not_allowed` | transmit while it is locked, or without `confirm: true` |
 | `busy` | the call needs an idle bridge and a session is running, or the other way round |
 | `device_busy` | another program is using the HackRF |
 | `device_missing` | no board found, or it went away |
@@ -103,6 +103,12 @@ HackRF sends them:
   "count": 16384, "tuned_offset": 0, "settings": { … } }
 ```
 
+**Part of a recording**, payload: the bytes as they are in the file:
+
+```jsonc
+{ "kind": "file", "offset": 4194304, "bytes": 4194304 }
+```
+
 A page that reads too slowly gets the newest spectrum, not a backlog. Replies,
 events and snapshots are never skipped, but a page that takes no data at all
 for 10 s is disconnected.
@@ -121,7 +127,7 @@ for 10 s is disconnected.
 | Method | Params | Result |
 |---|---|---|
 | `bridge.ping` | none | `{ t }` |
-| `device.preflight` | none | hackrfpy's `preflight()` report, plus `bridge` `{ version, protocol, allow_tx, fake, source, record_dir }` |
+| `device.preflight` | none | hackrfpy's `preflight()` report, plus `bridge` `{ version, protocol, allow_tx, tx_unlock, fake, source, record_dir }` |
 | `device.detect` | none | hackrfpy's `detect()`: `found`, `ready`, `count`, `boards[]`, `problem` |
 | `device.info` | none | `{ text }`, the output of `hackrf_info` |
 
@@ -161,7 +167,7 @@ means too little gain.
 
 ### iq and record
 
-These need a running IQ session.
+These need a running IQ session, except `record.meta` and `record.read`.
 
 | Method | Params | Notes |
 |---|---|---|
@@ -169,6 +175,8 @@ These need a running IQ session.
 | `record.start` | `max_seconds` (required, up to 3600) | Interleaved int8 in `<dir>/hackrf-<stamp>.iq` with a `.sigmf-meta` sidecar. Refused if the disk can't hold it |
 | `record.stop` | none | `{ active: false, path, bytes, seconds }` |
 | `record.status` | none | `{ active: true, path, bytes, seconds, max_seconds }`, or `{ active: false }` when there is none |
+| `record.meta` | none | The last finished recording: `{ name, path, bytes, meta }`. `meta` is its SigMF sidecar |
+| `record.read` | `offset`, `length` (up to 4 MiB) | A `file` frame with that part of the same recording, then the reply `{ "binary": true }`. No other file can be read |
 
 Recordings hold the raw samples, before DC removal. The sidecar is written with
 the first samples and again at the end. Its `hackrf-web:session_overruns` says
@@ -177,18 +185,23 @@ ends, because the board doesn't tell earlier.
 
 ### tx
 
-Transmitting needs all three: the bridge started with `--allow-tx`, the call
-with `confirm: true`, and a duration.
+Transmitting needs all three: transmit enabled for this page, the call with
+`confirm: true`, and a duration.
 
 | Method | Params | Notes |
 |---|---|---|
 | `tx.tone` | `freq` (Hz, required), `duration` (s, required, up to `--tx-max-seconds`), `confirm: true`, `sample_rate` (2 MHz), `txvga` (0 to 47; 0), `amplitude` (0 to 127; 64), `amp` (switch, off) | From `idle` only. The reply comes once the tone has run for 0.3 s; until then a failure is an error reply |
 | `tx.stop` | none | Ends the tone. Does nothing to other sessions |
+| `tx.enable` | `enabled` (switch, required) | Unlocks or locks transmit for the page that calls it, and only that page. It is locked again when the page disconnects. Locking ends that page's tone |
+
+With `--allow-tx` every page starts unlocked. With `--no-tx`, and on macOS, no
+page can be unlocked; `hello.tx_unlock` says which it is.
+
 
 `duration` is a maximum, counted from launch, so the time on air is a little
 shorter. If the board is still busy from receiving, the bridge tries again for
 about a second. `settings` holds the values that were sent to the board. On
-macOS `--allow-tx` is refused: nothing there would end a tone if the bridge
+macOS transmitting is not available: nothing there would end a tone if the bridge
 were killed.
 
 ## When a page goes away
@@ -213,7 +226,9 @@ were killed.
 // hello
 { "version": "0.3.0.dev0", "protocol": 1, "page_version_expected": "0.3",
   "source": "hackrf",      // "stub" for the simulated board of --fake
-  "fake": false, "allow_tx": false, "tx_max_seconds": 30 }
+  "fake": false, "tx_max_seconds": 30,
+  "allow_tx": false,       // transmit is on for this page from the start
+  "tx_unlock": true }      // tx.enable may switch it on
 ```
 
 ## Planned

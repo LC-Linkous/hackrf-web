@@ -1,5 +1,5 @@
 // recorder.js — timestamped logging of sweeps, with CSV export.
-// Sweep-mode frames only; IQ recordings are written by the bridge as SigMF.
+// Sweep mode (and the demo); IQ recordings are written by the bridge as SigMF.
 // SPDX-License-Identifier: GPL-2.0-only
 
 const iso = t => new Date(t).toISOString();

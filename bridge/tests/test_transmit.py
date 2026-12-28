@@ -224,3 +224,72 @@ def test_tone_ends_with_the_bridge(tmp_path: Path, stub_tools: str, sig: str) ->
     frozen.kill()
     frozen.wait()
     assert p.wait(10) is not None
+
+
+# ---------------------------------------------------------------- the switch on the page
+
+def test_page_can_unlock_itself_and_nobody_else(make_bridge: Any, radio_log: Any) -> None:
+    b = make_bridge(tx_unlock=True)
+    one, two = b.connect(), b.connect()
+    assert one.hello["allow_tx"] is False and one.hello["tx_unlock"] is True
+    assert one.error("tx.tone", TONE)["code"] == "not_allowed"
+    assert one.result("tx.enable", {"enabled": True}) == {"enabled": True}
+    assert two.error("tx.tone", TONE)["code"] == "not_allowed"
+    assert one.error("tx.tone", {**TONE, "confirm": False})["code"] == "not_allowed"
+    one.result("tx.tone", TONE)
+    one.result("tx.stop")
+    assert len(radio_log("hackrf_transfer")) == 1
+
+
+def test_switching_off_ends_the_tone_and_locks(make_bridge: Any) -> None:
+    b = make_bridge(tx_unlock=True)
+    c = b.connect()
+    c.result("tx.enable", {"enabled": True})
+    c.result("tx.tone", TONE)
+    assert on_air(b)
+    c.result("tx.enable", {"enabled": False})
+    wait_off(b, 1.5)
+    c.wait_event(lambda e: e["event"] == "session" and e["data"]["state"] == "idle")
+    assert c.error("tx.tone", TONE)["code"] == "not_allowed"
+
+
+def test_switching_off_right_after_a_tone_is_never_missed(make_bridge: Any) -> None:
+    b = make_bridge(tx_unlock=True)
+    c = b.connect()
+    for _ in range(5):
+        c.result("tx.enable", {"enabled": True})
+        c.ws.send(json.dumps({"id": "t", "method": "tx.tone", "params": TONE}))
+        c.result("tx.enable", {"enabled": False})
+        wait_off(b, 2)
+        time.sleep(0.4)
+        assert not on_air(b) and b.bridge.sm.state == "idle"
+
+
+def test_unlocking_ends_with_the_page(make_bridge: Any) -> None:
+    b = make_bridge(tx_unlock=True)
+    c = b.connect()
+    c.result("tx.enable", {"enabled": True})
+    c.ws.close()
+    time.sleep(0.2)
+    assert not b.bridge.sm._tx_pages
+    assert b.connect().error("tx.tone", TONE)["code"] == "not_allowed"
+
+
+def test_allow_tx_can_be_switched_off_on_the_page(b: RunningBridge) -> None:
+    c = b.connect()
+    assert c.hello["allow_tx"] is True and c.hello["tx_unlock"] is True
+    c.result("tx.enable", {"enabled": False})
+    assert c.error("tx.tone", TONE)["code"] == "not_allowed"
+
+
+@pytest.mark.parametrize("params", [{}, {"enabled": "true"}, {"enabled": 1}, {"enabled": None}])
+def test_unlocking_is_never_a_guess(make_bridge: Any, params: dict[str, Any]) -> None:
+    c = make_bridge(tx_unlock=True).connect()
+    assert c.error("tx.enable", params)["code"] == "bad_request"
+    assert c.error("tx.tone", TONE)["code"] == "not_allowed"
+
+
+def test_no_tx_means_no(client: Client) -> None:
+    assert client.hello["tx_unlock"] is False
+    assert client.error("tx.enable", {"enabled": True})["code"] == "not_allowed"
+    assert client.error("tx.tone", TONE)["code"] == "not_allowed"
