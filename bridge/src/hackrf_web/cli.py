@@ -13,16 +13,19 @@ from urllib.parse import urlsplit
 
 from . import __version__, config
 from .device import Board
+from .replay import about_recording
 from .server import WEB_DIR, Bridge
 
 HOSTED_PAGE = "https://lc-linkous.github.io/hackrf-web/"      # the demo; only with --hosted
 
 
 def build_device(args: argparse.Namespace) -> Board:
-    if args.fake:
+    if args.replay:                         # the stand-in tools read this
+        os.environ["HACKRF_WEB_STUB_REPLAY"] = os.path.abspath(args.replay)
+    if args.fake or args.replay:
         from .stubtools import make_tools_dir
-        return Board(tools_dir=make_tools_dir(), verbose=args.verbose)
-    return Board(tools_dir=args.tools_dir, verbose=args.verbose)
+        return Board(tools_dir=make_tools_dir(), verbose=args.verbose, serial=args.serial)
+    return Board(tools_dir=args.tools_dir, verbose=args.verbose, serial=args.serial)
 
 
 def _page(text: str) -> str:
@@ -88,6 +91,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                        help="folder holding hackrf_info, hackrf_transfer and hackrf_sweep")
     tools.add_argument("--fake", action="store_true",
                        help="simulated board: no HackRF and no hackrf-tools needed")
+    tools.add_argument("--replay", metavar="FILE", type=_folder,
+                       help="play a recording (.iq) over and over in place of a board")
+    ap.add_argument("--serial", default=env.get("SERIAL"),
+                    help="the board to use, if you have several; the page can change it")
     ap.add_argument("--fps", type=float, default=env.get("FPS", 12.0),
                     help="most spectra per second sent to the page (default: 12)")
     ap.add_argument("--allow-origin", action="append", metavar="URL",
@@ -109,7 +116,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                  "would stop the transmitter; Linux and Windows do that by themselves.")
     if env_no_tx and not args.allow_tx:
         args.no_tx = True
-    args.tx_unlock = not args.no_tx and (sys.platform != "darwin" or args.fake)
+    if args.allow_tx and args.replay:
+        ap.error("--allow-tx makes no sense with --replay: there is no board")
+    args.tx_unlock = not args.no_tx and not args.replay and (sys.platform != "darwin" or args.fake)
     if args.page != "local":                # a page we open must be able to connect
         u = urlsplit(args.page)
         args.allow_origin = [*args.allow_origin, f"{u.scheme}://{u.netloc}".lower()]
@@ -117,7 +126,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def build_bridge(args: argparse.Namespace) -> Bridge:
-    return Bridge(build_device(args), port=args.port, token=args.token, allow_tx=args.allow_tx,
+    replay = None
+    if args.replay:
+        try:
+            replay = about_recording(args.replay)
+        except (OSError, ValueError, KeyError) as e:
+            sys.exit(f"hackrf-web: can't replay {args.replay}: {e}\n"
+                     "It needs an .iq file with its .sigmf-meta beside it, like those in the "
+                     "recordings folder.")
+    return Bridge(build_device(args), replay=replay, port=args.port, token=args.token,
+                  allow_tx=args.allow_tx,
                   tx_unlock=args.tx_unlock, tx_max_seconds=args.tx_max_seconds,
                   record_dir=args.record_dir, fake=args.fake,
                   fps=args.fps, allow_origins=tuple(args.allow_origin))
@@ -142,9 +160,11 @@ def main(argv: list[str] | None = None) -> None:
     def ready() -> None:                    # only now is the port surely ours
         tx = ('ENABLED (--allow-tx)' if args.allow_tx else
               'locked (enable it on the page)' if args.tx_unlock else 'not available')
+        device = (f"replaying {args.replay}" if args.replay else 'simulated (--fake)' if args.fake
+                  else 'HackRF, through hackrf-tools')
         url = b.page_url(None if args.page == "local" else args.page)
         print(f"hackrf-web bridge {__version__}  ws://127.0.0.1:{b.port}/  token {b.token}")
-        print(f"  device: {'simulated (--fake)' if args.fake else 'HackRF, through hackrf-tools'}"
+        print(f"  device: {device}"
               f"   transmit: {tx}"
               f"   recordings: {os.path.abspath(args.record_dir)}")
         print(f"  page:   {url}")

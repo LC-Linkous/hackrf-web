@@ -43,7 +43,7 @@
   </nav>
   <button class="btn small" id="themeBtn"><svg class="sun" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M13 3l-1 1M4 12l-1 1"/></svg><svg class="moon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 9.8A6 6 0 0 1 6.2 2.5a6 6 0 1 0 7.3 7.3Z"/></svg><span id="themeText">Light</span></button>
 </header>
-<div class="fault" id="fault" role="alert" hidden><span id="faultText"></span><button type="button" class="link" id="faultClose">Dismiss</button></div>
+<div class="fault" id="fault" role="alert" hidden><span id="faultText"></span><button type="button" class="btn" id="faultClose">Dismiss</button></div>
 
 <!-- ================================================================ about -->
 <section class="about" id="about" aria-label="About hackrf-web" hidden></section>
@@ -52,6 +52,8 @@
   <!-- ================================================================ controls, in the order they are used -->
   <aside class="sidebar" id="sidebar" aria-label="Controls">
     <form class="setup" id="setupForm">
+      <div class="field" id="boardField" style="margin:0 0 10px" hidden><label for="boardSel">Board</label><select id="boardSel"></select></div>
+      <p class="hint" id="replayNote" style="margin:0 0 10px" hidden></p>
       <div class="mode" role="group" aria-label="Mode">
         <button type="button" class="btn" id="modeSweep" aria-pressed="true" title="hackrf_sweep: any span from 1 MHz to 6 GHz">Sweep</button>
         <button type="button" class="btn" id="modeIq" aria-pressed="false" title="hackrf_transfer: one centre frequency, with every sample">IQ</button>
@@ -65,16 +67,39 @@
         <div class="two-col"><div class="field"><label for="center">Centre (MHz)</label><input type="number" id="center" value="98.1" min="1" step="any"></div><div class="field"><label for="sampleRate">Sample rate</label><select id="sampleRate"></select></div></div>
         <div class="two-col"><div class="field"><label for="fftSize">FFT size</label><select id="fftSize"></select></div><div class="field"><label for="avgN">Average</label><select id="avgN"><option value="1">1 (none)</option><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option><option value="16">16</option></select></div></div>
         <p class="hint" id="rbwHint"></p>
+        <label class="row check" title="Takes the offset in the centre out of the plots. Recordings keep it."><input type="checkbox" id="dcBox"> <span>Hide the DC spike</span></label>
       </div>
       <div class="gains">
         <div class="field"><label for="lna">LNA gain <span><span id="lnaOut">32</span> dB</span></label><input type="range" id="lna" min="0" max="40" step="8" value="32"></div>
         <div class="field"><label for="vga">VGA gain <span><span id="vgaOut">28</span> dB</span></label><input type="range" id="vga" min="0" max="62" step="2" value="28"></div>
         <label class="row check" title="Leave it off unless you know what is on the antenna port"><input type="checkbox" id="amp"> <span>RF amplifier (+14 dB)</span></label>
+        <div class="health" id="health">
+          <div class="top"><span class="dot"></span><b id="healthTitle">Signal level</b><button type="button" class="btn small" id="autoGainBtn" disabled>Auto gain</button></div>
+          <div class="meter" id="healthMeter" role="img" aria-label="Peak level"><i></i></div>
+          <p class="hint" id="healthText"></p>
+          <p class="hint" id="autoGainText" role="status" hidden></p>
+        </div>
       </div>
       <button type="submit" class="btn primary block" id="runBtn" disabled>Connect first</button>
       <button type="button" class="btn block" id="applyBtn" hidden>Apply changes</button>
       <p class="hint" id="runStat" role="status"></p>
     </form>
+
+    <section data-section="listen">
+      <h2><button type="button" aria-expanded="false">Listen <span class="state" id="listenState"></span></button></h2>
+      <div class="body">
+        <div class="two-col">
+          <div class="field"><label for="listenFreq">Frequency (MHz)</label><input type="number" id="listenFreq" value="98.1" min="1" step="any"></div>
+          <div class="field"><label for="listenMode">Kind</label><select id="listenMode"><option value="wfm">FM radio</option><option value="nfm">Narrow FM</option><option value="am">AM</option></select></div>
+        </div>
+        <button type="button" class="btn primary block" id="listenBtn" disabled>Listen</button>
+        <p class="hint" id="listenText" role="status"></p>
+        <div class="field"><label for="volume">Volume</label><input type="range" id="volume" min="0" max="100" step="1" value="80" style="width:100%"></div>
+        <div class="field"><label for="squelch">Squelch <span class="suffix" id="squelchOut">off</span></label><input type="range" id="squelch" min="-100" max="0" step="1" value="-100" style="width:100%" title="Silence below this level. All the way left is off."></div>
+        <div class="tools saveaudio"><button type="button" class="btn small" id="saveAudio" disabled>Save as WAV</button><label>the last <input type="number" id="saveSecs" value="30" min="1" max="300" step="1"> s</label></div>
+        <p class="hint" id="savedText" role="status"></p>
+      </div>
+    </section>
 
     <section data-section="transmit" id="txSection">
       <h2><button type="button" aria-expanded="false">Transmit <span class="state" id="txState">locked</span></button></h2>
@@ -151,6 +176,7 @@
           </div>
           <div class="field"><label for="paletteSel">Waterfall / constellation palette</label><select id="paletteSel" name="palette" style="width:100%"></select><span class="palette-swatch"></span></div>
           <div class="field"><label for="avgCount">Page-side average depth</label><div class="row"><input type="number" id="avgCount" name="avgCount" value="8" min="2" max="64" step="1"><span class="suffix">frames</span></div></div>
+          <div class="field"><label for="regionSel">Bands shown over the spectrum</label><select id="regionSel" name="region" style="width:100%"><option value="us">United States</option><option value="eu">Europe</option></select></div>
           <span class="label group">IQ snapshots</span>
           <div class="stack">
             <label class="row check"><input type="checkbox" name="autoSnapshot"> <span>Ask for a snapshot every second while an IQ session runs</span></label>
@@ -210,6 +236,7 @@ uv run hackrf-web</pre>
           <button class="btn small" id="minBtn" aria-pressed="false" title="Keep the lowest level seen at each bin">Min hold</button>
           <button class="btn small" id="avgBtn" aria-pressed="false" title="Power average over the last frames; Settings has how many">Average</button>
           <button class="btn small" id="holdBtn" aria-pressed="false" title="Keep the current trace on screen for comparison">Hold</button>
+          <button class="btn small" id="bandsBtn" aria-pressed="true" title="Names over the spectrum of what usually lives there">Bands</button>
           <button class="btn small" id="clearBtn" disabled title="Clear traces, holds and markers">Clear</button>
         </div>
       </div>
@@ -237,6 +264,7 @@ uv run hackrf-web</pre>
         <div class="tools" data-for="markers">
           <button class="btn small" id="peakBtn" disabled>Mark peak</button>
           <button class="btn small" id="peaksBtn" disabled title="Highest local maxima, at least 10 dB above the median">Mark top 4 peaks</button>
+          <button class="btn small" id="listenMarker" disabled title="Play what is at marker 1, in IQ mode">Listen to marker 1</button>
           <button class="btn small" id="tuneBtn" disabled title="Switch to IQ mode, centred on marker 1">Tune IQ to marker 1</button>
           <button class="btn small" id="clearMarkersBtn" disabled>Clear markers</button>
         </div>

@@ -128,3 +128,38 @@ test('top peaks are spread out, not all on one wide signal', () => {
   const at = sa.findPeaks(level, { count: 4, minSep: 20 });
   assert.ok(at.includes(100) && at.includes(900) && at.every((a, i) => at.every((b, j) => i === j || Math.abs(a - b) >= 20)));
 });
+
+test('bands: the file is sound, and what is wide is never pushed out by what is narrow', async () => {
+  const { bandsAt, bandsIn, layoutBands } = await js('plot/bands.js');
+  const { bands } = JSON.parse(root('web/bands.json'));
+  for (const b of bands) {
+    assert.ok(b.lo >= 1e6 && b.lo < b.hi && b.hi <= 6e9, b.name); assert.ok(['all', 'us', 'eu'].includes(b.region), b.name);
+    assert.ok(b.name.length <= 28 && b.note.length <= 120 && b.kind, b.name);
+  }
+  assert.equal(bandsAt(bands, 'us', 98.1e6)[0].name, 'FM broadcast');
+  assert.equal(bandsAt(bands, 'us', 144.39e6)[0].name, 'APRS');                    // the narrowest one there
+  assert.ok(!bandsAt(bands, 'us', 446.1e6).some(b => b.name === 'PMR446') && bandsAt(bands, 'eu', 446.1e6).some(b => b.name === 'PMR446'));
+  for (const region of ['us', 'eu']) for (const [lo, hi] of [[1e6, 6e9], [1e6, 1e9], [400e6, 470e6], [98e6, 98.2e6]]) {
+    const sx = f => 58 + (f - lo) / (hi - lo) * 900, out = layoutBands(bandsIn(bands, region, lo, hi), sx, 58, 958, t => 6 * t.length);
+    const box = out.map(o => [o.lane, o.x, o.x + o.w + (o.text === 'beside' ? 6 * o.band.name.length + 8 : 0)]);
+    for (const [l, a, b] of box) { assert.ok(a >= 58 && b <= 959.5); assert.equal(box.filter(([m, c, d]) => m === l && c < b && a < d).length, 1, 'no overlap'); }
+    if (hi === 1e9) assert.ok(out.some(o => /FM broadcast/.test(o.band.name)));
+  }
+});
+
+test('signal health in words agrees with the verdict', async () => {
+  const { describeHealth, describeAutoGain } = await js('ui/health.js');
+  const h = (verdict, adc_counts, clip_fraction = 0) => describeHealth({ verdict, adc_counts, clip_fraction, reasons: ['why'] });
+  assert.equal(h('clipping', 128, 0.2).title, 'Too much gain'); assert.match(h('clipping', 128, 0.2).text, /20%/);
+  for (const v of ['under_driven', 'stuck_dc', 'ok']) assert.equal(h(v, 6).title, 'Too little gain');
+  assert.equal(h('stuck_dc', 90).title, 'Mostly DC'); assert.equal(h('ok', 60).level, 'ok'); assert.equal(h('no_carrier', 60).text, 'why');
+  assert.match(describeAutoGain({ status: 'nothing', lna: 0, vga: 62 }), /stay as they were/);
+  assert.match(describeAutoGain({ status: 'clipping', lna: 0, vga: 0 }, true), /amplifier off/);
+});
+
+test('pieces of sound follow each other, and catch up after a gap or a backlog', async () => {
+  const { startAt } = await js('ui/player.js');
+  assert.equal(startAt(10, 10.2), 10.2);                      // in time: straight after the last one
+  assert.equal(startAt(10, 0), 10.25);                        // the first one, or it ran dry
+  assert.equal(startAt(10, 9.9), 10.25); assert.equal(startAt(10, 11.5), 10.25);
+});

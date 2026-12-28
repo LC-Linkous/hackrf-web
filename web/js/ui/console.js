@@ -58,5 +58,5 @@ export function initConsole({ log, form, input, clearBtn, copyBtn, dlBtn, dlMode
   });
   copyBtn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(log.innerText); copyBtn.textContent = 'Copied'; setTimeout(() => copyBtn.textContent = 'Copy', 1200); } catch { line('clipboard unavailable', 'err'); } });
 
-  return { line, reply, tx: cmd => line('> ' + cmd, 'tx'), rx: t => line(t, 'rx'), err: t => { line(t, 'err'); onError?.(); }, dim: t => line(t, 'dim'), focus: () => { scroll(); input.focus(); }, setEnabled: on => { input.disabled = !on; form.querySelector('button[type=submit]').disabled = !on; } };
+  return { line, reply, tx: cmd => line('> ' + cmd, 'tx'), rx: t => line(t, 'rx'), err: t => { line(t, 'err'); onError?.(); }, dim: t => line(t, 'dim'), text: () => entries.slice(-1000).map(e => `${e.t}  ${e.type === 'tx' ? '' : '    '}${e.text}`), focus: () => { scroll(); input.focus(); }, setEnabled: on => { input.disabled = !on; form.querySelector('button[type=submit]').disabled = !on; } };
 }

@@ -4,11 +4,7 @@
     bridge  orchestration only: no FFTs, no DSP, no child processes
     hackrfpy owns the board; sdr_dsp owns the math
 
-Rules the code already keeps are plain tests (guards). Rules the code breaks
-today are xfail(strict=True) with the phase that fixes them: when
-that phase lands, the test "unexpectedly passes", strict turns that into a
-failure, and whoever finished the phase removes the marker. The contract
-cannot be met silently, and cannot be broken again silently afterwards.
+If one of these fails, the code belongs in another layer.
 """
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
@@ -16,8 +12,6 @@ from __future__ import annotations
 import ast
 import re
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 BRIDGE_SRC = ROOT / "bridge" / "src" / "hackrf_web"
@@ -121,8 +115,6 @@ _LOG_ALLOWED = {"sa.js"}
 _LOG = re.compile(r"Math\.log10|Math\.log\b|Math\.LOG10E")
 
 
-@pytest.mark.xfail(strict=True, reason="docs/DESIGN.md, phase 5: plot/iq.js computes "
-                   "dBFS from raw snapshot samples; the bridge will send it")
 def test_page_never_computes_levels_from_samples() -> None:
     bad = sorted(str(p.relative_to(ROOT)) for p in WEB_JS.rglob("*.js")
                  if p.name not in _LOG_ALLOWED

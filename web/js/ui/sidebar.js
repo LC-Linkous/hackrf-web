@@ -11,7 +11,7 @@ export function initSidebar(root) {
     try { localStorage.setItem(KEY, name || ''); } catch {}
   }
   // clicking the open section's header collapses it (the "−")
-  for (const s of sections) s.querySelector('h2 button').addEventListener('click', () => open(current === s.dataset.section ? null : s.dataset.section));
+  for (const s of sections) s.querySelector('h2 button').addEventListener('click', () => { open(current === s.dataset.section ? null : s.dataset.section); if (current) s.scrollIntoView({ block: 'nearest' }); });
   open(sections.some(s => s.dataset.section === current) ? current : null);
 
   // drag the right edge to resize; width remembered
@@ -26,5 +26,5 @@ export function initSidebar(root) {
     handle.addEventListener('pointerup', () => { dragging = false; handle.classList.remove('active'); try { localStorage.setItem(WKEY, String(Math.round(root.getBoundingClientRect().width))); } catch {} });
     handle.addEventListener('dblclick', () => { setW(280); try { localStorage.removeItem(WKEY); } catch {} });
   }
-  return { open };
+  return { open(name) { open(name); sections.find(s => s.dataset.section === name)?.scrollIntoView({ block: 'nearest' }); } };
 }

@@ -2,6 +2,38 @@
 
 ## Unreleased — toward v0.3.0
 
+### Listening
+
+- **Added:** *Listen* plays one channel of the IQ stream live: FM radio, narrow FM
+  or AM, with volume and squelch. *Save as WAV* keeps the last seconds.
+- **Changed:** losing the board is reported in one line. What the tool said goes to
+  the console.
+- **Fixed:** next to a long message, *Dismiss* was squeezed to two letters a line.
+- **Changed:** the diagnostics report has the last IQ session's settings and signal
+  health, and the console.
+- **Protocol:** `audio.start`, `audio.stop`, `audio.save`, the `audio` event and
+  `audio` frames.
+
+### Signal health, auto gain, replay and bands
+
+- **Added:** IQ mode says whether the level is right, and what to do if not.
+- **Added:** *Auto gain* tries LNA and VGA settings and keeps the best. It never
+  switches the RF amplifier. If nothing stands out, your gains stay.
+- **Added:** *Hide the DC spike*, without a restart. Recordings keep it.
+- **Added:** a board picker, shown when more than one HackRF is plugged in;
+  `--serial` and `HACKRF_WEB_SERIAL` do the same.
+- **Added:** `--replay FILE.iq` plays a recording in place of the board.
+- **Added:** names over the spectrum of what usually lives there, for the United
+  States or Europe (`web/bands.json`).
+- **Changed:** the mean power of a snapshot comes from the bridge. The page no
+  longer turns samples into levels anywhere.
+- **Changed:** the demo's frames are made by the bridge (`tools/make_demo.py`).
+- **Changed:** if the board is still claimed for a moment when IQ mode starts, the
+  bridge tries again for about a second.
+- **Protocol:** `iq.dc`, `device.select`, `bridge.describe`, `auto_gain`, the
+  `health`, `gain` and `board` events, `hello.features` and the error
+  `unsupported`. Older pages keep working.
+
 ### Documentation
 
 - Examples for `--page` with a copy on this computer or your network. The bridge

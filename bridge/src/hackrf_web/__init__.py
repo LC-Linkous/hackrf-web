@@ -10,8 +10,7 @@ except PackageNotFoundError:                      # running from a bare checkout
     __version__ = "0.0.0+unknown"
 
 # The wire contract in PROTOCOL.md. Independent of __version__: bumped only on
-# an incompatible change. v2 comes with phase 3 (docs/DESIGN.md); until then the bridge
-# speaks v1 and says so.
+# an incompatible change. For what was added since, there is hello.features.
 PROTOCOL_VERSION = 1
 
 __all__ = ["__version__", "PROTOCOL_VERSION"]

@@ -11,6 +11,9 @@ const DEFAULTS = {
   maxMarkers: 6, avgCount: 8,
   autoSnapshot: true,            // ask for an IQ snapshot every second while an IQ session runs
   snapshotCount: 16384,
+  bands: true, region: /^(America|US|Pacific\/Honolulu)/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '') ? 'us' : 'eu',
+  volume: 80, squelch: -100,     // squelch: -100 is off
+  removeDc: false,               // hide the DC spike
   rawFrames: false,              // log every frame header in the console
   bridgeAddr: '127.0.0.1:8765',  // remembered bridge address (token is never stored)
 };
@@ -23,6 +26,8 @@ const OK = {
   palette: v => Object.hasOwn(PALETTES, v),
   refDbm: v => [10, 0, -10, -20, -30].includes(v), floorDbm: v => [-60, -80, -100, -120].includes(v),
   avgCount: v => Number.isInteger(v) && v >= 2 && v <= 64, snapshotCount: v => [4096, 16384, 65536].includes(v),
+  bands: v => typeof v === 'boolean', region: v => ['us', 'eu'].includes(v), removeDc: v => typeof v === 'boolean',
+  volume: v => Number.isInteger(v) && v >= 0 && v <= 100, squelch: v => Number.isInteger(v) && v >= -100 && v <= 0,
   autoSnapshot: v => typeof v === 'boolean', rawFrames: v => typeof v === 'boolean', bridgeAddr: v => typeof v === 'string' && isLoopback(v),
 };
 for (const k of Object.keys(settings)) if (!OK[k]?.(settings[k])) { if (k in DEFAULTS) settings[k] = DEFAULTS[k]; else delete settings[k]; }
@@ -46,6 +51,7 @@ export function initSettingsPanel(form, onChange) {
     sel.value = settings.palette; swatch.style.background = cssGradient(settings.palette);
     form.querySelector('[name=refDbm]').value = String(settings.refDbm);
     form.querySelector('[name=floorDbm]').value = String(settings.floorDbm);
+    form.querySelector('[name=region]').value = settings.region;
     form.querySelector('[name=avgCount]').value = settings.avgCount;
     form.querySelector('[name=snapshotCount]').value = String(settings.snapshotCount);
     for (const k of ['autoSnapshot', 'rawFrames']) form.querySelector(`[name=${k}]`).checked = settings[k];

@@ -26,6 +26,7 @@
   --held:    #6c7784;
   --overlay: #b58cf5;   /* reserved */
   --marker:  #ffffff;
+  --band:    #2c3a4d;   /* names over the spectrum */
   --ok: #43b05c; --warn: #e0a634; --err: #e45a50;
 }
 /* ---- light ---- */
@@ -47,6 +48,7 @@
   --held:    #8a94a1;
   --overlay: #7c3fd6;
   --marker:  #1a2028;
+  --band:    #d5dfec;
   --ok: #2f8a3f; --warn: #b8700a; --err: #c2342a;
 }
 

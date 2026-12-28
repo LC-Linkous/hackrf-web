@@ -1,6 +1,6 @@
 """The IQ pipeline: hackrfpy blocks in, sdr_dsp stages and taps along the way.
 
-    source -> [record] -> [latest] -> [health] -> dc removal -> [spectrum]
+    source -> [record] -> [latest] -> [listen] -> [health] -> dc removal -> [spectrum]
 
 The recorder comes first so that a recording is always the raw stream. No math
 happens in this file: it decides when sdr_dsp runs, and on which samples.
@@ -96,8 +96,9 @@ class HealthTap:
     channel_excess_db stays None and "no_carrier" is never returned.
     """
 
-    def __init__(self, sample_rate: float) -> None:
-        self.sample_rate = sample_rate
+    def __init__(self, sample_rate: float,
+                 on_result: Callable[[dict[str, Any]], None] | None = None) -> None:
+        self.sample_rate, self.on_result = sample_rate, on_result
         self.last: dict[str, Any] | None = None
         self._parts: list[np.ndarray] = []
         self._have = 0
@@ -114,14 +115,17 @@ class HealthTap:
         self.last = capture_health(np.concatenate(self._parts), sample_rate=self.sample_rate)
         self._parts, self._have = [], 0
         self._due = now + HEALTH_EVERY
+        if self.on_result is not None:
+            self.on_result(self.last)
 
 
 def build(source: HackRFSource, *, record: Callable[[np.ndarray], None],
-          latest: Callable[[np.ndarray], None], health: HealthTap, dc: DcRemoval,
-          spectrum: SpectrumTap) -> Pipeline:
+          latest: Callable[[np.ndarray], None], listen: Callable[[np.ndarray], None],
+          health: HealthTap, dc: DcRemoval, spectrum: SpectrumTap) -> Pipeline:
     return (Pipeline(source)
             .tap(record, "record")
             .tap(latest, "latest block (snapshots)")
+            .tap(listen, "listen")
             .tap(health, "health")
             .add(dc, "dc removal")
             .tap(spectrum, "spectrum"))

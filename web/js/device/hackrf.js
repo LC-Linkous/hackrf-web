@@ -21,7 +21,12 @@ export class HackRF {
   get env() { return LIMITS; }
   /** Can this bridge transmit at all? txOn: may this page do it now? */
   get canTx() { return !!this.hello?.tx_unlock; }
-  get label() { const b = this.preflightReport?.boards?.[0]; return b ? `${b.name || 'HackRF'} · fw ${b.firmware || b.firmware_version || '?'} · ${(b.serial || '').slice(-8)}` : (this.preflightReport ? 'no board' : 'HackRF'); }
+  /** What this bridge can do. One from before `features` could sweep, receive and record. */
+  has(what) { return (this.hello?.features || ['sweep', 'iq', 'record']).includes(what); }
+  get boards() { return this.preflightReport?.boards || []; }
+  /** The board in use: the one that was chosen, or else the first. */
+  get board() { const want = this.preflightReport?.bridge?.selected; return this.boards.find(b => b.serial === want) || this.boards[0]; }
+  get label() { const b = this.board; return b ? `${b.name || 'HackRF'} · fw ${b.firmware || b.firmware_version || '?'} · ${(b.serial || '').slice(-8)}` : (this.preflightReport ? 'no board' : 'HackRF'); }
 
   /** Adopt whatever the bridge is doing; run preflight only when it is idle (preflight needs the device). */
   async identify() {
@@ -33,9 +38,10 @@ export class HackRF {
     if (st.state === 'idle') try { this.preflightReport = await this.link.call('device.preflight'); } catch (e) { if (e.message === 'bridge disconnected') throw e; problem = e.message; }
     return { status: st, preflight: this.preflightReport, problem };
   }
-  preflight() { return this.link.call('device.preflight'); }
+  async preflight() { return (this.preflightReport = await this.link.call('device.preflight')); }
   detect() { return this.link.call('device.detect'); }
   info() { return this.link.call('device.info'); }
+  select(serial) { return this.link.call('device.select', { serial }); }
   status() { return this.link.call('session.status'); }
 
   /** hackrf_sweep: f_min/f_max in Hz; bin_width Hz or null for the tool's default. */
@@ -44,14 +50,18 @@ export class HackRF {
     return this.link.call('session.start', { mode: 'sweep', f_min, f_max, bin_width, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp });
   }
   /** hackrf_transfer -r -: centre/sample_rate in Hz; the bridge does the FFT. */
-  startIq({ center, sample_rate, fft_size = 2048, avg = 4, lna = 32, vga = 28, amp = false }) {
+  startIq({ center, sample_rate, fft_size = 2048, avg = 4, lna = 32, vga = 28, amp = false, dc = false, auto_gain = false }) {
     center = Math.max(LIMITS.freqMin, Math.min(LIMITS.freqMax, center)); sample_rate = Math.max(LIMITS.srMin, Math.min(LIMITS.srMax, sample_rate));
-    return this.link.call('session.start', { mode: 'iq', center, sample_rate, fft_size, avg, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp });
+    return this.link.call('session.start', { mode: 'iq', center, sample_rate, fft_size, avg, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp, dc: !!dc, ...(auto_gain && { auto_gain }) });
   }
+  setDc(on) { return this.link.call('iq.dc', { on }); }
   stop() { return this.link.call('session.stop'); }
   kill() { return this.link.call('session.kill'); }
   /** Ask for the latest IQ block; it arrives as an 'iq' frame on link.onFrame. */
   snapshot(count = 16384, quiet = false) { return this.link.call('iq.snapshot', { count }, { quiet }); }
+  listen(p) { return this.link.call('audio.start', p); }
+  listenStop() { return this.link.call('audio.stop'); }
+  saveAudio(seconds) { return this.link.call('audio.save', { seconds }); }
   recordStart(max_seconds) { return this.link.call('record.start', { max_seconds }); }
   recordStop() { return this.link.call('record.stop'); }
   recordStatus() { return this.link.call('record.status'); }

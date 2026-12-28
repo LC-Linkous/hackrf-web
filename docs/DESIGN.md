@@ -31,9 +31,7 @@ look when it is wrong.
 - **Both libraries are finished** as far as hackrf-web is concerned (hackrfpy
   1.3.1, sdr-dsp 1.0). If something is missing, hackrf-web works around it.
 
-`bridge/tests/test_layering.py` checks these rules. One is still broken: the IQ
-time view computes a mean power from the snapshot (`plot/iq.js`). That test is
-marked as an expected failure until phase 5.
+`bridge/tests/test_layering.py` checks these rules.
 
 ## The bridge
 
@@ -76,6 +74,28 @@ Their launchers are written to a temporary folder at start, because git on
 Windows loses the executable bit. The `HACKRF_WEB_STUB_…` variables make them
 fail on purpose, like a pulled cable.
 
+**Replay works the same way.** `--replay` makes the stand-in `hackrf_transfer` play a
+file instead of making a signal, so a recording goes through hackrfpy and the
+whole pipeline. The session takes the centre and rate from the recording's sidecar.
+
+**Auto gain** (`gain.py`) is sdr_dsp's `search_gain`: it says what to try, and the
+bridge opens the board for each try. What it is after is the strongest thing in
+the span standing as far as possible above the noise, then a level that fills the
+converter. A signal as wide as the whole span doesn't stand out, so there it finds
+nothing and leaves the gains alone. The RF amplifier is never part of the search,
+because a strong signal can damage it.
+
+**The demo** (`web/demo/`) is made by `tools/make_demo.py`, which runs the bridge
+with `--replay` and `--fake`. Run it again when the frames change.
+
+**Listening** (`listen.py`) has a thread of its own. The device thread only puts
+blocks into a short queue, and when that is full the sound loses a block. So a slow
+computer costs sound, never samples of a recording. The channel is cut out in two
+steps, because only the first sees every sample and it can be a short filter. At
+20 Msps it needs about half of one processor core. To check that it really
+demodulates, replay hackrfpy's 98.1 MHz recording: two of its stations show the
+19 kHz stereo pilot more than 40 dB above the noise.
+
 ## Rules for changes
 
 - Call sdr_dsp with **keyword arguments**. Its argument order changed once, and a
@@ -91,44 +111,15 @@ fail on purpose, like a pulled cable.
 
 ## What comes next
 
-Phases 0 to 2 (the rebuild on the two libraries), the repairs after the audit and
-the new page layout are done.
+All phases of 0.3 are done.
 
-**Before anything else, on a real board:** IQ mode, a recording, and unplugging
-while it runs. Then a tone into a dummy load at low power, watching on a second
-receiver that each way of stopping ends it.
-
-**Phase 3: signal health and gain**
-- [ ] A health panel under the gain sliders: too much or too little gain, clipping,
-      DC, and why.
-- [ ] *Auto gain* with sdr_dsp's `gain_search`. It restarts the board several
-      times, so expect 5 to 10 s, and say so on the page.
-- [ ] A board picker, for more than one HackRF.
-- [ ] DC removal as a switch.
-- [ ] `--replay FILE.iq`: a recording in place of the board, looping without a
-      seam. Good for debugging, and for the tests below.
-- [ ] `hello` says what the bridge can do, and the page disables the rest. The
-      protocol becomes version 2.
-
-**Phase 4: sound**
-- [ ] Listen to one channel inside the span, without a restart.
-- [ ] Save the last seconds of FM as a WAV file. To test that it really
-      demodulated: replay the 98.1 MHz recording and look for the 19 kHz pilot
-      before the audio filter.
-
-**Phase 5: the rest of the page**
-- [ ] Bands drawn over the spectrum, with a line on what you may see there. In
-      `web/bands.json`, by category and region. To start with: FM, airband, marine,
-      NOAA weather radio, 137 MHz satellites, APRS, 2 m and 70 cm, pagers, key fobs
-      and TPMS, ISM 433/868/915, LoRa, ADS-B, GPS L1, Iridium, GOES, 2.4 GHz
-      channels, DECT, cellular.
-- [ ] Mean power of a snapshot from the bridge, not the page.
-- [ ] Demo frames made by a script from `--replay`, so they can't drift from what
-      the bridge sends.
+**On a real board:** sweeps, IQ mode, auto gain, a 5 s tone and unplugging have been
+tried. Still to do: a recording, listening, and watching on a second receiver
+(into a dummy load, at low power) that each way of stopping a tone ends it.
 
 **Then:** tag 0.3.0.
 
-**Later, maybe:** live sound, levels in dBm with a calibration file, transmit from
+**Later, maybe:** stereo, single sideband, levels in dBm with a calibration file, transmit from
 a file, measuring how sweep and IQ levels relate, other boards (`HackRFSource` in
 `pipeline.py` and `Board` are where that would start).
 

@@ -24,9 +24,9 @@ def test_documented_calls_are_the_ones_that_exist() -> None:
 
 
 def test_planned_calls_do_not_exist_yet(client: Client) -> None:
-    names = _calls(PLANNED) - {"record.start"}      # planned: one more parameter
+    names = set(re.findall(r"`([a-z]+\.[a-z]+)`", PLANNED))
     assert names
-    for name in names:
+    for name in names - {"hello.protocol", "hello.version"}:
         assert client.error(name)["code"] == "bad_request"
 
 

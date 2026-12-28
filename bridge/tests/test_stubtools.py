@@ -40,7 +40,7 @@ def test_unknown_serial_is_refused(stub_tools: str) -> None:
 
 
 def test_iq_has_the_stations_the_noise_and_the_dc_spike(dev: HackRF) -> None:
-    with dev.open_receiver(100e6, 8e6) as rx:
+    with dev.open_receiver(100e6, 8e6, lna=32, vga=28) as rx:
         iq = rx.read(800_000)
     db = spectrum(iq)
     f = 100e6 + (np.arange(2048) - 1024) * 8e6 / 2048
@@ -55,11 +55,10 @@ def test_iq_has_the_stations_the_noise_and_the_dc_spike(dev: HackRF) -> None:
 
 
 @pytest.mark.parametrize("freq,rate", [(98.0e6, 2e6), (100e6, 8e6), (433.9e6, 2e6)])
-def test_loop_has_no_seam(monkeypatch: pytest.MonkeyPatch, freq: float, rate: float) -> None:
+def test_loop_has_no_seam(freq: float, rate: float) -> None:
     # Wrapping from the last sample to the first must be no bigger a step than
     # any other. Noise off, so that a jump would stand out.
-    monkeypatch.setattr(hackrf_transfer, "NOISE_CODES", 0.0)
-    a = np.frombuffer(hackrf_transfer.synth(freq, rate)[1], dtype=np.int8).astype(float)
+    a = np.frombuffer(hackrf_transfer.synth(freq, rate, noise=0.0)[1], dtype=np.int8).astype(float)
     x = a[0::2] + 1j * a[1::2]
     assert np.ptp(x.real) > 10
     assert abs(x[0] - x[-1]) <= np.abs(np.diff(x)).max()

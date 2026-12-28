@@ -119,9 +119,10 @@ You also need:
   `sudo`, the udev rules are missing. Most packages of the HackRF tools include
   them; unplug the board and plug it in again after installing.
 
-This is version 0.3 in progress. Sweep mode has run on a real HackRF One
-(firmware 2024.02.1, Windows). IQ mode, recording and transmit have so far been
-tested only against simulated hardware, so reports are very welcome.
+This is version 0.3 in progress. Sweep mode, IQ mode, auto gain, a short test tone
+and unplugging the board have been tried on a real HackRF One (firmware 2024.02.1,
+Windows). Recording and listening have so far been tested only against simulated
+hardware, so reports are very welcome.
 
 The rendered README is at
 [/readme/](https://lc-linkous.github.io/hackrf-web/readme/) and the protocol at
@@ -241,6 +242,17 @@ started.
   (2–20 Msps), with the FFT size and averaging done in the bridge.
 - **Gains** — LNA (8 dB steps), VGA (2 dB steps), RF amp, snapped the way the
   library snaps them.
+- **Signal health** — in IQ mode, whether the level is too low, too high or
+  right, how much of the converter's range it uses, and what to change.
+- **Auto gain** — tries LNA and VGA settings and keeps the best. The board
+  restarts for each try, so it can take half a minute. It never touches the RF
+  amplifier, and leaves your gains alone when nothing stands out.
+- **Hide the DC spike** — in the plots, without a restart. Recordings keep it.
+- **Bands** — names over the spectrum of what usually lives there, for the United
+  States or Europe (choose in *Settings*). Point at the plot to read what you may
+  see. They are in `web/bands.json`; corrections are welcome.
+- **More than one HackRF** — a picker appears above the mode buttons. `--serial`
+  chooses one at the start.
 - **Windows** — one plot, spectrum over waterfall on the same frequency axis,
   two or four.
 - **Views** — spectrum (with the median as a dashed noise-floor
@@ -251,11 +263,19 @@ started.
 - **Markers** — up to six; peak and top-4 finders; interpolated peak
   frequency, −3 dB bandwidth, band power between markers 1 and 2; *Tune IQ
   to marker 1* switches to IQ mode centred on it.
+- **Listen** — plays one channel through your speakers: FM radio, narrow FM or AM,
+  with squelch. It needs no second program and no restart; if the frequency is
+  outside the span, IQ mode moves there first. *Listen to marker 1* picks the kind
+  from the band. *Save as WAV* writes up to the last 5 minutes you heard to the
+  recordings folder.
 - **Recording** — *● Record*, *■ Stop* and *Download* at the top of the page.
   In IQ mode every raw sample goes into a file on your computer, with a time
   limit and the size shown first; *Download* packs it as one `.sigmf` archive
   (up to 2 GB; larger files are still in the recordings folder). In sweep mode
   the page records the frames it shows: frame log or waterfall CSV, or JSON.
+- **Replay** — `uv run hackrf-web --replay FILE.iq` plays a recording over and over
+  in place of the board, with every view. The `.sigmf-meta` file has to be beside
+  it, as in the recordings folder.
 - **Export** — frame CSV, a picture of every window (PNG), snapshot CSV (int8
   I,Q rows).
 - **Transmit** — test tone (`transmit_cw`), locked until you tick
@@ -277,9 +297,8 @@ started.
 - **About** — quick start, how to use the page and the console, and links to the
   documentation.
 
-Not yet: digital tuning inside the IQ band (every retune restarts the
-child), offset tuning for the DC spike, calibration files (dBm), transmit
-from a file, audio. See the About page in the tool for the full list.
+Not yet: stereo and single sideband, calibration files (dBm), transmit from a
+file. Changing the centre frequency still restarts the HackRF tools.
 
 ## Levels are relative
 
@@ -302,7 +321,7 @@ be worth carrying over by hand: `css/`, `js/plot/common.js`,
 
 ```
 web/                       the page — this is what GitHub Pages deploys
-  index.html  css/  js/  demo/  media/
+  index.html  bands.json  css/  js/  demo/  media/
 bridge/                    the Python package (uv sync; not on PyPI)
   pyproject.toml  uv.lock  README.md
   src/hackrf_web/
@@ -311,6 +330,9 @@ bridge/                    the Python package (uv sync; not on PyPI)
     session.py             idle/sweep/iq/tx state machine, TX gates
     device.py              the one thread that touches the board
     pipeline.py            the sdr_dsp pipeline: health, DC removal, spectrum
+    gain.py                auto gain: sdr_dsp decides, this opens the board
+    listen.py              one channel as live sound, and WAV files
+    replay.py              checks a recording before it takes the board's place
     recorder.py            .iq files and their SigMF sidecars
     params.py              checks every value a page sends
     config.py              preferences from bridge/.env
@@ -319,6 +341,7 @@ bridge/                    the Python package (uv sync; not on PyPI)
   tests/                   pytest: the bridge end to end over the WebSocket,
                            and the layering contract (test_layering.py)
 tests/page.test.mjs        the page's arithmetic, with Node's own test runner
+tools/make_demo.py         makes web/demo/ with the bridge
 docs/DESIGN.md             how the code is built, and what comes next
 PROTOCOL.md                the contract between the two
 tools-sync-page.py         copies web/ into the package before building a wheel

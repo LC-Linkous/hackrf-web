@@ -2,14 +2,16 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
-from .common import SERIAL
+from .common import serials
 
-TEXT = f"""\
+HEAD = """\
 hackrf_info version: 2024.02.1
 libhackrf version: 2024.02.1 (0.9)
+"""
+BOARD = """\
 Found HackRF
-Index: 0
-Serial number: {SERIAL}
+Index: {index}
+Serial number: {serial}
 Board ID Number: 2 (HackRF One, simulated)
 Firmware Version: 2024.02.1 (API:1.08)
 Part ID Number: 0xa000cb3c 0x00000000
@@ -19,4 +21,5 @@ Hardware supported by installed firmware:
 """
 
 if __name__ == "__main__":
-    print(TEXT, end="")
+    print(HEAD + "\n".join(BOARD.format(index=i, serial=s) for i, s in enumerate(serials())),
+          end="")

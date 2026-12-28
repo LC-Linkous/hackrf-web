@@ -26,6 +26,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
 from . import PROTOCOL_VERSION, __version__
+from .listen import KEEP_SECONDS
 from .params import BridgeError, integer, number, switch
 from .session import SessionManager
 
@@ -113,13 +114,14 @@ class Bridge:
     def __init__(self, dev: Any, *, host: str = "127.0.0.1", port: int = 8765,
                  token: str | None = None, allow_tx: bool = False, tx_max_seconds: float = 30.0,
                  record_dir: str = ".", fake: bool = False, fps: float = 12.0,
-                 tx_unlock: bool = False,
+                 tx_unlock: bool = False, replay: dict[str, Any] | None = None,
                  allow_origins: tuple[str, ...] = (), grace: float = 10.0,
                  on_ready: Callable[[], None] | None = None) -> None:
         self.dev, self.host, self.port = dev, host, port
         self.token = token or secrets.token_urlsafe(18)
-        self.allow_tx, self.tx_max_seconds = allow_tx, tx_max_seconds
-        self.tx_unlock = allow_tx or tx_unlock
+        self.replay = replay                # about the recording that stands in for the board
+        self.allow_tx, self.tx_max_seconds = allow_tx and not replay, tx_max_seconds
+        self.tx_unlock = (allow_tx or tx_unlock) and not replay
         self.record_dir, self.fake, self.fps = record_dir, fake, fps
         self.allow_origins = tuple(o.rstrip("/") for o in allow_origins)
         self.grace = grace                  # seconds a session may go on with no page open
@@ -142,6 +144,12 @@ class Bridge:
 
     def send_spectrum(self, data: bytes) -> None:
         self._broadcast(data, spectrum=True)
+
+    def send_to(self, owner: object, data: bytes) -> None:
+        def go() -> None:
+            if isinstance(owner, Client) and owner in self.clients:
+                owner.send(data)
+        self._on_loop(go)
 
     def _broadcast(self, data: Any, spectrum: bool = False) -> None:
         def go() -> None:
@@ -219,7 +227,17 @@ class Bridge:
     def _about(self) -> dict[str, Any]:
         return {"version": __version__, "protocol": PROTOCOL_VERSION, "allow_tx": self.allow_tx,
                 "tx_unlock": self.tx_unlock, "fake": self.fake,
-                "source": "stub" if self.fake else "hackrf"}
+                "source": "replay" if self.replay else "stub" if self.fake else "hackrf",
+                "replay": self.replay, "features": self.features()}
+
+    def features(self) -> list[str]:
+        """What this bridge can do, so that the page needn't offer the rest."""
+        have = ["iq", "dc", "health", "audio"]
+        if not self.replay:
+            have += ["sweep", "record", "auto_gain", "select"]
+        if self.tx_unlock:
+            have.append("tx")
+        return have
 
     async def handler(self, ws: Any) -> None:
         assert self.sm is not None
@@ -325,15 +343,32 @@ class Bridge:
             return sm.tx_stop()
         if method == "device.preflight":
             return self._preflight
+        if method == "device.select":
+            serial = p.get("serial")
+            if "serial" not in p or not (serial is None or isinstance(serial, str) and serial):
+                raise BridgeError("bad_request", "serial must be a board's serial number, or null")
+            return lambda: sm.select(serial)
         if method == "device.detect":
             return lambda: sm.ask(method, lambda dev: dev.detect())
         if method == "device.info":
             return lambda: {"text": sm.ask(method, lambda dev: dev.info(True))}
         if method == "session.status":
             return sm.status
+        if method == "iq.dc":
+            if "on" not in p:
+                raise BridgeError("bad_request", "on is required")
+            on = switch(p, "on")
+            return lambda: sm.set_dc(on)
         if method == "iq.snapshot":
             count = integer(p, "count", 1, 1_000_000, 16384)
             return lambda: sm.snapshot(count)
+        if method == "audio.start":
+            return lambda: sm.audio_start(p, c)
+        if method == "audio.stop":
+            return sm.audio_stop
+        if method == "audio.save":
+            keep = number(p, "seconds", 1, KEEP_SECONDS, 30)
+            return lambda: sm.audio_save(keep)
         if method == "record.start":
             seconds = number(p, "max_seconds", 0.01, 3600)
             return lambda: sm.record_start(seconds)
@@ -346,30 +381,35 @@ class Bridge:
             return lambda: sm.record_read(offset, length)
         if method == "record.status":
             return sm.record_status
+        if method == "bridge.describe":
+            return lambda: {"text": sm.describe()}
         if method == "bridge.ping":
             return lambda: {"t": time.time()}
         raise BridgeError("bad_request", f"unknown method {method!r}")
 
     def _preflight(self) -> dict[str, Any]:
         assert self.sm is not None
-        rep: dict[str, Any] = self.sm.ask("device.preflight",
-                                          lambda dev: dev.preflight(self.record_dir))
+        rep, serial = self.sm.ask("device.preflight",
+                                  lambda dev: (dev.preflight(self.record_dir), dev.serial))
         for b in rep["boards"]:             # the names detect() and the page use
             name = b.get("board_id_number") or "HackRF"         # "2 (HackRF One)"
             b.setdefault("name", re.sub(r"^\d+ \((.*)\)$", r"\1", name))
             b.setdefault("serial", b.get("serial_number"))
             b.setdefault("firmware", b.get("firmware_version"))
-        rep["bridge"] = {**self._about(), "record_dir": os.path.abspath(self.record_dir)}
-        return rep
+        rep["bridge"] = {**self._about(), "record_dir": os.path.abspath(self.record_dir),
+                         "selected": serial}
+        report: dict[str, Any] = rep
+        return report
 
     # ---------------------------------------------------------------- run
     async def run(self) -> None:
         self.loop = asyncio.get_running_loop()
         self._closing = asyncio.Event()
         self.sm = SessionManager(self.dev, emit=self.emit, send_spectrum=self.send_spectrum,
-                                 allow_tx=self.allow_tx, tx_max_seconds=self.tx_max_seconds,
+                                 send_to=self.send_to, allow_tx=self.allow_tx,
+                                 tx_max_seconds=self.tx_max_seconds,
                                  record_dir=self.record_dir, fps=self.fps,
-                                 tx_unlock=self.tx_unlock)
+                                 tx_unlock=self.tx_unlock, replay=self.replay)
         async with serve(self.handler, self.host, self.port, process_request=self.process_request,
                          max_size=MAX_MESSAGE, close_timeout=1) as server:
             self.port = server.sockets[0].getsockname()[1]

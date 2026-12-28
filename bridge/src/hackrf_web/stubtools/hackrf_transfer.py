@@ -10,19 +10,28 @@ from __future__ import annotations
 import os
 import sys
 import time
+from typing import Callable
 
 import numpy as np
 
 from .common import SIGNALS, Unplug, keyed_on, on_interrupt, open_board, parser, write_all
 
-NOISE_CODES = 0.8          # rms per I and Q, in ADC codes: about -75 dBFS in 2048 bins
 DC = 0.02                  # the centre spike every HackRF has
 CHUNK = 262144             # bytes per write, as the real tool
 MAX_TX_SECONDS = 600       # never outlive a parent that forgot us
 
 
-def synth(freq: float, rate: float, seed: int = 0) -> tuple[bytes, bytes]:
-    """Return a loop of int8 I/Q with the keyed transmitter off, and on."""
+def synth(freq: float, rate: float, seed: int = 0, lna: int = 32, vga: int = 28,
+          amp: bool = False, noise: float = 1.0) -> tuple[bytes, bytes]:
+    """Return a loop of int8 I/Q with the keyed transmitter off, and on.
+
+    More gain makes everything larger. Only the LNA and the amplifier also make
+    a signal stand further above the noise, as in a real receiver.
+    """
+    front = lna + 14 * amp
+    scale = 10 ** ((front + vga - 60) / 20)
+    hiss = 0.62 * scale * ((1 + 10 ** ((20 - front) / 10)) / (1 + 10 ** ((20 - 32) / 10))) ** 0.5
+    codes_rms = noise * (0.5 ** 2 + hiss ** 2) ** 0.5       # and the converter's own noise
     n = int(round(rate / 10))
     t = np.arange(n) / rate
     rng = np.random.default_rng(seed)
@@ -39,21 +48,44 @@ def synth(freq: float, rate: float, seed: int = 0) -> tuple[bytes, bytes]:
             phase += 2 * np.pi * (dev / 1.5) * np.cumsum(audio) / rate
         elif kind == "wide":
             phase += rng.uniform(0, 2 * np.pi, n)
-        x = 10 ** (level / 20) * np.exp(1j * phase)
+        x = scale * 10 ** (level / 20) * np.exp(1j * phase)
         if kind == "ook":
             keyed += x
         else:
             base += x
-    noise = NOISE_CODES * (rng.standard_normal(n) + 1j * rng.standard_normal(n))
+    grain = codes_rms * (rng.standard_normal(n) + 1j * rng.standard_normal(n))
 
     def pack(x: np.ndarray) -> bytes:
         codes = np.empty(2 * n)
-        y = x * 128 + noise
+        y = x * 128 + grain
         codes[0::2], codes[1::2] = y.real, y.imag
         return np.clip(np.rint(codes), -128, 127).astype(np.int8).tobytes()
 
     off_loop = pack(base)
     return off_loop, pack(base + keyed) if keyed.any() else off_loop
+
+
+def replay(path: str, fd: int, rate: int, total: int | None, unplug: Unplug,
+           count: Callable[[int], None]) -> None:
+    """A recording at its own speed, over and over. Where it starts again there is a jump."""
+    sent, t0, clocked = 0, time.monotonic(), 0
+    with open(path, "rb") as fh:
+        while total is None or sent < total:
+            unplug.check()
+            data = fh.read(CHUNK if total is None else min(CHUNK, total - sent))
+            if len(data) < 2:
+                fh.seek(0)
+                continue
+            data = data[:len(data) // 2 * 2]
+            write_all(fd, data)
+            sent += len(data)
+            clocked += len(data)
+            count(len(data))
+            ahead = t0 + clocked / (2 * rate) - time.monotonic()
+            if ahead > 0:
+                time.sleep(ahead)
+            elif ahead < -0.25:                     # a file can wait, so nothing is lost
+                t0, clocked = time.monotonic(), 0
 
 
 def main() -> None:
@@ -95,10 +127,20 @@ def main() -> None:
                              f"{overruns} overruns, longest 0 bytes\n")
 
     on_interrupt(summary)
-    off_loop, on_loop = (memoryview(b) for b in synth(args.freq, args.rate))
     fd = (sys.stdout.fileno() if args.rx == "-" else
           os.open(args.rx, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)))
     total = None if args.count is None else 2 * args.count
+    recording = os.environ.get("HACKRF_WEB_STUB_REPLAY")
+    if recording:
+        def count(n: int) -> None:
+            nonlocal sent
+            sent += n
+        replay(recording, fd, args.rate, total, unplug, count)
+        summary()
+        return
+    off_loop, on_loop = (memoryview(b) for b in synth(
+        args.freq, args.rate, lna=32 if args.l is None else args.l,
+        vga=28 if args.g is None else args.g, amp=bool(args.a)))
     pos, t0, clocked = 0, time.monotonic(), 0
     while total is None or sent < total:
         unplug.check()

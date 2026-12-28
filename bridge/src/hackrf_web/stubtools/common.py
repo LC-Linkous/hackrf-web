@@ -24,6 +24,12 @@ SIGNALS = [  # (centre Hz, level dBFS, kind, bandwidth Hz)
 ]
 
 
+def serials() -> list[str]:
+    """One simulated board, or as many as HACKRF_WEB_STUB_BOARDS says."""
+    n = int(os.environ.get("HACKRF_WEB_STUB_BOARDS", 1))
+    return [SERIAL] + [f"{i:016x}f4ke0000cafe{i:04x}" for i in range(1, n)]
+
+
 def keyed_on() -> bool:
     """Whether the on/off 433.92 MHz transmitter is on right now."""
     return math.sin(time.time() * 1.3) >= 0
@@ -86,7 +92,7 @@ def open_board(args: argparse.Namespace) -> None:
     if not _claim_board():
         sys.stderr.write("hackrf_open() failed: Resource busy (-1000)\n")
         sys.exit(1)
-    if args.serial and not SERIAL.endswith(args.serial):
+    if args.serial and not any(s.endswith(args.serial) for s in serials()):
         sys.stderr.write("hackrf_open() failed: HackRF not found (-5)\n")
         sys.exit(1)
 

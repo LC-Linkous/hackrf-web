@@ -22,17 +22,20 @@ from typing import Any, Callable
 import numpy as np
 from hackrfpy import constants as C
 from hackrfpy import encode_iq
+from sdr_dsp.core import power_dbfs
 from sdr_dsp.stream import Pipeline
 
 from .device import DeviceThread, Job
 from .frames import clean, pack_frame, spectrum_frame
+from .gain import BUSY_TRIES, find_gain, is_busy, patiently
+from .listen import Listener, wanted
 from .params import BridgeError, integer, number, switch
 from .pipeline import DcRemoval, HackRFSource, HealthTap, SpectrumTap, build
 from .recorder import Recorder
 
 START_TIMEOUT = 30.0        # seconds for a child to launch and deliver its first data
+GAIN_TIMEOUT = 120.0        # the same when it has to find the gain first
 TX_SETTLE = 0.3             # a tone's child must last this long before we say it worked
-TX_BUSY_TRIES = 6           # the board can stay claimed for a moment after receiving
 FREQ = (1e6, 6e9)           # Hz, what the HackRF One covers
 
 
@@ -42,17 +45,21 @@ Wait = Callable[[], dict[str, Any]]                     # waits for the outcome 
 
 class SessionManager:
     def __init__(self, dev: Any, *, emit: Callable[[str, Any], None],
-                 send_spectrum: Callable[[bytes], None], allow_tx: bool, tx_max_seconds: float,
-                 record_dir: str, fps: float = 12.0, tx_unlock: bool = False) -> None:
-        # emit and send_spectrum are called from the device thread
+                 send_spectrum: Callable[[bytes], None],
+                 send_to: Callable[[object, bytes], None] = lambda owner, data: None,
+                 allow_tx: bool, tx_max_seconds: float,
+                 record_dir: str, fps: float = 12.0, tx_unlock: bool = False,
+                 replay: dict[str, Any] | None = None) -> None:
+        # emit and send_spectrum are called from the device thread, send_to from the
+        # listening thread: it reaches only the page that listens
         self.device = DeviceThread(dev)
-        self.emit, self.send_spectrum = emit, send_spectrum
+        self.emit, self.send_spectrum, self.send_to = emit, send_spectrum, send_to
         # allow_tx: every page may transmit from the start. tx_unlock: a page may
         # switch it on for itself. Either way it is per page, and ends with it.
         self.allow_tx, self.tx_unlock = allow_tx, allow_tx or tx_unlock
         self.tx_max_seconds = tx_max_seconds
         self._tx_pages: set[object] = set()
-        self.record_dir, self.fps = record_dir, fps
+        self.record_dir, self.fps, self.replay = record_dir, fps, replay
         self.state = "idle"
         self.mode: str | None = None
         self.settings: dict[str, Any] = {}
@@ -71,15 +78,35 @@ class SessionManager:
         self._last_rec: Recorder | None = None      # finished, and there to be downloaded
         self._rec_lock = threading.Lock()
         self._recordable = False
+        self._listener: Listener | None = None
+        self._listening = False
+        self._listen_owner: object = None
+        self._listen_lock = threading.Lock()
         self._rec_told = 0.0
 
     # ---------------------------------------------------------------- state
+    def select(self, serial: str | None) -> dict[str, Any]:
+        """Use the board with this serial number from now on; None lets the tools choose."""
+        def pick(dev: Any) -> dict[str, Any]:
+            if self.replay:
+                raise BridgeError("unsupported", "not possible while replaying a recording")
+            known = [b.get("serial") for b in dev.detect().get("boards", [])]
+            if serial is not None and serial not in known:
+                raise BridgeError("device_missing", f"no board with serial number {serial}")
+            dev.serial = serial
+            return {"serial": serial}
+        d: dict[str, Any] = self.ask("device.select", pick)
+        self.emit("board", d)
+        self._log(f"using board {serial}" if serial else "using whichever board is found first")
+        return d
+
     def status(self) -> dict[str, Any]:
         now = time.time()
         return {"state": self.state, "mode": self.mode, "settings": self.settings,
                 "seq": self.seq, "fps": sum(now - t < 2.0 for t in list(self._sent)) / 2.0,
                 "dropped": self.dropped, "since": self.since,
-                "recording": self.record_status(), "health": clean(self.health()),
+                "recording": self.record_status(), "audio": self.audio_status(),
+                "health": clean(self.health()),
                 "last_error": self._last_err}
 
     def health(self) -> dict[str, Any] | None:
@@ -108,6 +135,8 @@ class SessionManager:
             answer = self.device.submit(fn)
         try:
             return answer.result()
+        except BridgeError:
+            raise
         except Exception as e:
             raise BridgeError(_code_for(e), str(e)) from e
 
@@ -117,7 +146,7 @@ class SessionManager:
                                       f"{self._job.mode}); stop it first")
 
     def _launch(self, what: str, mode: str, body: Body, p: dict[str, Any],
-                owner: object) -> Wait:
+                owner: object, timeout: float = START_TIMEOUT) -> Wait:
         with self._admit_lock:
             self._require_idle(what)
             job = self._job = Job(mode, owner)
@@ -125,11 +154,11 @@ class SessionManager:
 
         def wait() -> dict[str, Any]:
             try:
-                settings = job.started.result(START_TIMEOUT)
+                settings = job.started.result(timeout)
             except FutureTimeout:
                 job.finish(0.0)
                 raise BridgeError("device_unresponsive",
-                                  f"{what}: no data within {START_TIMEOUT:.0f} s") from None
+                                  f"{what}: no data within {timeout:.0f} s") from None
             except BridgeError:
                 raise
             except Exception as e:                  # hackrfpy's typed errors
@@ -157,7 +186,8 @@ class SessionManager:
                 self._log(self._last_err, "error")
         finally:
             try:
-                self._end_recording()
+                self._end_recording()               # nobody can start listening after this
+                self._end_listening()
             finally:
                 self._pipeline = self._health = self._latest = None
                 self._job = None
@@ -207,6 +237,8 @@ class SessionManager:
     def left(self, owner: object) -> None:
         """A page has gone. A tone it started must not go on without it."""
         self._tx_off(owner, "the page that started it has closed")
+        if owner is self._listen_owner:
+            self._end_listening()
 
     def tx_enable(self, on: bool, owner: object) -> dict[str, Any]:
         """Let one page transmit, or stop letting it. Acts at once, like a stop."""
@@ -240,10 +272,13 @@ class SessionManager:
 
     def start(self, p: dict[str, Any], owner: object = None) -> Wait:
         mode = p.get("mode")
+        if mode == "sweep" and self.replay:
+            raise BridgeError("unsupported", "a recording has one centre frequency: use IQ mode")
         if mode == "sweep":
             return self._launch("session.start", mode, self._sweep, p, owner)
         if mode == "iq":
-            return self._launch("session.start", mode, self._iq, p, owner)
+            return self._launch("session.start", mode, self._iq, p, owner,
+                                GAIN_TIMEOUT if switch(p, "auto_gain") else START_TIMEOUT)
         raise BridgeError("bad_request", "mode must be 'sweep' or 'iq'")
 
     # ---------------------------------------------------------------- sweep
@@ -295,21 +330,26 @@ class SessionManager:
     def _iq(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
         center = number(p, "center", *FREQ, 98.1e6)
         rate = number(p, "sample_rate", 2e6, 20e6, 8e6)
+        if self.replay:                             # it is what it is, whatever was asked for
+            center, rate = self.replay["center"], self.replay["sample_rate"]
         nfft, avg = integer(p, "fft_size", 256, 8192, 2048), integer(p, "avg", 1, 16, 4)
         if nfft & (nfft - 1):
             raise BridgeError("bad_request", f"fft_size must be a power of two, got {nfft}")
-        dc = switch(p, "dc")
-        rx = dev.open_receiver(center, rate, buffer_stats=True, **_gains(p))
-        job.force = rx.stop
+        dc, gains, found = switch(p, "dc"), _gains(p), None
+        if switch(p, "auto_gain"):
+            if self.replay:
+                raise BridgeError("unsupported", "a recording's gain can't be changed")
+            self._log("looking for a good gain")
+            found = find_gain(dev, job, center, rate, gains["amp"],
+                              lambda d: self.emit("gain", d))
+            if found["status"] != "nothing":        # else keep what the person had
+                gains.update(lna=found["lna"], vga=found["vga"])
+            self._log(f"gain search: {found['status']}, lna {gains['lna']} vga {gains['vga']}, "
+                      f"{found['tries']} tries")
+        rx, source, blocks, first = patiently(
+            job, lambda: self._open_receiver(dev, job, center, rate, gains))
         recorded: list[Recorder] = []
         try:
-            # The first block proves the board is there; the settings hackrfpy
-            # used are known once it has opened the stream.
-            source = HackRFSource(rx, rate, center)
-            blocks = source.blocks()
-            first = next(blocks, None)
-            if first is None:
-                raise RuntimeError("receive stream ended before any data")
             used: dict[str, Any] = dict(dev.last_params or {})
             source.sample_rate = rate = float(used.get("sample_rate", rate))
             source.center_freq = center = float(used.get("freq", center))
@@ -318,7 +358,10 @@ class SessionManager:
                 "sample_rate": rate, "lna": used.get("lna"), "vga": used.get("vga"),
                 "amp": bool(used.get("amp")), "baseband_bw": used.get("baseband_bw"),
                 "fft_size": nfft, "avg": avg,
-                "rbw": 1.5 * rate / nfft}               # a Hann window's noise bandwidth
+                "rbw": 1.5 * rate / nfft,               # a Hann window's noise bandwidth
+                "auto_gain": found}
+            if self.replay:                         # the gains it was made with aren't known here
+                settings.update(lna=None, vga=None, amp=None)
             self._dc.on = dc
 
             def show(level: np.ndarray) -> None:
@@ -338,16 +381,17 @@ class SessionManager:
                 self._latest = block
 
             spectrum = SpectrumTap(nfft, avg, self.fps, rate, show)
-            self._health = HealthTap(rate)
-            self._pipeline = build(source, record=record, latest=latest, health=self._health,
-                                   dc=self._dc, spectrum=spectrum)
+            self._health = HealthTap(rate, lambda h: self.emit("health", clean(h)))
+            self._pipeline = build(source, record=record, latest=latest, listen=self._listen,
+                                   health=self._health, dc=self._dc, spectrum=spectrum)
             self._latest = first
             self._recordable = True                 # before anyone can hear that we began
             self._began(job, settings)
             job.started.set_result(settings)
-            self._log(f"receiving {center / 1e6:g} MHz at {rate / 1e6:g} Msps, "
-                      f"lna {settings['lna']} vga {settings['vga']} amp {int(settings['amp'])}")
-            if rate > 10e6:
+            self._log(f"replaying {self.replay['name']}" if self.replay else
+                      f"receiving {center / 1e6:g} MHz at {rate / 1e6:g} Msps, "
+                      f"lna {settings['lna']} vga {settings['vga']} amp {int(gains['amp'])}")
+            if rate > 10e6 and not self.replay:
                 self._log("above 10 Msps many computers lose samples; a recording's sidecar "
                           "says how often, once the session ends", "warn")
             self._pipeline.process_block(first)
@@ -360,6 +404,23 @@ class SessionManager:
             rx.close()                              # at once: a gap here counts as an overrun
             self._end_recording()
             self._report_overruns(rx.transfer_stats, recorded)
+
+    @staticmethod
+    def _open_receiver(dev: Any, job: Job, center: float, rate: float,
+                       gains: dict[str, Any]) -> tuple[Any, HackRFSource, Any, np.ndarray]:
+        """Open the stream and read its first block, which proves the board is there."""
+        rx = dev.open_receiver(center, rate, buffer_stats=True, **gains)
+        job.force = rx.stop
+        try:
+            source = HackRFSource(rx, rate, center)
+            blocks = source.blocks()
+            first = next(blocks, None)
+            if first is None:
+                raise RuntimeError("receive stream ended before any data")
+        except BaseException:
+            rx.close()
+            raise
+        return rx, source, blocks, first
 
     def _report_overruns(self, stats: dict[str, Any] | None, recorded: list[Recorder]) -> None:
         # The board only reports these when the stream ends, so they are for
@@ -394,7 +455,8 @@ class SessionManager:
         return pack_frame({"kind": "iq", "seq": self.seq, "t": time.time(),
                            "center": self.settings["center"],
                            "sample_rate": self.settings["sample_rate"], "count": len(iq),
-                           "tuned_offset": 0, "settings": self.settings}, encode_iq(iq))
+                           "mean_dbfs": clean(power_dbfs(iq)), "tuned_offset": 0,
+                           "settings": self.settings}, encode_iq(iq))
 
     def _send(self, level: np.ndarray, seq: int, **header: Any) -> None:
         now = time.time()
@@ -406,6 +468,8 @@ class SessionManager:
     # ---------------------------------------------------------------- recording
     def record_start(self, max_seconds: float) -> dict[str, Any]:
         self._require_iq("record.start")
+        if self.replay:
+            raise BridgeError("unsupported", "this is a recording already")
         # arithmetic and a free-space check only: no board involved
         try:
             est = self.device.estimate(self.settings["sample_rate"], max_seconds, self.record_dir)
@@ -447,7 +511,7 @@ class SessionManager:
             self.emit("record", rec.status(True))
 
     def _end_recording(self) -> None:
-        with self._rec_lock:
+        with self._rec_lock, self._listen_lock:
             self._recordable = False
         self.record_stop()
 
@@ -495,6 +559,64 @@ class SessionManager:
         rec = self._rec
         return rec.status(True) if rec is not None else {"active": False}
 
+    # ---------------------------------------------------------------- listening
+    def audio_start(self, p: dict[str, Any], owner: object = None) -> dict[str, Any]:
+        """Listen to a channel, or change to another one. Nothing restarts."""
+        self._require_iq("audio.start")
+        rate, center = self.settings["sample_rate"], self.settings["center"]
+        want = wanted(p, rate, center)
+        with self._listen_lock:
+            if not self._recordable:                # true exactly while samples are coming in
+                raise BridgeError("busy", "the IQ session just ended")
+            if self._listening and self._listener is not None:
+                if owner is not self._listen_owner:
+                    raise BridgeError("busy", "another page is listening")
+                self._listener.tune(want)
+            else:
+                self._listener = Listener(rate, center, want, fail=self._listening_failed,
+                                          send=lambda data: self.send_to(owner, data))
+                self._listen_owner, self._listening = owner, True
+        d = self.audio_status()
+        self.emit("audio", d)
+        return d
+
+    def audio_status(self) -> dict[str, Any]:
+        lis = self._listener
+        return {"on": True, **lis.want} if self._listening and lis is not None else {"on": False}
+
+    def audio_stop(self) -> dict[str, Any]:
+        self._end_listening()
+        return {"on": False}
+
+    def audio_save(self, seconds: float) -> dict[str, Any]:
+        """Also after listening has stopped, until it starts again."""
+        lis = self._listener
+        if lis is None:
+            raise BridgeError("bad_request", "nothing has been heard yet")
+        try:
+            d = lis.save(self.record_dir, seconds)
+        except OSError as e:
+            raise BridgeError("environment", f"can't write there: {e}") from e
+        self._log(f"saved {d['seconds']:g} s of sound → {d['path']}")
+        return d
+
+    def _listen(self, block: np.ndarray) -> None:
+        lis = self._listener
+        if self._listening and lis is not None:
+            lis.push(block)
+
+    def _end_listening(self) -> None:
+        with self._listen_lock:
+            was, self._listening, self._listen_owner = self._listening, False, None
+            if was and self._listener is not None:
+                self._listener.stop()
+        if was:
+            self.emit("audio", {"on": False})
+
+    def _listening_failed(self, e: Exception) -> None:
+        self._log(f"listening stopped: {type(e).__name__}: {e}", "error")
+        self._end_listening()
+
     # ---------------------------------------------------------------- transmit
     def tx_tone(self, p: dict[str, Any], owner: object = None) -> Wait:
         if owner not in self._tx_pages:
@@ -513,13 +635,13 @@ class SessionManager:
     def _tone(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
         dev.set_mode("tx")
         try:
-            for last in [False] * (TX_BUSY_TRIES - 1) + [True]:
+            for last in [False] * (BUSY_TRIES - 1) + [True]:
                 if job.stop.is_set():
                     raise BridgeError("busy", "stopped before it began")
                 error = self._transmit(dev, job, p)
                 if error is None:
                     return
-                if last or job.started.done() or not _is_busy(error):
+                if last or job.started.done() or not is_busy(error):
                     raise RuntimeError(error)
                 job.stop.wait(0.25)
         finally:
@@ -575,10 +697,6 @@ def _gains(p: dict[str, Any]) -> dict[str, Any]:
     return {"lna": integer(p, "lna", C.LNA_GAIN[0], C.LNA_GAIN[1], C.RECOMMENDED_LNA),
             "vga": integer(p, "vga", C.VGA_GAIN[0], C.VGA_GAIN[1], C.RECOMMENDED_VGA),
             "amp": switch(p, "amp")}
-
-
-def _is_busy(text: str) -> bool:
-    return "Resource busy" in text or "(-1000)" in text
 
 
 def _code_for(e: Exception) -> str:

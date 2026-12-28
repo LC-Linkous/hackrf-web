@@ -11,6 +11,7 @@ export function parseBinaryFrame(buf) {
   const body = buf.slice(4 + hl);
   if (head.kind === 'spectrum') head.level = new Float32Array(body);
   else if (head.kind === 'iq') head.iq = new Int8Array(body);
+  else if (head.kind === 'audio') head.pcm = new Int16Array(body);
   else head.payload = new Uint8Array(body);
   return head;
 }

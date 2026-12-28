@@ -2,8 +2,8 @@
 
 The contract between the page (`web/js/device/`) and the bridge (`bridge/`).
 Everything down to [Planned](#planned) exists and works as written in
-hackrf-web 0.3.0.dev0. `hello.protocol` is 1; it becomes 2 when the planned
-part is done.
+hackrf-web 0.3.0.dev0. `hello.protocol` is 1; `hello.features` says what the
+bridge at the other end can do.
 
 The bridge is a small Python program on the computer the HackRF is plugged
 into. It reaches the board through
@@ -67,6 +67,7 @@ refused with `busy`, except stops, which always get through.
 | `device_busy` | another program is using the HackRF |
 | `device_missing` | no board found, or it went away |
 | `device_unresponsive` | no data within 30 s, or a process that would not end |
+| `unsupported` | not possible with what this bridge is running on (a replayed recording) |
 | `environment` | tools missing, disk full, folder not writable |
 | `internal` | a bug; please report it |
 
@@ -100,13 +101,24 @@ HackRF sends them:
 
 ```jsonc
 { "kind": "iq", "seq": 3, "t": …, "center": 98100000, "sample_rate": 8000000,
-  "count": 16384, "tuned_offset": 0, "settings": { … } }
+  "count": 16384, "mean_dbfs": -18.4,      // the mean power of these samples
+  "tuned_offset": 0, "settings": { … } }
 ```
 
 **Part of a recording**, payload: the bytes as they are in the file:
 
 ```jsonc
 { "kind": "file", "offset": 4194304, "bytes": 4194304 }
+```
+
+**Sound**, payload `Int16Array[count]`, little-endian, mono; ten a second:
+
+```jsonc
+{ "kind": "audio", "seq": 12, "t": …, "sample_rate": 48000, "count": 4800,
+  "freq": 98100000, "mode": "wfm",
+  "level": -28.4,           // the channel's power, dBFS
+  "open": true,             // false while the squelch keeps it silent
+  "lost": 0 }
 ```
 
 A page that reads too slowly gets the newest spectrum, not a backlog. Replies,
@@ -127,9 +139,11 @@ for 10 s is disconnected.
 | Method | Params | Result |
 |---|---|---|
 | `bridge.ping` | none | `{ t }` |
-| `device.preflight` | none | hackrfpy's `preflight()` report, plus `bridge` `{ version, protocol, allow_tx, tx_unlock, fake, source, record_dir }` |
+| `device.preflight` | none | hackrfpy's `preflight()` report, plus `bridge` `{ version, protocol, allow_tx, tx_unlock, fake, source, replay, features, record_dir, selected }`. `selected` is the serial number asked for, or `null` |
 | `device.detect` | none | hackrfpy's `detect()`: `found`, `ready`, `count`, `boards[]`, `problem` |
 | `device.info` | none | `{ text }`, the output of `hackrf_info` |
+| `device.select` | `serial` (text, or `null` for whichever board is found first; required) | `{ serial }`. Every page gets a `board` event |
+| `bridge.describe` | none | `{ text }`, the IQ pipeline that is running; empty without one |
 
 `device.*` needs an idle bridge: only one program at a time can use the board.
 
@@ -140,10 +154,10 @@ One session at a time; every change goes through `idle`.
 | Method | Params | Notes |
 |---|---|---|
 | `session.start` | `mode: "sweep"`, `f_min`, `f_max` (Hz, 1 MHz to 6 GHz; 88 and 108 MHz), `bin_width` (Hz, 2445 to 5 MHz; the tool's own), gains | One spectrum per complete pass. Edges move outward to whole MHz, and `hackrf_sweep` may cover more than asked: read `start` and `stop`. A pass with a part missing is counted in `dropped`, not shown |
-| `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `dc` (switch, off), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording |
+| `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `dc` (switch, off), `auto_gain` (switch, off), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording |
 | `session.stop` | none | Ends any session, including a tone. Forces it after 2 s |
 | `session.kill` | none | The same, without the 2 s |
-| `session.status` | none | `{ state, mode, settings, seq, fps, dropped, since, recording, health, last_error }` |
+| `session.status` | none | `{ state, mode, settings, seq, fps, dropped, since, recording, audio, health, last_error }` |
 
 Gains are `lna` (0 to 40 dB; 32), `vga` (0 to 62 dB; 28) and `amp` (switch,
 off). They are snapped to the board's steps.
@@ -151,6 +165,23 @@ off). They are snapped to the board's steps.
 `session.start` replies `{ state, mode, settings }` once the first data has
 arrived, so a missing board is an error, not a start. `settings` always holds
 the values in use. A start ended by a stop is answered with `busy`.
+
+**Auto gain.** With `auto_gain: true` the bridge first looks for a good `lna` and
+`vga` with sdr_dsp's `search_gain`: it opens the board some 10 to 25 times, which
+can take half a minute. A `gain` event names each try, and `session.stop` breaks it off.
+`amp` is used as given, never changed. The reply comes when the session has
+begun; `settings.auto_gain` is then `{ status, lna, vga, counts, signal_db, tries }`
+(`null` otherwise):
+
+| `status` | Meaning |
+|---|---|
+| `ok` | something stands out, and it fills the converter well |
+| `too_weak` | something is there, but even the most gain leaves it small |
+| `clipping` | too strong even with the least gain |
+| `nothing` | nothing stands out of the noise, or the signal is as wide as the span. The gains asked for are used |
+
+`signal_db` is how far the strongest signal stood above the noise, `counts` the
+peak out of 128.
 
 `health` is `null` or sdr_dsp's `capture_health` for the last 262,144 samples,
 renewed every 2 s in IQ mode: `peak_dbfs`, `adc_counts`, `clip_fraction`,
@@ -171,6 +202,7 @@ These need a running IQ session, except `record.meta` and `record.read`.
 
 | Method | Params | Notes |
 |---|---|---|
+| `iq.dc` | `on` (switch, required) | DC removal on or off without a restart: `{ dc_removed }`. Each spectrum says whether it was on |
 | `iq.snapshot` | `count` (16384) | A binary frame with the newest samples, 256 to 65536, then the reply `{ "binary": true }` |
 | `record.start` | `max_seconds` (required, up to 3600) | Interleaved int8 in `<dir>/hackrf-<stamp>.iq` with a `.sigmf-meta` sidecar. Refused if the disk can't hold it |
 | `record.stop` | none | `{ active: false, path, bytes, seconds }` |
@@ -182,6 +214,22 @@ Recordings hold the raw samples, before DC removal. The sidecar is written with
 the first samples and again at the end. Its `hackrf-web:session_overruns` says
 how often the board lost samples in that session; it is added when the session
 ends, because the board doesn't tell earlier.
+
+### audio
+
+Listening to one channel of the running IQ session. Nothing restarts, and the
+spectrum and recordings are not affected.
+
+| Method | Params | Notes |
+|---|---|---|
+| `audio.start` | `freq` (Hz, required), `mode` (`"wfm"` broadcast FM, `"nfm"` narrow FM, `"am"`; `"wfm"`), `squelch` (dBFS, -140 to 0, or `null` for none), `deemphasis_us` (75; 50 in Europe. For `wfm` only) | Replies as `audio.status` would. Calling it again changes the channel. `bad_request` if the channel is not inside the span, `busy` if another page is listening |
+| `audio.stop` | none | `{ on: false }` |
+| `audio.save` | `seconds` (1 to 300; 30) | Writes the last seconds heard to `<dir>/hackrf-<stamp>-<freq>MHz-<mode>.wav`: `{ path, seconds, bytes }`. Works after listening has stopped too, until it starts again. Changing the channel forgets what was heard |
+
+The page that called `audio.start` gets the sound, as `audio` frames. Listening
+ends with the session, or when that page disconnects. The sample rate has to be a
+multiple of 250 kHz (`unsupported` otherwise). If the computer is too slow, sound
+is lost, not recorded samples: `lost` in the frames counts the blocks.
 
 ### tx
 
@@ -219,45 +267,38 @@ were killed.
 | `session` | `{ state, mode, settings, reason? }` | on connecting, and at every change of state. `reason` is `"stopped"` or what went wrong |
 | `record` | as `record.status` | at the start, every second, and at the end |
 | `device` | `{ status: "lost" \| "unresponsive", stderr }` | a session ended by itself |
+| `health` | as `health` in `session.status` | every 2 s in IQ mode |
+| `gain` | `{ try, lna, vga }` | before each try of the gain search |
+| `audio` | `{ on: true, freq, mode, squelch, deemphasis_us }` or `{ on: false }` | listening started, changed or ended; for every page |
+| `board` | `{ serial }` | another board was chosen |
 | `log` | `{ level, text }` | a line for the page's console |
 | `tx` | `{ on, freq, seconds_left }`, then `{ on: false }` | every second while transmitting |
 
 ```jsonc
 // hello
 { "version": "0.3.0.dev0", "protocol": 1, "page_version_expected": "0.3",
-  "source": "hackrf",      // "stub" for the simulated board of --fake
+  "source": "hackrf",      // "stub" for the simulated board of --fake, "replay" for --replay
+  "replay": null,          // with --replay: { name, center, sample_rate, seconds }
+  "features": ["iq", "dc", "health", "audio", "sweep", "record", "auto_gain", "select", "tx"],
   "fake": false, "tx_max_seconds": 30,
   "allow_tx": false,       // transmit is on for this page from the start
   "tx_unlock": true }      // tx.enable may switch it on
 ```
 
+## Replaying a recording
+
+With `--replay FILE.iq` a recording takes the place of the board. It is played at
+its own speed, over and over, with a jump where it starts again. An IQ session
+uses the recording's centre and sample rate, whatever was asked for, and its
+`lna`, `vga` and `amp` are `null`. Sweeps, recording, `auto_gain` and
+`device.select` are answered with `unsupported`, and transmitting is not
+available. `hello.features` leaves them out.
+
 ## Planned
 
-None of this exists yet; calling it gives `bad_request`. The phases are those
-of `docs/DESIGN.md`.
+None of this exists yet; calling it gives `bad_request`.
 
-**Phase 3**
-
-| Call or field | What it will do |
-|---|---|
-| `device.select` | choose a board by serial number |
-| `iq.dc` | switch DC removal on or off without a restart |
-| `iq.health`, `health` event | capture health without asking for the whole status |
-| `iq.autogain` | find good gains with `sdr_dsp.gain_search`, then restart with them |
-| `bridge.describe` | the running pipeline as text |
-| `record.start` with `force` | record although the health check says the gain is wrong |
-| `hello.features`, `boards`, `selected`, `units`, `replay` | what this bridge can do |
-| `--replay FILE.iq` (`source: "replay"`) | a recording in place of the board |
-
-**Phase 4**
-
-| Call | What it will do |
-|---|---|
-| `iq.tune` | listen to one channel inside the span; `tuned_offset` follows it |
-| `audio.save` | demodulate the last seconds of FM into a WAV file |
-
-**Later, names reserved:** `audio.start`, `audio.stop` and `audio` frames (live
-sound), `tx.file`, `unit: "dBm"` with a calibration file. Writing firmware will
+Names reserved: `tx.file`, `unit: "dBm"` with a calibration file. Writing firmware will
 not be possible through any call.
 
 ## Versions
