@@ -10,7 +10,7 @@ firmware and operating system, or how it doesn't.
 
 - **Something wrong with a real board** — use the *Bridge problem* template.
   Attach the output of `uv run hackrf-web --doctor` and the file from
-  *Diagnostics → Download report*. Look through the report first: it holds your
+  *Bridge and diagnostics → Download report*. Look through the report first: it holds your
   board's serial number and the folder your recordings go to.
 - **It works** — say so too. "Works with firmware X and hackrf-tools Y on Z" is
   useful.

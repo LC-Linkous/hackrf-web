@@ -24,13 +24,12 @@ TEMPLATE = """<!DOCTYPE html>
 <title>{title} · hackrf-web</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../css/theme.css"><link rel="stylesheet" href="../css/doc.css">
+<script src="../js/theme-boot.js"></script><link rel="stylesheet" href="../css/theme.css"><link rel="stylesheet" href="../css/doc.css">
 </head>
 <body>
-<header class="topbar"><h1><a href="../">hackrf-web</a></h1><nav>{nav}<a href="https://github.com/LC-Linkous/hackrf-web">Source</a><a href="https://lc-linkous.github.io/">Portfolio</a></nav></header>
+<header class="topbar"><h1><a href="../">hackrf-web</a></h1><nav>{nav}<a href="https://github.com/LC-Linkous/hackrf-web">Source</a></nav></header>
 <main class="doc">{body}</main>
 <footer>Rendered from <code>{src}</code> at commit time · <a href="../">open the tool</a> · GPL-2.0 · Maintained by <a href="https://github.com/LC-Linkous">LC Linkous</a>.</footer>
-<script>try{{const t=JSON.parse(localStorage.getItem('hackrf-web.settings')||'{{}}').theme;if(t)document.documentElement.setAttribute('data-theme',t);}}catch(e){{}}</script>
 </body></html>
 """
 

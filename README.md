@@ -196,50 +196,41 @@ carries both versions, and the page says if they disagree.
 ## Layout
 
 ```
-┌──────────────────────────────────────────────────────────────────┐
-│ hackrf-web  [Connect to bridge] [Demo]  ● status  [iq · 98.1 MHz] │
-├────────────┬─────────────────────────────────────────────────────┤
-│ Bridge     │ Windows [1][2][4]        Max  Min  Avg  Hold  Clear │
-│  address   │ ┌ Spectrum ─────────────┐ ┌ Waterfall ───────────┐   │
-│  token     │ │   dBFS vs frequency   │ │   rolling history    │   │
-│  preflight │ │   DC marker, median   │ │                      │   │
-│ ────────── │ └───────────────────────┘ └──────────────────────┘   │
-│ Sweep mode │ ┌ IQ time ──────────────┐ ┌ Constellation ───────┐   │
-│  band      │ │   I and Q, int8       │ │   I/Q density        │   │
-│  start/stop│ │                       │ │                      │   │
-│  bin width │ └───────────────────────┘ └──────────────────────┘   │
-│ ────────── ├─────────────────────────────────────────────────────┤
-│ IQ mode    │ Markers [peak] [top 4] [tune IQ to marker 1]        │
-│  centre    │ # freq* level max −3dB BW Δlevel Δfreq              │
-│  rate, FFT ├─────────────────────────────────────────────────────┤
-│ Gains      │ Bridge console ▲ (drag)          Log ▾ [⤓][copy]    │
-│ Recording  │ > session.start {"mode":"iq","center":98100000,…}   │
-│ Export     │   hackrf_transfer -r - -f 98100000 -s 8000000 …     │
-│ Transmit 🔒│ ┌──────────────────────────────────┐ [Send]         │
-│ Diagnostics│ │ method.name {json}               │                │
-│ Settings   │                                                     │
-│ About →    │                                                     │
-└────────────┴─────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│ hackrf-web [Disconnect] ● HackRF One   ● Record  Stop  Download    │
+│                                               About Source ☀ Light │
+├───────────────┬────────────────────────────────────────────────────┤
+│ [Sweep] [IQ]  │ Spectrum Waterfall …   Max  Min  Average Hold Clear │
+│ Band          │ live       Windows [1][Spectrum + waterfall][2][4]  │
+│ Start  Stop   │ ┌────────────────────────────────────────────────┐ │
+│ Bin width     │ │                                                │ │
+│ LNA, VGA, amp │ │            the plot gets the rest              │ │
+│ [Start sweep] │ │                                                │ │
+│ ───────────── │ │                                                │ │
+│ Transmit    + │ └────────────────────────────────────────────────┘ │
+│ Recording   + │                                                    │
+│ Bridge      + ├────────────────────────────────────────────────────┤
+│ Settings    + │ [Markers] [Console]        Mark peak  Top 4  Tune  │
+└───────────────┴────────────────────────────────────────────────────┘
 ```
 
-Each window has its own view tabs; *Windows 1 / 2 / 4* sets how many. The
-sidebar is an accordion; drag its edge to resize. The console shows the
-bridge calls, their replies, and what the bridge reports.
+The controls on the left are in the order you use them, and one button starts,
+stops or switches mode. If you change something while it runs, *Apply changes*
+appears. Markers and console share the panel at the bottom, which is one row
+high until you open it. Before you connect, the plot area shows how to get
+started.
 
 ## What it does
 
-- **Bridge section** — address and token (filled from the URL when the
-  bridge opens the page), *Run preflight* (hackrfpy's `preflight()`: tools
-  found, board, firmware, free disk, problems), *Detect board*.
-- **Sweep mode** — `hackrf_sweep` over any span (band presets from the
-  library: FM, airband, ISM 433/868, 2.4 GHz, 1 MHz–1 GHz), bin width,
-  Start/Stop. Edges snap outward to whole MHz; the page shows the span
-  actually swept.
-- **IQ mode** — `hackrf_transfer -r -` at a centre frequency and sample rate
-  (2–20 Msps), FFT size and averaging done in the bridge, RBW readout.
-  *Snapshot* fetches the latest IQ block (auto every second by default).
-- **Gains** — LNA (8 dB steps), VGA (2 dB steps), RF amp, snapped the way
-  the library snaps them, with the values in use shown.
+- **Sweep** — `hackrf_sweep` over any span (band presets from the library: FM,
+  airband, ISM 433/868, 2.4 GHz, 1 MHz–1 GHz) and bin width. Edges snap outward
+  to whole MHz.
+- **IQ** — `hackrf_transfer -r -` at a centre frequency and sample rate
+  (2–20 Msps), with the FFT size and averaging done in the bridge.
+- **Gains** — LNA (8 dB steps), VGA (2 dB steps), RF amp, snapped the way the
+  library snaps them.
+- **Windows** — one plot, spectrum over waterfall on the same frequency axis,
+  two or four.
 - **Views** — spectrum (with the median as a dashed noise-floor
   line and the DC bin marked in IQ mode), waterfall, IQ time (I and Q as
   int8, mean power, clipping count), constellation (log-density histogram
@@ -247,13 +238,14 @@ bridge calls, their replies, and what the bridge reports.
 - **Trace math on the page** — max hold, min hold, power average, Hold.
 - **Markers** — up to six; peak and top-4 finders; interpolated peak
   frequency, −3 dB bandwidth, band power between markers 1 and 2; *Tune IQ
-  to marker 1* restarts IQ mode centred on it.
+  to marker 1* switches to IQ mode centred on it.
 - **Recording** — *● Record*, *■ Stop* and *Download* at the top of the page.
   In IQ mode every raw sample goes into a file on your computer, with a time
   limit and the size shown first; *Download* packs it as one `.sigmf` archive
   (up to 2 GB; larger files are still in the recordings folder). In sweep mode
   the page records the frames it shows: frame log or waterfall CSV, or JSON.
-- **Export** — frame CSV, window PNG, snapshot CSV (int8 I,Q rows).
+- **Export** — frame CSV, a picture of every window (PNG), snapshot CSV (int8
+  I,Q rows).
 - **Transmit** — test tone (`transmit_cw`), locked until you tick
   *Enable transmit*. That counts for the one page you tick it on, and ends when
   you untick it, disconnect or close the page. Each tone then has a confirm dialog naming frequency, gain and
@@ -261,12 +253,17 @@ bridge calls, their replies, and what the bridge reports.
   tone also ends when you press Stop, untick the box, close the page or end the
   bridge. `--allow-tx` starts the bridge with transmit enabled; `--no-tx` makes
   it impossible, for a shared setup. Not available on macOS, where nothing would end a tone if the bridge were killed.
-- **Diagnostics** — one JSON with the bridge hello, preflight, session status
-  and the last frame headers.
-- **Console** — every call and reply, and what the bridge reports; type `method.name {json}` to call the bridge directly.
-- **Settings** — theme, trace colours, level axis (reference and
-  floor), palette, average depth, auto-snapshot and length, raw frame
-  logging.
+- **Bridge and diagnostics** — *Run preflight* (tools, board, firmware, disk),
+  *Detect board*, and a report to attach to an issue.
+- **Console** — every call and reply, and what the bridge reports. Type
+  `method.name {json}` to call the bridge directly. Minimized until you open it;
+  a red number means something went wrong. The About page has examples.
+- **Settings** — trace colours, level axis (reference and floor), palette,
+  average depth, auto-snapshot and length, raw frame logging.
+- **Light and dark** — follows your computer until you press the button at the
+  top right.
+- **About** — quick start, how to use the page and the console, and links to the
+  documentation.
 
 Not yet: digital tuning inside the IQ band (every retune restarts the
 child), offset tuning for the DC spike, calibration files (dBm), transmit

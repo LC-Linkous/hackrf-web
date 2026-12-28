@@ -2,6 +2,28 @@
 
 ## Unreleased — toward v0.3.0 (docs/PLAN-0.3.md)
 
+### New layout
+
+- **Changed:** the controls are always in view, in the order you use them, with
+  one button that starts, stops or switches between sweep and IQ. *Apply changes*
+  appears when you edit something while it runs, and Enter works in every field.
+- **Changed:** the plot fills the window. Markers and console share one panel
+  under it, minimized until you open it; a red number on *Console* means that
+  something went wrong.
+- **Added:** *Spectrum + waterfall* as a window choice.
+- **Added:** before you connect, the plot area shows how to get started. The demo
+  starts by itself.
+- **Added:** an About page with a quick start, how to use the page, and a section
+  on the console. README, protocol and changelog are linked from there.
+- **Added:** a light/dark button. The page follows the computer until you press it.
+- **Fixed:** the README and protocol links led nowhere on a local copy.
+- **Fixed:** *Mark top 4 peaks* could put all four on one wide station.
+- **Fixed:** the saved picture had only the first window; frequency labels ran
+  into each other.
+- A tab that joins a running session shows that session's settings.
+- Problems are shown in full under the top bar.
+- The portfolio link is gone.
+
 ### Recording bar, transmit switch, your own page and preferences
 
 - **Changed:** `uv run hackrf-web` opens the page from your own copy. The demo on
