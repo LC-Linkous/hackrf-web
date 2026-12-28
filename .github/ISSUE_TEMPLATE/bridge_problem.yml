@@ -38,4 +38,4 @@ body:
     id: diag
     attributes:
       label: Diagnostics report
-      description: Diagnostics → Download report on the page; drag the `hackrf-diag-….json` file here. Add the bridge's terminal output too, but without the token. The report holds your board's serial number and the recordings folder.
+      description: Bridge and diagnostics → Download report on the page; drag the `hackrf-diag-….json` file here. Add the bridge's terminal output too, but without the token. The report holds your board's serial number and the recordings folder.
