@@ -2,8 +2,8 @@
 
 Thanks for helping. Please read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) first.
 
-hackrf-web is tested against simulated hardware, so the most useful thing you
-can send is **evidence from a real HackRF**: that it works with your board,
+Most of hackrf-web was tested only against simulated hardware (the README says what
+was not), so the most useful thing you can send is **evidence from a real HackRF**: that it works with your board,
 firmware and operating system, or how it doesn't.
 
 ## Ways to contribute
@@ -32,7 +32,7 @@ both sides; a test compares it with the server.
   `--fake` and the tests run the real hackrfpy.
 - The bridge orchestrates. Talking to the board is
   [hackrfpy](https://github.com/LC-Linkous/hackRF_python)'s job and signal math
-  is [sdr_dsp](https://github.com/LC-Linkous/sdr_dsp_python)'s
+  is mostly [sdr_dsp](https://github.com/LC-Linkous/sdr_dsp_python)'s
   (`docs/DESIGN.md` says why; `bridge/tests/test_layering.py` enforces it).
 - `web/js/device/` — the page's view of the bridge. `bridge-link.js` is
   transport; `hackrf.js` names its methods after hackrfpy's; `demo-link.js`
@@ -40,12 +40,18 @@ both sides; a test compares it with the server.
 - `web/js/plot/`, `web/js/ui/`, `web/css/` — drawing and controls.
 - `web/js/main.js` — state and wiring only.
 
-Before a pull request, from `bridge/`:
+To run it without a board, and the checks before a pull request, from `bridge/`:
 
 ```sh
+uv sync                                  # once, and after every pull
+uv run hackrf-web --fake                 # page and bridge, with a simulated board
 uv run pytest && uv run ruff check && uv run mypy
-node --test ../tests/page.test.mjs      # Node 22 or newer
+node --test ../tests/page.test.mjs       # the page's arithmetic; Node 22 or newer
 ```
+
+To change hackrfpy or sdr_dsp and the bridge together, uncomment the
+`[tool.uv.sources]` block in `bridge/pyproject.toml` (it points at sibling checkouts)
+and run `uv sync`. Don't commit `uv.lock` in that state.
 
 The Python tests start a real bridge and drive it over the WebSocket; new calls
 get a test there. If you change dependencies, commit the updated `uv.lock`.
@@ -72,6 +78,15 @@ test can check what would have gone to the board.
 
 - One logical change per pull request; name the issue it closes.
 - Add a line to `CHANGELOG.md`.
+
+## Releasing
+
+- **The page:** push to `main`. The `pages` workflow runs the page's tests, puts `web/` on the
+  site and renders the documents beside it. In the repository's settings, Pages must have
+  **Source: GitHub Actions**.
+- **The bridge** is not published. A release is a tag, and people update with `git pull` and
+  `uv sync`. The `bridge` workflow runs the tests on Linux and Windows, and builds the wheel to
+  prove that the page gets into it (`tools-sync-page.py`).
 
 ## License
 

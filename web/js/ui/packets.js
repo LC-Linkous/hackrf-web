@@ -6,7 +6,9 @@ import { compileFilter } from './packetfilter.js';
 const MOST_KINDS = 20000, SHOW = 300, GROUP = 25e3;     // Hz: bursts nearer than this count as the same place
 
 export const fmtLength = s => s >= 1 ? `${s.toFixed(1)} s` : s >= 0.01 ? `${(s * 1e3).toFixed(0)} ms` : `${(s * 1e3).toFixed(1)} ms`;
-const time = t => { const d = new Date(t * 1000), p = (n, w = 2) => String(n).padStart(w, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`; };
+const two = (n, wide = 2) => String(n).padStart(wide, '0');
+/** The time of day, for t in seconds. */
+export const clock = (t, ms = true) => { const d = new Date(t * 1000); return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}${ms ? '.' + two(d.getMilliseconds(), 3) : ''}`; };
 const says = facts => Object.entries(facts).map(([k, v]) => `${k} ${v}`).join(', ');
 
 /** The places with the most bursts: [{ freq, count }], busiest first. */
@@ -27,11 +29,12 @@ export function tally(map, key, p, facts) {
 /** What makes two packets the same: the bytes, or the words where each copy has the time in it. As in the bridge's packetlog.py. */
 export const sameKey = (p, kind) => p.raw && kind !== 'wifi' ? `${p.who} ${p.raw}` : `${p.who} ${p.type}|${p.name}|${p.info}`;
 
-const quote = x => /[",\n]/.test(x) ? `"${String(x).replaceAll('"', '""')}"` : x;
+/** A field of a CSV file. A name from the air must not become a formula in a spreadsheet. */
+export const cell = x => { x = String(x ?? ''); if (/^[=+@]/.test(x) || /^-(?![\d.])/.test(x)) x = "'" + x; return /[",\n]/.test(x) ? `"${x.replaceAll('"', '""')}"` : x; };
 export function toCsv(list, bursts) {
   const rows = [...list].reverse(), utc = p => new Date(p.t * 1000).toISOString();
   const lines = bursts ? ['time_utc,freq_hz,width_hz,seconds,level_dbfs,above_noise_db,steady', ...rows.map(b => [utc(b), Math.round(b.freq), Math.round(b.width), b.seconds.toFixed(6), b.level.toFixed(1), b.above.toFixed(1), b.steady].join())]
-    : ['time_utc,seen,type,from,name,says,freq_hz,level_dbfs,raw_hex', ...rows.map(p => [utc(p), p.seen ?? '', p.type, p.who, p.name, p.info, Math.round(p.freq), p.level.toFixed(1), p.raw].map(quote).join())];
+    : ['time_utc,seen,type,from,name,says,freq_hz,level_dbfs,raw_hex', ...rows.map(p => [utc(p), p.seen ?? '', p.type, p.who, p.name, p.info, Math.round(p.freq), p.level.toFixed(1), p.raw].map(cell).join())];
   return lines.join('\n') + '\n';
 }
 /** Packets as a capture file for Wireshark. BLE is link type 256, with a 10-byte header before each; Wi-Fi is 105, without. */
@@ -91,7 +94,7 @@ export function createPackets({ table, scroller, note }, nameOf, onPick, onMenu)
       + (s.log ? s.log.problem ? ` The log file ended: ${s.log.problem}.` : ` Log: ${s.log.path}` : '');
     note.textContent = !s.total ? (kind === 'bursts' ? 'No bursts yet. The Monitor lists every one in the span.' : 'Nothing decoded yet.') + more
       : kind === 'bursts' ? `${n(s.total)} burst${s.total === 1 ? '' : 's'}. Most at ${busiest(list.slice(0, 20000)).map(g => `${fmtHzTo(g.freq, 1e4)} (${g.count})`).join(', ')}.${more}`
-      : `${n(s.total)} packet${s.total === 1 ? '' : 's'}, ${n(s.bad)} more with a wrong checksum. ${n(s.senders.size)} sender${s.senders.size === 1 ? '' : 's'}.${filter.text ? ` ${n(list.length)} ${v === 'senders' ? 'senders ' : ''}match the filter.` : ''}${more}`;
+      : `${n(s.total)} packet${s.total === 1 ? '' : 's'}${s.bad ? `, ${n(s.bad)} more with a wrong checksum` : ''}. ${n(s.senders.size)} sender${s.senders.size === 1 ? '' : 's'}.${filter.text ? ` ${n(list.length)} ${v === 'senders' ? 'senders ' : ''}match the filter.` : ''}${more}`;
   }
   function fill(list) {
     const v = viewNow();
@@ -99,12 +102,13 @@ export function createPackets({ table, scroller, note }, nameOf, onPick, onMenu)
     shown = list.slice(0, limit);
     while (body.rows.length > shown.length) body.deleteRow(-1);
     while (body.rows.length < shown.length) { const tr = body.insertRow(); for (let i = 0; i < HEADS[v].length; i++) tr.insertCell(); }
-    shown.forEach((p, i) => (v === 'bursts' ? [time(p.t), fmtHzTo(p.freq, 1e3), fmtHzTo(p.width, 1e3), p.steady ? 'steady' : fmtLength(p.seconds), p.level.toFixed(0), p.above.toFixed(0), nameOf(p.freq)]
-      : v === 'senders' ? [p.who || '—', p.label || p.name, String(p.seen), time(p.t), p.level.toFixed(0), says(p.facts)]
-      : [time(p.t), `${p.seen}×`, p.type, p.who, p.label || p.name, p.info, p.level.toFixed(0)])
+    shown.forEach((p, i) => (v === 'bursts' ? [clock(p.t), fmtHzTo(p.freq, 1e3), fmtHzTo(p.width, 1e3), p.steady ? 'steady' : fmtLength(p.seconds), p.level.toFixed(0), p.above.toFixed(0), nameOf(p.freq)]
+      : v === 'senders' ? [p.who || '—', p.label || p.name, String(p.seen), clock(p.t), p.level.toFixed(0), says(p.facts)]
+      : [clock(p.t), `${p.seen}×`, p.type, p.who, p.label || p.name, p.info, p.level.toFixed(0)])
       .forEach((t, c) => { const cell = body.rows[i].cells[c]; if (cell.textContent !== t) cell.textContent = t; }));
   }
   function render() {
+    if (scroller.hidden) { say(store().kept); return; }              // nobody sees it: show() or refresh() draws it
     const list = rows(); say(list);
     if (scroller.scrollTop >= 4 && viewNow() === drawn) { still ??= list.slice(); return; }       // someone is reading further down: hold still
     still = null; fill(list);
@@ -129,6 +133,8 @@ export function createPackets({ table, scroller, note }, nameOf, onPick, onMenu)
     setFilter(text) { const f = compileFilter(text); if (!f.error) { filter = { ...f, text: text.trim() }; const s = store(); s.kept = s.list.filter(filter.test); top(); } return f.error; },
     /** The fields packets of this kind have, for suggestions. */
     fields() { const names = new Set(kind === 'bursts' ? ['freq', 'width', 'length', 'level', 'above'] : ['who', 'name', 'type', 'says', 'seen', 'level', 'freq']); for (const p of store().list.slice(0, 200)) for (const f of Object.keys(p.facts || {})) names.add(f.replaceAll(' ', '_')); return [...names]; },
+    /** The panel was opened. */
+    refresh: () => render(),
     clear() { stores[kind] = { ...empty(), last: store().last }; top(); },
     /** Your name for an address, wherever it is in the lists. */
     label(k, who, label) { const s = stores[k]; if (!s) return; const put = p => { if (p?.who === who) { p.label = label; p._text = undefined; } }; s.list.forEach(put); for (const p of s.unique.values()) put(p); put(s.senders.get(who)); drawn = ''; if (k === kind) top(); },

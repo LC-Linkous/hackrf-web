@@ -3,6 +3,8 @@
 import { fmtHzTo } from '../sa.js';
 import { cssVar } from '../plot/common.js';
 import { showMenu } from './menu.js';
+import { h } from './dom.js';
+import { clock } from './packets.js';
 import { compileFilter, clauses, sameField, withValues, withLimit } from './packetfilter.js';
 import { createDb, query, group, sortBy, history, facetsOf, valueOf, numberIn, hexLines, exportCsv, plain, PROTOCOLS } from './packetdb.js';
 import { readPackets, kindOf } from './packetfile.js';
@@ -14,8 +16,6 @@ const WIDE = { time: 118, first: 118, protocol: 80, seen: 66, type: 100, who: 15
 const START = { packets: ['time', 'protocol', 'seen', 'type', 'who', 'name', 'info', 'level'], unique: ['time', 'protocol', 'seen', 'type', 'who', 'name', 'info', 'level'], senders: ['who', 'name', 'protocol', 'seen', 'first', 'time', 'level', 'best', 'info'] };
 const VIEWS = Object.keys(START), OWN = ['time', 'date', 'first', 'protocol', 'seen', 'type', 'who', 'name', 'info', 'level', 'best', 'freq', 'width', 'seconds', 'above', 'raw'];
 
-const two = (n, w = 2) => String(n).padStart(w, '0');
-export const clock = (t, ms = true) => { const d = new Date(t * 1000); return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}${ms ? '.' + two(d.getMilliseconds(), 3) : ''}`; };
 export const span = s => s < 0.001 ? '0 s' : s < 1 ? `${Math.round(s * 1000)} ms` : s < 100 ? `${+s.toFixed(1)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${+(s / 3600).toFixed(1)} h`;
 /** With the day, if it is not today. */
 const when = (t, ms = true) => { const d = new Date(t * 1000); return d.toDateString() === new Date().toDateString() ? clock(t, ms) : `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${clock(t, ms)}`; };
@@ -25,7 +25,6 @@ export function show(p, column) {
   const v = valueOf(p, column); if (v == null) return '';
   return column === 'time' || column === 'first' ? clock(v) : column === 'date' ? new Date(v * 1000).toLocaleDateString() : column === 'freq' ? fmtHzTo(v, 1e3) : column === 'width' ? fmtHzTo(v, 1e3) : column === 'seconds' ? span(v) : column === 'seen' ? (p.key ? String(v) : `${v}×`) : typeof v === 'number' ? (['level', 'best', 'above'].includes(column) ? v.toFixed(0) : String(+v.toFixed(4))) : String(v);
 }
-function h(tag, props = {}, ...kids) { const el = document.createElement(tag); for (const [k, v] of Object.entries(props)) if (k === 'on') for (const [e, f] of Object.entries(v)) el.addEventListener(e, f); else if (k in el && k !== 'list') el[k] = v; else el.setAttribute(k, v); el.append(...kids.filter(x => x != null)); return el; }
 
 /**
  * root: the #explorer section. db: from createDb. download(name, blob). stamp(): for file names.
@@ -40,6 +39,7 @@ export function createExplorer(root, live, { download, stamp, menuFor, toPcap, f
   try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); if (VIEWS.includes(s.view)) st.view = s.view; if (typeof s.facets === 'boolean') st.facets = s.facets; for (const v of VIEWS) if (Array.isArray(s.columns?.[v]) && s.columns[v].length && s.columns[v].every(c => typeof c === 'string')) st.columns[v] = s.columns[v].slice(0, 30); for (const [k, w] of Object.entries(s.widths || {})) if (w >= 40 && w <= 1500) st.widths[k] = w; } catch {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
   let filter = '', range = null, visible = false, rows = [], chosen = null, frozen = null, frozenAt = 0, version = -1, timer = 0, bins = null, series = 'level', more = new Set(), pool = [], cost = 0;
+  let pressed = false; for (const el of [els.facets, els.detail]) { el.addEventListener('pointerdown', () => { pressed = true; }); el.addEventListener('click', () => { pressed = false; }, true); } for (const over of ['pointerup', 'pointercancel']) addEventListener(over, () => { setTimeout(() => { pressed = false; }); });
   const list = () => frozen || db.all, columns = () => st.columns[st.view];
 
   // ---------------------------------------------------------------- update
@@ -78,7 +78,7 @@ export function createExplorer(root, live, { download, stamp, menuFor, toPcap, f
   const ticked = (field, not = false) => clauses(filter).filter(c => c.values && c.not === not && sameField(c.field, field)).flatMap(c => c.values);
   function drawFacets(fields, counts) {
     els.facets.hidden = !st.facets; els.narrow.setAttribute('aria-pressed', String(st.facets)); if (!st.facets) return;
-    if (els.facets.contains(document.activeElement) && document.activeElement.matches('input[type=range]')) return;     // being dragged
+    if (pressed || (els.facets.contains(document.activeElement) && document.activeElement.matches('input[type=range]'))) return;     // a press must end on what it began on
     const at = els.facets.scrollTop, focus = document.activeElement?.dataset?.f, low = clauses(filter).find(c => c.op === '>=' && c.field?.toLowerCase() === 'level')?.number ?? -100;
     const out = h('output', {}, low <= -100 ? 'any' : `${low} dBFS and up`);
     const parts = [h('div', { className: 'facet' }, h('div', { className: 'facet-name' }, 'Level', out), h('input', { type: 'range', min: -100, max: 0, step: 5, value: Math.max(-100, low), 'aria-label': 'Lowest level', on: { input: e => { out.textContent = +e.target.value <= -100 ? 'any' : `${e.target.value} dBFS and up`; }, change: e => { const v = +e.target.value; e.target.blur(); setFilter(withLimit(filter, 'level', '>=', v <= -100 ? null : v)); } } }))];
@@ -161,7 +161,7 @@ export function createExplorer(root, live, { download, stamp, menuFor, toPcap, f
   function drawDetail() {
     els.detail.hidden = !chosen; if (!chosen) return;
     if (chosen.key) chosen = rows.find(same) || chosen;                     // a group: its latest
-    const p = chosen.last || chosen, past = history(list(), p), open = els.detail.contains(document.activeElement) && document.activeElement.matches('select, input'); if (open) return;
+    const p = chosen.last || chosen, past = history(list(), p), open = els.detail.contains(document.activeElement) && document.activeElement.matches('select, input'); if (open || pressed) return;
     if (!past.series.has(series)) series = 'level';
     const burst = p.kind === 'bursts', at = els.detail.scrollTop, line = h('canvas', { className: 'past', role: 'img', 'aria-label': `${series} over time` });
     const alone = ticked('who').length === 1 && ticked('who')[0].toLowerCase() === p.who.toLowerCase();

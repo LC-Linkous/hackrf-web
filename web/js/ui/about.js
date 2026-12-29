@@ -2,23 +2,16 @@
 // where the documentation is. Opened from the top bar, or #about in the address.
 // SPDX-License-Identifier: GPL-2.0-only
 import { createPage } from './pages.js';
+import { h } from './dom.js';
 
 const REPO = 'https://github.com/LC-Linkous/hackrf-web';
 
-function h(sel, attrs = {}, ...kids) {
-  const [tag, ...cls] = sel.split('.');
-  const el = document.createElement(tag || 'div');
-  if (cls.length) el.className = cls.join(' ');
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  el.append(...kids.flat().filter(k => k != null));
-  return el;
-}
 const code = s => h('code', {}, s), a = (href, text) => h('a', { href }, text), b = s => h('b', {}, s);
 const pre = (...lines) => h('pre.code', {}, lines.join('\n'));
 const soft = (...c) => h('p.soft', {}, ...c), li = (...c) => h('li', {}, ...c);
 
 /** The Pages workflow renders these documents beside the page. Any other copy has only the page itself. */
-export const docUrl = (name, host = location.hostname) => !host.endsWith('.github.io') ? `${REPO}/blob/main/${name.toUpperCase()}.md` : `${name}/`;
+export const docUrl = (name, host = location.hostname) => !host.endsWith('.github.io') ? `${REPO}/blob/main/${name === 'using' ? 'docs/' : ''}${name.toUpperCase()}.md` : `${name}/`;
 
 /** onToggle(open): show or hide the rest. onDemo(): "Try without hardware". */
 export function initAbout(root, link, { version, onToggle, onDemo }) {
@@ -84,7 +77,8 @@ function render(root, version) {
       h('button.btn.primary', { id: 'aboutDemo', type: 'button' }, 'Try without hardware'),
       soft('Or play a recording of your own through the bridge: ', code('uv run hackrf-web --replay FILE.iq')),
       h('h3', {}, 'Documentation'),
-      doc('readme', 'README', 'Everything the page and the bridge do'),
+      doc('readme', 'README', 'Installing, connecting, and what to do if it fails'),
+      doc('using', 'Using hackrf-web', 'Every tab, filters, logs, and what the levels mean'),
       doc('protocol', 'Bridge protocol', 'For the console, or your own client'),
       doc('changelog', 'Changelog', 'What changed, version by version'),
       doc('contributing', 'Contributing', 'Reports from real boards help most'),

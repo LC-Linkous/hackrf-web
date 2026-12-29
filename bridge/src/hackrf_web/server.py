@@ -70,6 +70,7 @@ class Client:
     def __init__(self, ws: Any) -> None:
         self.ws = ws
         self.calls = 0
+        self.gone = False
         self._queue: deque[list[Any]] = deque()     # [data, is it a spectrum]
         self._spectrum: list[Any] | None = None     # the one waiting, if any
         self._wake = asyncio.Event()
@@ -262,6 +263,7 @@ class Bridge:
         finally:
             writer.cancel()
             self.clients.discard(c)
+            c.gone = True
             self.sm.left(c)
             if not self.clients:
                 self._unattended = asyncio.create_task(self._nobody_there())
@@ -362,7 +364,7 @@ class Bridge:
             on = switch(p, "on")
             return lambda: sm.set_dc(on)
         if method == "iq.snapshot":
-            count = integer(p, "count", 1, 1_000_000, 16384)
+            count = integer(p, "count", 256, 65536, 16384)
             return lambda: sm.snapshot(count)
         if method == "audio.start":
             return lambda: sm.audio_start(
@@ -434,7 +436,8 @@ class Bridge:
                                  record_dir=self.record_dir, fps=self.fps,
                                  tx_unlock=self.tx_unlock, replay=self.replay)
         async with serve(self.handler, self.host, self.port, process_request=self.process_request,
-                         max_size=MAX_MESSAGE, close_timeout=1) as server:
+                         max_size=MAX_MESSAGE, close_timeout=1,
+                         compression=None) as server:       # noise doesn't get smaller
             self.port = server.sockets[0].getsockname()[1]
             self.ready.set()
             if self.on_ready is not None:

@@ -19,7 +19,7 @@ export class DemoLink {
   }
   info() { return 'demo (recorded frames)'; }
   async open() { setTimeout(() => this.onEvent?.('hello', this.hello), 0); this._session(); return this.hello; }
-  close() { this._stopTimer(); }
+  close() { this.closed = true; this._stopTimer(); }
 
   async _load(key) {
     if (this.cache[key]) return this.cache[key];
@@ -87,6 +87,7 @@ export class DemoLink {
       settings = h.settings;
       this._log(`demo: replaying a real HackRF One recording — ${h.source} (requested centre ${(p.center / 1e6).toFixed(3)} MHz ignored)`);
     } else this._err('bad_request', "mode must be 'sweep' or 'iq'");
+    if (this.closed) this._err('cancelled', 'the demo was left');
     this.state = p.mode; this.mode = p.mode; this.settings = settings; this._session();
     const h = data.head, { start, stop } = h;
     if (h.health) setTimeout(() => { if (this.state === 'iq') this.onEvent?.('health', h.health); }, 300);

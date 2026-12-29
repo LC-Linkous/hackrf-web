@@ -78,7 +78,6 @@ class Symbols:
         self._next = 0.0                            # time of the next symbol, in samples
         self._freq: float | None = None
         self._phase = 0.0
-        self.quality = 0.0
 
     def _measure(self, y: np.ndarray, first: int) -> tuple[float, float, float]:
         """-> carrier (cycles a sample), its phase at sample 0, moment of a symbol."""
@@ -100,7 +99,6 @@ class Symbols:
             if both[close].max() > 0.5 * both[near].max():
                 near = close
         peak = int(near[np.argmax(both[near])])
-        self.quality = float(both[peak] / np.median(both[near])) if len(near) > 100 else 99.0
         a, b, c = both[peak - 1], both[peak], both[(peak + 1) % size]
         fine = (a - c) / (2 * (a - 2 * b + c)) if a - 2 * b + c else 0.0
         freq = ((peak + fine + size / 2) % size - size / 2) / size / times
@@ -302,7 +300,6 @@ class Frames:
         self._plain = False                         # not sent as changes: the old satellites
         self._other = np.zeros(0, np.uint8)
         self.bad = 0
-        self.fixed = 0
 
     def __call__(self, bits: np.ndarray) -> list[bytes]:
         change = bits ^ np.r_[np.uint8(self._last), bits[:-1]]
@@ -336,7 +333,6 @@ class Frames:
                 self._locked -= 1
             else:
                 self._locked = 4
-                self.fixed += sum(f or 0 for f in fixes)
                 out.append(data.reshape(-1)[:892].tobytes())
             self._drop(FRAME)
         return out

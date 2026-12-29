@@ -16,7 +16,6 @@ from ..channel import Channel
 from ..params import BridgeError
 from .narrow import packet
 
-WIDTHS = (125e3, 250e3, 500e3)
 FACTORS = range(7, 13)
 RUN = 5                                     # chirps in a row that make a preamble
 STANDS_OUT = 10.0                           # peak over the mean of the bins, in a preamble

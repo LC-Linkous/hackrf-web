@@ -204,16 +204,16 @@ means too little gain.
 
 ### iq and record
 
-These need a running IQ session, except `record.meta`, `record.read`, `record.list`, `log.list` and `log.read`.
+`iq.dc`, `iq.snapshot` and `record.start` need a running IQ session. The others are always allowed.
 
 | Method | Params | Notes |
 |---|---|---|
 | `iq.dc` | `on` (switch, required) | DC removal on or off without a restart: `{ dc_removed }`. Each spectrum says whether it was on |
-| `iq.snapshot` | `count` (16384) | A binary frame with the newest samples, 256 to 65536, then the reply `{ "binary": true }` |
+| `iq.snapshot` | `count` (256 to 65536; 16384) | A binary frame with the newest samples, then the reply `{ "binary": true }` |
 | `record.start` | `max_seconds` (required, up to 3600) | Interleaved int8 in `<dir>/hackrf-<stamp>.iq` with a `.sigmf-meta` sidecar. Refused if the disk can't hold it |
-| `record.stop` | none | `{ active: false, path, bytes, seconds }` |
+| `record.stop` | none | `{ active: false, path, bytes, seconds }`, or only `{ active: false }` when there is none |
 | `record.status` | none | `{ active: true, path, bytes, seconds, max_seconds }`, or `{ active: false }` when there is none |
-| `record.list` | none | `{ folder, recordings: [{ name, t, bytes, center, sample_rate, seconds }] }`, newest first. One that can't be played has a `problem` instead. Always allowed |
+| `record.list` | none | `{ folder, recordings: [{ name, t, bytes, center, sample_rate, seconds }] }`, newest first. One that can't be played has a `problem` instead |
 | `record.meta` | none | The last finished recording: `{ name, path, bytes, meta }`. `meta` is its SigMF sidecar |
 | `record.read` | `offset`, `length` (up to 4 MiB) | A `file` frame with that part of the same recording, then the reply `{ "binary": true }`. No other file can be read |
 | `log.list` | none | `{ folder, logs: [{ name, decode, t, bytes, writing }] }`: what the monitor wrote, see [the log](#monitor), newest first. `writing`: it is being written now |
@@ -235,7 +235,7 @@ spectrum and recordings are not affected.
 | `audio.scan` | `f_min`, `f_max`, `step` (Hz), or `freqs`: a list of channels in Hz; `stay` (s, 0 to 3600; 5), `mode`, `squelch`, `deemphasis_us` | Goes from one active channel to the next, up to 4000 channels, all inside the span. It leaves a channel after 2 s of quiet, or after `stay` seconds; `stay: 0` waits for the quiet. Without a `squelch`, a channel is active when it is 10 dB above the noise |
 | `audio.next` | none | Leaves the channel the scan has stopped on |
 | `audio.stop` | none | `{ on: false }` |
-| `audio.save` | `seconds` (1 to 300; 30) | Writes the last seconds heard to `<dir>/hackrf-<stamp>-<freq>MHz-<mode>.wav`: `{ path, seconds, bytes }`. Works after listening has stopped too, until it starts again. Changing the channel forgets what was heard |
+| `audio.save` | `seconds` (1 to 300; 30) | Writes the last seconds heard to `<dir>/hackrf-<stamp>-<freq>MHz-<mode>.wav` (`-scan-` in place of the frequency after a scan): `{ path, seconds, bytes }`. Works after listening has stopped too, until it starts again. Changing the channel forgets what was heard |
 
 The page that called `audio.start` gets the sound, as `audio` frames. Listening
 ends with the session, or when that page disconnects. The sample rate has to be a
@@ -337,7 +337,7 @@ were killed.
 | `device` | `{ status: "lost" \| "unresponsive", stderr }` | a session ended by itself |
 | `health` | as `health` in `session.status` | every 2 s in IQ mode |
 | `gain` | `{ try, lna, vga }` | before each try of the gain search |
-| `audio` | `{ on: true, freq, mode, squelch, deemphasis_us, scan }` or `{ on: false }` | listening started, changed or ended, or a scan has moved; for every page. `scan` is `null` or `{ f_min, f_max, step, stay, passes }`; `freq` is `null` while it is between channels. `passes` counts how often it has gone through them all |
+| `audio` | `{ on: true, freq, mode, squelch, deemphasis_us, scan }` or `{ on: false }` | listening started, changed or ended, or a scan has moved; for every page. `scan` is `null` or `{ f_min, f_max, step, stay, channels, passes }` (`step` is `null` for a list); `freq` is `null` while it is between channels. `passes` counts how often it has gone through them all |
 | `monitor` | `{ on: true, … }` as `monitor.start` replies, or `{ on: false }` | the monitor started, changed or ended |
 | `bursts` | `{ bursts, total, lost }`, with `log` if there is one | at most four times a second, with the bursts that ended since |
 | `packets` | `{ packets, total, bad, lost, decode }`, with `log` if there is one | the same, for decoded packets. At most 200 in one event |
@@ -350,8 +350,8 @@ were killed.
 { "version": "0.3.0.dev0", "protocol": 1, "page_version_expected": "0.3",
   "source": "hackrf",      // "stub" for the simulated board of --fake, "replay" for --replay
   "replay": null,          // with --replay: { name, center, sample_rate, seconds }
-  "features": ["iq", "dc", "health", "audio", "scan", "monitor", "play", "ble", "adsb", "ais", "acars", "aprs",
-               "same", "sonde", "lora", "zigbee", "wifi", "pager", "fobs", "meteor",
+  "features": ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
+               "ble", "adsb", "ais", "acars", "aprs", "same", "sonde", "lora", "zigbee", "wifi", "pager", "fobs", "meteor",
                "sweep", "record", "auto_gain", "select", "tx"],
   "fake": false, "tx_max_seconds": 30,
   "allow_tx": false,       // transmit is on for this page from the start

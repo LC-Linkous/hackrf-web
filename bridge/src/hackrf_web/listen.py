@@ -23,8 +23,9 @@ from sdr_dsp.stream import (
     StreamingResampler,
 )
 
-from .channel import Step, down, oscillator
+from .channel import Step, down, narrow_down, oscillator
 from .decode.rds import Rds
+from .files import create
 from .frames import clean, pack_frame
 from .params import BridgeError, number
 from .pipeline import BLOCK
@@ -50,20 +51,16 @@ class Receiver:
         self.oscillator = oscillator(rate, offset)
         # Two stages: the first can be short, because only what would land on the
         # channel has to go. It sees every sample, so this is what the speed hangs on.
-        total = round(rate / CHANNEL_RATE)
-        first = max(k for k in range(1, max(1, total // 8) + 1) if total % k == 0)
-        self.tune: list[Step] = []
-        for factor in (first, total // first):
-            if factor > 1:
-                self.tune += down(rate, factor, 110e3, rate / factor - 110e3)
-                rate /= factor
+        self.tune = narrow_down(rate, round(rate / CHANNEL_RATE), 110e3)
         self.sound: list[Step]
         self.narrow: list[Step] = []
         self.rds = Rds(CHANNEL_RATE) if mode == "wfm" else None
         if mode == "wfm":
             self.sound = [StreamingFMDemod(CHANNEL_RATE, 75e3),
                           StreamingDeemphasis(CHANNEL_RATE, deemphasis_us),
-                          StreamingResampler(AUDIO_RATE, CHANNEL_RATE),
+                          # Straight to 48 kHz takes four times as long as by way of 50
+                          *down(CHANNEL_RATE, CHANNEL_RATE // VOICE_RATE, 15.5e3, 34.5e3),
+                          StreamingResampler(AUDIO_RATE, VOICE_RATE),
                           StreamingFIR(design_lowpass(AUDIO_RATE, 15.5e3, num_taps=101))]
             return
         half = WIDTH[mode] / 2
@@ -228,18 +225,11 @@ class Listener:
         if not heard:
             raise BridgeError("bad_request", "nothing has been heard yet")
         sound = np.concatenate(heard)[-int(seconds * AUDIO_RATE):]
-        os.makedirs(folder, exist_ok=True)
         name = "scan" if want.get("scan") else f"{want['freq'] / 1e6:g}MHz"
         stem = os.path.join(folder, f"{time.strftime('hackrf-%Y-%m-%d-%H-%M-%S')}"
                                     f"-{name}-{want['mode']}")
-        n = 1
-        while True:                                 # never overwrite one
-            path = stem + (f"-{n}" if n > 1 else "") + ".wav"
-            try:
-                open(path, "xb").close()
-                break
-            except FileExistsError:
-                n += 1
+        with create(stem, ".wav") as f:
+            path: str = f.name
         write_wav(path, sound / 32768, AUDIO_RATE)
         return {"path": path, "seconds": round(len(sound) / AUDIO_RATE, 1),
                 "bytes": os.path.getsize(path)}

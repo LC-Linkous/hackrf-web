@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the repo's Markdown (README, PROTOCOL, CHANGELOG, CONTRIBUTING) as
+"""Render the repo's Markdown (README, PROTOCOL, docs/, CHANGELOG, CONTRIBUTING) as
 pages under the site, in the app's own theme, so the live site carries its
 documentation. Run by the pages workflow; harmless to run locally.
 
@@ -15,6 +15,7 @@ import markdown
 
 ROOT = pathlib.Path(__file__).parent
 DOCS = [("readme", "README.md", "README"), ("protocol", "PROTOCOL.md", "Bridge protocol"),
+        ("using", "docs/USING.md", "Using it"), ("design", "docs/DESIGN.md", "Design"),
         ("changelog", "CHANGELOG.md", "Changelog"), ("contributing", "CONTRIBUTING.md", "Contributing")]
 
 TEMPLATE = """<!DOCTYPE html>
@@ -38,8 +39,11 @@ def render(src: pathlib.Path) -> str:
     text = src.read_text(encoding="utf-8")
     # links to sibling .md files → the rendered pages; the live-tool link stays as is
     for slug, name, _ in DOCS:
-        text = re.sub(rf"\]\((?:\./)?{re.escape(name)}\)", f"](../{slug}/)", text)
-    text = text.replace("](web/media/", "](../media/").replace('src="web/media/', 'src="../media/').replace("](LICENSE)", "](https://github.com/LC-Linkous/hackrf-web/blob/main/LICENSE)")
+        # from the top folder as docs/USING.md, from docs/ as USING.md or ../README.md
+        text = re.sub(rf"\]\((?:\./|\.\./)?(?:{re.escape(name)}|{re.escape(name.rsplit('/')[-1])})\)", f"](../{slug}/)", text)
+    text = text.replace("](web/media/", "](../media/").replace('src="web/media/', 'src="../media/')
+    for name in ("LICENSE", "CODE_OF_CONDUCT.md"):          # these stay on GitHub
+        text = text.replace(f"]({name})", f"](https://github.com/LC-Linkous/hackrf-web/blob/main/{name})")
     return markdown.markdown(text, extensions=["fenced_code", "tables", "toc"])
 
 

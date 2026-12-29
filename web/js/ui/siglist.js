@@ -44,7 +44,8 @@ export function createSigList({ table, note, only, hide }, signals, { bandOf, sa
     note.textContent = !all ? 'Nothing stands out yet. Start a scan or IQ: whatever rises above the noise is listed here and stays, also when it goes away.'
       : `${all} signal${all === 1 ? '' : 's'}.${comparing() ? ` ${fresh || 'None'} not in the baseline.` : only.checked ? ' Choose a baseline on the Scan or IQ tab to see what is new.' : ''} A strong one can show up in more than one place.`;
   }
-  body.addEventListener('pointerover', e => { const tr = e.target.closest('tr'); onPoint(tr ? shown[tr.sectionRowIndex] : null); }); body.addEventListener('pointerleave', () => onPoint(null));
+  let pointed = null; const point = s => { if (s !== pointed) onPoint(pointed = s); };
+  body.addEventListener('pointerover', e => { const tr = e.target.closest('tr'); point(tr ? shown[tr.sectionRowIndex] : null); }); body.addEventListener('pointerleave', () => point(null));
   for (const box of [only, hide]) box.addEventListener('change', () => draw(true)); head();
   return { draw, at(t) { now = t; }, rows };
 }

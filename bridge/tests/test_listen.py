@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from conftest import Client, Frame
+from conftest import Client, Frame, RunningBridge
 from hackrfpy import encode_iq
 from hackrfpy.sigmf import write_sigmf_meta
 
@@ -183,6 +183,17 @@ def test_numpy_does_not_start_a_thread_for_every_core() -> None:
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                              env=env | ({"OPENBLAS_NUM_THREADS": given} if given else {}))
         assert out.stdout.strip() == used, out.stderr
+
+
+def test_a_page_that_left_before_its_sound_began_does_not_keep_it(bridge: RunningBridge) -> None:
+    c = bridge.connect()
+    c.result("session.start", IQ)
+
+    class Page:
+        gone = True
+
+    assert bridge.bridge.sm.audio_start({**FM}, Page()) == {"on": False}
+    assert c.result("audio.start", FM)["on"]
 
 
 def test_recording_is_untouched_by_listening(client: Client) -> None:

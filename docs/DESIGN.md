@@ -1,7 +1,7 @@
 # How hackrf-web is built, and what comes next
 
-For people who work on the code. To *use* hackrf-web, read the README or the
-About page; for the exact messages between page and bridge, `PROTOCOL.md`; for
+For people who work on the code. To *use* hackrf-web, read the README and
+`docs/USING.md`; for the exact messages between page and bridge, `PROTOCOL.md`; for
 what has changed, `CHANGELOG.md`.
 
 If the code and this document disagree, one of them is wrong. Fix whichever it
@@ -16,7 +16,7 @@ is.
                      at a time, one sdr_dsp pipeline
  ────────────────────────────────────────────────────────────────────────
  hackrfpy            the only code that runs hackrf-tools
- sdr_dsp             the only code that does math on samples
+ sdr_dsp             FFTs, levels, filters, demodulators
  ────────────────────────────────────────────────────────────────────────
  hackrf-tools        hackrf_info, hackrf_transfer, hackrf_sweep; or the
                      stand-ins behind --fake
@@ -27,11 +27,53 @@ look when it is wrong.
 
 - **The page** has markers, hold, average and axes of its own. It never turns
   samples into levels, and shows the unit that the frame carries.
-- **The bridge** never imports an FFT or runs a program.
+- **The bridge** never does an FFT of its own or runs a program. What is special to a
+  protocol (bits, checksums, corrections) is in `decode/`, and `channel.py` has a faster
+  version of one of sdr_dsp's filters, which a test compares with it.
 - **Both libraries are finished** as far as hackrf-web is concerned (hackrfpy
   1.3.1, sdr-dsp 1.0). If something is missing, hackrf-web works around it.
 
-`bridge/tests/test_layering.py` checks these rules.
+`bridge/tests/test_layering.py` checks what can be checked of this: no FFT, scipy or
+subprocess in the bridge, nothing that imitates hackrfpy, no level math on the page.
+
+### Where things are
+
+```
+web/                       the page — this is what GitHub Pages deploys
+  index.html  bands.json  css/  js/  demo/  media/
+bridge/                    the Python package (uv sync; not on PyPI)
+  pyproject.toml  uv.lock  README.md
+  src/hackrf_web/
+    cli.py                 `hackrf-web` command
+    server.py              WebSocket + tiny HTTP on 127.0.0.1; token and origin
+    session.py             idle/sweep/iq/tx state machine, TX gates
+    device.py              the one thread that touches the board
+    pipeline.py            the sdr_dsp pipeline: health, DC removal, spectrum
+    gain.py                auto gain: sdr_dsp decides, this opens the board
+    listen.py              one channel as live sound, and WAV files
+    scan.py                which channel to listen to next
+    monitor.py             the list of bursts, or of decoded packets
+    packetlog.py           counts repeats, writes the log file and reads it back
+    decode/                one file for each kind, and rds.py for station names
+    channel.py             cuts one channel out of the span
+    files.py               new files that never replace an old one
+    worker.py              threads for work that must not hold up the board
+    replay.py              the recordings folder, and playing from it
+    recorder.py            .iq files and their SigMF sidecars
+    params.py              checks every value a page sends
+    config.py              preferences from bridge/.env
+    frames.py              binary frames
+    stubtools/             stand-ins for the hackrf-tools programs, for --fake
+  tests/                   pytest: the bridge end to end over the WebSocket,
+                           and the layering contract (test_layering.py)
+tests/page.test.mjs        the page's arithmetic, with Node's own test runner
+tools/make_demo.py         makes web/demo/ with the bridge
+docs/USING.md              the guide to the page
+docs/DESIGN.md             this file
+PROTOCOL.md                the contract between the two
+tools-sync-page.py         copies web/ into the package before building a wheel
+tools-render-docs.py       turns the documents into pages of the site
+```
 
 ## The bridge
 
@@ -44,6 +86,11 @@ outside. hackrfpy offers that for IQ streams and tones, not for sweeps, so
 `Board` in `device.py` overrides hackrfpy's private `_run` to keep hold of the
 process. A test covers it (`test_stalled_sweep_can_be_stopped`): look there first
 if a hackrfpy update breaks something.
+
+**Who may connect.** The page is static and works from anywhere, so the bridge decides: only
+pages from this computer, the one named with `--page` or `--hosted`, and any added with
+`--allow-origin`, and each needs the token. It reaches the page behind the `#` of the address,
+which browsers never send to a server.
 
 **Order is decided on arrival.** Starts and stops take effect in the order they
 reach the event loop; only the waiting happens elsewhere. Otherwise a stop could
@@ -94,7 +141,8 @@ So a slow computer costs sound or bursts, never samples of a recording.
 
 **Listening** (`listen.py`): the channel is cut out in two
 steps, because only the first sees every sample and it can be a short filter. At
-20 Msps it needs about a quarter of one processor core. `Thin` in `channel.py` gives the
+20 Msps it needs about a fifth of one processor core, and numpy is kept to one thread
+(`__init__.py`): with one for each core they mostly wait for each other. `Thin` in `channel.py` gives the
 same numbers as sdr_dsp's filter and decimator, without working out the samples that are
 thrown away; a test compares the two. To check that it really
 demodulates, replay hackrfpy's 98.1 MHz recording: two of its stations show the
@@ -134,6 +182,12 @@ are as many packets as the page holds, so a log of any size opens. A log and a f
 go through the same reader, into a store of their own: what is live goes on collecting. The
 bridge hands out only files that are named like its logs and lie in the recordings folder.
 `ui/labels.js` has the saved filters and the names for addresses.
+
+**Drawing** (`web/js/plot/`, and `renderPane()` in `main.js`): a plot is drawn once for each
+frame, about 12 times a second, and never because the mouse moved. The line under the pointer and
+its text are elements that lie over the canvas. The waterfall keeps its picture as a ring of lines
+and paints only new ones. All of this runs on the same computer as the bridge, so what the page
+wastes, the sound pays for.
 
 **Setups** (`ui/configs.js`) are a list of field ids. A new field on a tab belongs in it, unless
 it transmits, can damage something or uncovers what is private.
@@ -183,9 +237,9 @@ environment variables tell it the file and the position.
 
 All phases of 0.3 are done.
 
-**On a real board:** sweeps, IQ mode, auto gain, a 5 s tone and unplugging have been
-tried. Still to do: a recording, listening, scanning, the monitor and its decoders, and watching on a second receiver
-(into a dummy load, at low power) that each way of stopping a tone ends it.
+**On a real board:** the README says what has been tried. Of the rest, the most important is to
+watch on a second receiver (into a dummy load, at low power) that each way of stopping a tone
+ends it.
 
 **Then:** tag 0.3.0.
 

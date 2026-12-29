@@ -8,21 +8,12 @@ import numpy as np
 from sdr_dsp.core import design_iir
 from sdr_dsp.stream import StreamingIIR
 
-from .narrow import RATE, REACH, Once, Phases, Slice, Tones, Voice, packet
+from .narrow import RATE, REACH, Once, Phases, Slice, Tones, Voice, crc_ccitt, packet
 
 CHANNELS = (129.125e6, 130.025e6, 130.425e6, 130.45e6, 131.125e6, 131.45e6, 131.475e6, 131.525e6,
             131.55e6, 131.725e6, 131.825e6, 136.7e6, 136.75e6, 136.8e6)
 START = "".join(f"{b:08b}"[::-1] for b in (0x16, 0x16, 0x01))      # SYN SYN SOH, as sent
 LONGEST = 260                               # characters
-
-
-def crc(data: bytes) -> int:
-    reg = 0
-    for byte in data:
-        reg ^= byte
-        for _ in range(8):
-            reg = (reg >> 1) ^ (0x8408 if reg & 1 else 0)
-    return reg
 
 
 class Channel:
@@ -67,7 +58,7 @@ class Channel:
                 if (end is None or len(data) < end + 3) and len(data) < LONGEST:
                     break                           # the rest is still to come
                 if end is not None and len(data) >= end + 3:
-                    if crc(data[:end + 3]) == 0:
+                    if crc_ccitt(data[:end + 3]) == 0:
                         when = ph.time(i, at)
                         if self._once(when, data[:end + 3]):
                             out.append((when, data[:end + 1]))

@@ -149,14 +149,19 @@ def undo_nrzi(bits: str, last: str) -> str:
     return ((x[1:] == x[:-1]).astype(np.uint8) + 48).tobytes().decode()
 
 
-def crc_x25(data: bytes) -> int:
-    """0x0F47 over a frame with its checksum, if that is right (0xF0B8 before inverting)."""
-    crc = 0xFFFF
+def crc_ccitt(data: bytes, start: int = 0) -> int:
+    """The 16-bit checksum of ACARS, AX.25 and AIS, lowest bit first."""
+    crc = start
     for byte in data:
         crc ^= byte
         for _ in range(8):
             crc = (crc >> 1) ^ (0x8408 if crc & 1 else 0)
-    return crc ^ 0xFFFF
+    return crc
+
+
+def crc_x25(data: bytes) -> int:
+    """0x0F47 over a frame with its checksum, if that is right (0xF0B8 before inverting)."""
+    return crc_ccitt(data, 0xFFFF) ^ 0xFFFF
 
 
 class Hdlc:

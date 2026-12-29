@@ -18,7 +18,6 @@ export class HackRF {
     this.state = 'idle'; this.mode = null; this.settings = {};
     this.preflightReport = null;
   }
-  get env() { return LIMITS; }
   /** Can this bridge transmit at all? txOn: may this page do it now? */
   get canTx() { return !!this.hello?.tx_unlock; }
   /** What this bridge can do. One from before `features` could sweep, receive and record. */
@@ -40,7 +39,6 @@ export class HackRF {
   }
   async preflight() { return (this.preflightReport = await this.link.call('device.preflight')); }
   detect() { return this.link.call('device.detect'); }
-  info() { return this.link.call('device.info'); }
   select(serial) { return this.link.call('device.select', { serial }); }
   status() { return this.link.call('session.status'); }
 
@@ -56,7 +54,6 @@ export class HackRF {
   }
   setDc(on) { return this.link.call('iq.dc', { on }); }
   stop() { return this.link.call('session.stop'); }
-  kill() { return this.link.call('session.kill'); }
   /** Ask for the latest IQ block; it arrives as an 'iq' frame on link.onFrame. */
   snapshot(count = 16384, quiet = false) { return this.link.call('iq.snapshot', { count }, { quiet }); }
   listen(p) { return this.link.call('audio.start', p); }
@@ -83,7 +80,6 @@ export class HackRF {
     if (!f || f.offset !== params.offset || !f.bytes) throw new Error('the file changed while it was being read');
     return f;
   }
-  recordStatus() { return this.link.call('record.status'); }
   recordMeta() { return this.link.call('record.meta'); }
   /** The samples of the last finished recording, in Blobs: the browser can keep those on disk. */
   async recordData(bytes, onProgress) {

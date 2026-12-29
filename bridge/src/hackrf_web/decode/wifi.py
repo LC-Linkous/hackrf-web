@@ -284,6 +284,8 @@ class WifiDecoder:
         self._busy = 0                              # a transmission goes on until this sample
         self._floor = 0.0
 
+    knows_gaps = True                               # its times go by the number of the block
+
     def block(self, number: int, iq: np.ndarray) -> list[dict[str, Any]]:
         if number != self._next:                    # one was lost
             self._have = self._have[:0]

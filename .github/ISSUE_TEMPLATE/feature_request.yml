@@ -18,7 +18,9 @@ body:
     attributes:
       label: Area
       options:
-        - Sweep or IQ controls
+        - Scan or IQ
+        - Listen or Monitor
+        - Signals or Packets
         - A new view
         - Bands / presets
         - Markers / readouts

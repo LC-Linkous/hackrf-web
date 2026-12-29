@@ -18,7 +18,7 @@ export const LIMITS = {
 /** Snap a gain to the device's steps, the way hackrfpy's _snap_gain does. */
 export function snapGain(which, v) { const [lo, hi, step] = LIMITS[which]; return Math.min(hi, Math.max(lo, Math.round(v / step) * step)); }
 /**
- * Quick picks for Scan and IQ. The first six are hackrfpy's band presets. bin_width: where
+ * Quick picks for Scan and IQ. bin_width: where
  * the usual 100 kHz would give more bins than anyone can look at.
  */
 export const PRESETS = [

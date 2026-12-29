@@ -1,6 +1,7 @@
 // signals.js — which signals stand out in the frames, and what is not as usual. No screen in here.
 // SPDX-License-Identifier: GPL-2.0-only
 import { averageInto, bandPower } from '../sa.js';
+import { cell } from './packets.js';
 
 const BLOCK = 128, FRAMES = 3, SKIRT = 20, RISE = 8, MOST = 500, MARGIN = 8, AGAIN = 4;
 
@@ -105,6 +106,6 @@ export function createSignals() {
 /** Is it something the baseline didn't have? */
 export const isNew = s => s.over != null && s.over >= MARGIN;
 export function signalsCsv(rows) {
-  const q = x => /[",\n]/.test(x) ? `"${x.replaceAll('"', '""')}"` : x, iso = t => new Date(t * 1000).toISOString();
-  return ['freq_hz,width_hz,level,best,unit,on_percent,first_utc,last_utc,above_baseline_db,probably', ...rows.map(({ s, band }) => [Math.round(s.f), Math.round(s.width), s.level.toFixed(1), s.best.toFixed(1), s.unit, Math.round(100 * s.hits / s.looks), iso(s.first), iso(s.last), s.over == null ? '' : s.over.toFixed(1), q(band)].join())].join('\n') + '\n';
+  const iso = t => new Date(t * 1000).toISOString();
+  return ['freq_hz,width_hz,level,best,unit,on_percent,first_utc,last_utc,above_baseline_db,probably', ...rows.map(({ s, band }) => [Math.round(s.f), Math.round(s.width), s.level.toFixed(1), s.best.toFixed(1), s.unit, Math.round(100 * s.hits / s.looks), iso(s.first), iso(s.last), s.over == null ? '' : s.over.toFixed(1), cell(band)].join())].join('\n') + '\n';
 }

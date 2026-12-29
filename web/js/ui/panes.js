@@ -49,10 +49,10 @@ export function createPanes(container, handle, viewSlot, views, onChange) {
       if (st.layout === 1) viewSlot.append(...tabs.children); else head.appendChild(tabs);
       const body = document.createElement('div'); body.className = 'chart-wrap'; body.dataset.view = viewOf();
       const canvas = document.createElement('canvas'); canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Plot');
-      const tip = document.createElement('div'); tip.className = 'tip';
-      body.append(canvas, tip); if (!pair && st.layout !== 1) el.append(head);
+      const tip = document.createElement('div'), cross = document.createElement('div'); tip.className = 'tip'; cross.className = 'cross'; cross.hidden = true;
+      body.append(canvas, cross, tip); if (!pair && st.layout !== 1) el.append(head);
       el.append(body); container.appendChild(el);
-      st.panes.push({ i, el, canvas, tip, get view() { return viewOf(); } });
+      st.panes.push({ i, el, canvas, tip, cross, get view() { return viewOf(); } });
     }
     if (!initial) onChange();
   }

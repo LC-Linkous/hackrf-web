@@ -20,16 +20,22 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: The page's tests, before anybody sees it
+        run: node --test tests/page.test.mjs
       - name: Stage site (web/ plus the rendered docs)
         run: |
           mkdir -p _site
           cp -r web/. _site/
-          pip install -q markdown
+          pip install -q 'markdown>=3.6,<4'
           python tools-render-docs.py _site
       - name: Stamp last-updated date from the commit
         run: |

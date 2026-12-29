@@ -1,5 +1,6 @@
 // settings.js — persisted user settings (localStorage) and the Settings panel.
 // SPDX-License-Identifier: GPL-2.0-only
+import { forgetColors } from '../plot/common.js';
 import { PALETTES, DEFAULT_PALETTE, cssGradient } from '../plot/palettes.js';
 import { isLoopback } from '../device/bridge-link.js';
 
@@ -8,7 +9,7 @@ const DEFAULTS = {
   look: null,                    // 'light' or 'dark'; null follows the computer
   traces: 'instrument', palette: DEFAULT_PALETTE,
   refDbm: 0, floorDbm: -100,     // level axis
-  maxMarkers: 6, avgCount: 8,
+  avgCount: 8,
   autoSnapshot: true,            // ask for an IQ snapshot every second while an IQ session runs
   snapshotCount: 16384,
   bands: true, region: /^(America|US|Pacific\/Honolulu)/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '') ? 'us' : 'eu',
@@ -51,7 +52,7 @@ export const theme = () => settings.look || computer();
 /** Switch between light and dark. Back at what the computer uses, follow the computer again. */
 export function flipTheme() { const to = theme() === 'dark' ? 'light' : 'dark'; settings.look = to === computer() ? null : to; save(); }
 export const onComputerTheme = fn => light?.addEventListener('change', fn);
-export function applyTheme() { const r = document.documentElement; r.setAttribute('data-theme', theme()); r.setAttribute('data-traces', settings.traces); }
+export function applyTheme() { const r = document.documentElement; r.setAttribute('data-theme', theme()); r.setAttribute('data-traces', settings.traces); forgetColors(); }
 export const levelRange = () => [Math.min(settings.floorDbm, settings.refDbm - 10), settings.refDbm];
 
 const NUMBERS = ['refDbm', 'floorDbm', 'snapshotCount', 'waterfallSecs', 'keepPackets'], CHECKS = ['autoSnapshot', 'rawFrames', 'zoomIq', 'packetLog', 'remember', 'bands'];

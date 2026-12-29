@@ -1,6 +1,7 @@
 // console.js — the bridge console: log, collapsing long replies, input with
 // history, download/copy/clear. dock.js shows and hides it.
 // SPDX-License-Identifier: GPL-2.0-only
+import { download } from './export.js';
 
 const COLLAPSE_AFTER = 12;
 const MAX_ENTRIES = 600;
@@ -44,7 +45,7 @@ export function initConsole({ log, form, input, clearBtn, copyBtn, dlBtn, dlMode
     if (e.key === 'ArrowUp') { e.preventDefault(); if (hIdx < history.length - 1) { hIdx++; input.value = history[hIdx]; } }
     else if (e.key === 'ArrowDown') { e.preventDefault(); if (hIdx > 0) { hIdx--; input.value = history[hIdx]; } else { hIdx = -1; input.value = ''; } }
   });
-  clearBtn.addEventListener('click', () => { log.innerHTML = ''; entries.length = 0; });
+  clearBtn.addEventListener('click', () => { log.replaceChildren(); entries.length = 0; });
   // Download the session's console as text. Mode: commands only, or commands + replies.
   dlBtn.addEventListener('click', () => {
     const mode = dlMode.value;
@@ -54,7 +55,7 @@ export function initConsole({ log, form, input, clearBtn, copyBtn, dlBtn, dlMode
       else if (mode === 'full' && (e.type === 'rx' || e.type === 'err')) lines.push(e.text.split('\n').map(l => `${e.t}      ${l}`).join('\n'));
     }
     const name = `hackrf-console-${mode}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`;
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/plain' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    download(name, new Blob([lines.join('\n') + '\n'], { type: 'text/plain' }));
   });
   copyBtn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(log.innerText); copyBtn.textContent = 'Copied'; setTimeout(() => copyBtn.textContent = 'Copy', 1200); } catch { line('clipboard unavailable', 'err'); } });
 

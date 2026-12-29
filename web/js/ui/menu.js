@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 let open = null;
-function close() { open?.remove(); open = null; }
+let opener = null;
+function close() { if (open?.contains(document.activeElement)) opener?.focus?.({ preventScroll: true }); open?.remove(); open = null; }
 
 /** items: [{ text, disabled?, run }]. x, y: where the pointer is, in the window. */
 export function showMenu(x, y, items) {
-  close();
+  close(); opener = document.activeElement;
   const el = open = document.createElement('div'); el.className = 'menu'; el.setAttribute('role', 'menu');
   for (const { text, disabled, run } of items) {
     const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = text; b.disabled = !!disabled;

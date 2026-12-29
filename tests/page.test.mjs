@@ -1,7 +1,7 @@
 // The page's own arithmetic, without a browser: node --test tests/page.test.mjs
 // SPDX-License-Identifier: GPL-2.0-only
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
 const js = p => import(new URL(`../web/js/${p}`, import.meta.url));
@@ -86,7 +86,8 @@ test('waterfall pixels are the palette, opaque', () => {
 
 test('nothing from outside goes in as HTML', () => {
   const main = root('web/js/main.js');
-  for (const m of main.matchAll(/(\S+)\.innerHTML\s*=/g)) assert.match(m[1], /'(presetSel|sampleRate|fftSize)'/, m[0]);
+  // lists that this page has in its own code, and nothing else
+  for (const f of readdirSync(new URL('../web/js', import.meta.url), { recursive: true })) if (f.endsWith('.js')) for (const m of root(`web/js/${f.replaceAll('\\', '/')}`).matchAll(/(\S+)\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write/g)) assert.match(m[1] || '', /'(presetSel|sampleRate|fftSize|palette)'/, `${f}: ${m[0]}`);
 });
 
 test('page and bridge carry the same version', () => {
@@ -114,6 +115,7 @@ test('documentation links work from the hosted page and from a local copy', asyn
   const { docUrl } = await js('ui/about.js');
   assert.equal(docUrl('protocol', 'someone.github.io'), 'protocol/');
   assert.equal(docUrl('protocol', '127.0.0.1'), 'https://github.com/LC-Linkous/hackrf-web/blob/main/PROTOCOL.md');
+  assert.equal(docUrl('using', '127.0.0.1'), 'https://github.com/LC-Linkous/hackrf-web/blob/main/docs/USING.md');
   assert.equal(docUrl('protocol', '192.168.1.50'), docUrl('protocol', '127.0.0.1'));
 });
 
@@ -161,7 +163,7 @@ test('pieces of sound follow each other, and catch up after a gap or a backlog',
   const { startAt } = await js('ui/player.js');
   assert.equal(startAt(10, 10.2), 10.2);                      // in time: straight after the last one
   assert.equal(startAt(10, 0), 10.25);                        // the first one, or it ran dry
-  assert.equal(startAt(10, 9.9), 10.25); assert.equal(startAt(10, 11.5), 10.25);
+  assert.equal(startAt(10, 9.9), 10.25); assert.equal(startAt(10, 11.5), null);       // too much waiting: leave it out, never on top of the others
 });
 
 test('a scan range is cut into spans that hold every channel once', async () => {
@@ -193,6 +195,7 @@ test('BLE packets are saved the way Wireshark reads them', async () => {
 
 test('packets add up to senders, and survive a comma', async () => {
   const { tally, toCsv, sameKey } = await js('ui/packets.js'), by = new Map();
+  assert.match(toCsv([blePacket({ t: 1, name: '=HYPERLINK("x")', seen: 1 })]), /,"'=HYPERLINK\(""x""\)",/);
   const list = [blePacket({ t: 1, name: 'tag', facts: { battery: '90' } }), blePacket({ t: 2, who: 'AA', name: 'x' }), blePacket({ t: 3 })]; for (const p of list) tally(by, p.who, p, true);
   const [b, a] = [...by.values()]; assert.deepEqual([a.name, a.seen, a.t, a.facts.battery, b.who], ['tag', 2, 3, '90', 'AA']);
   assert.match(toCsv([blePacket({ t: 1, name: 'tag', seen: 7 })]), /1970-01-01T00:00:01.000Z,7,ADV_IND,C0:DE:C0:FF:EE:01,tag,"maker Ruuvi, data 05",2426000000,-40.0,d6be/);
@@ -240,10 +243,12 @@ test('packet filters read like Wireshark\'s', async () => {
 });
 
 test('the waterfall keeps the time it is asked for, and every burst in it', async () => {
-  const { addRow, squeeze, WATERFALL_ROWS } = await js('plot/waterfall.js'), rows = [];
+  const { addRow, shareLines, WATERFALL_ROWS } = await js('plot/waterfall.js'), rows = [];
   for (let i = 0; i < 12 * 120; i++) addRow(rows, Float32Array.of(-90, i === 1000 ? -10 : -90), i * 1000 / 12, 60);
   assert.ok(rows.length <= WATERFALL_ROWS && rows.length > 500); const span = (rows[0].end - rows.at(-1).t) / 1000; assert.ok(span > 58 && span <= 61, span);
-  assert.equal(Math.max(...rows.map(r => r[1])), -10); const few = squeeze(rows, 50); assert.equal(few.length, 50); assert.equal(Math.max(...few.map(r => r[1])), -10);
+  assert.equal(Math.max(...rows.map(r => r[1])), -10); const few = shareLines(rows, 50); assert.ok(few.length > 40 && few.length <= 52, `${few.length}`); assert.ok(few.every((l, i) => l.from === (i ? few[i - 1].to : 0)) && few.at(-1).to === rows.length);       // every line once
+  const ends = few.slice(1, 40).map(l => rows[l.to - 1]); addRow(rows, Float32Array.of(-90, -90), 120500, 60); const now = new Set(shareLines(rows, 50).map(l => rows[l.to - 1])); assert.ok(ends.every(r => now.has(r)), 'they stay together');
+  addRow(rows, Float32Array.of(-90, -90), 121000, 600); assert.ok(rows.every((r, i) => !i || r.slot <= rows[i - 1].slot), 'another scale');
 });
 
 test('the constellation is enlarged only as far as the signal fits', async () => {

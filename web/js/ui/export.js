@@ -1,5 +1,6 @@
 // export.js — CSV, PNG, device screenshot.
 // SPDX-License-Identifier: GPL-2.0-only
+import { cssVar } from '../plot/common.js';
 
 export function download(name, blob) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
@@ -19,13 +20,7 @@ export function canvasPng(canvases, name) {
   const at = canvases.map(c => c.getBoundingClientRect()), dpr = canvases[0].width / at[0].width;
   const x0 = Math.min(...at.map(r => r.left)), y0 = Math.min(...at.map(r => r.top));
   const c = document.createElement('canvas'); c.width = Math.round((Math.max(...at.map(r => r.right)) - x0) * dpr); c.height = Math.round((Math.max(...at.map(r => r.bottom)) - y0) * dpr);
-  const ctx = c.getContext('2d'); ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--screen').trim() || '#111';
+  const ctx = c.getContext('2d'); ctx.fillStyle = cssVar('--screen');
   ctx.fillRect(0, 0, c.width, c.height); canvases.forEach((v, i) => ctx.drawImage(v, Math.round((at[i].left - x0) * dpr), Math.round((at[i].top - y0) * dpr)));
   c.toBlob(b => download(name, b), 'image/png');
-}
-
-export function rgbaToPngDownload({ width, height, rgba }, name) {
-  const c = document.createElement('canvas'); c.width = width; c.height = height;
-  const ctx = c.getContext('2d'); const img = ctx.createImageData(width, height); img.data.set(rgba); ctx.putImageData(img, 0, 0);
-  canvasPng(c, name);
 }

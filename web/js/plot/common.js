@@ -1,7 +1,11 @@
 // common.js — shared drawing helpers.
 // SPDX-License-Identifier: GPL-2.0-only
 
-export const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+// Asked for a dozen times in each frame, and it only changes with the theme
+const known = new Map();
+export function cssVar(n) { let v = known.get(n); if (v === undefined) known.set(n, v = getComputedStyle(document.documentElement).getPropertyValue(n).trim()); return v; }
+/** After the theme or the trace colours changed. */
+export const forgetColors = () => known.clear();
 
 /** Centred text, moved sideways if it would leave the canvas (W wide). */
 export function fillTextInside(ctx, text, x, y, W) { const h = ctx.measureText(text).width / 2 + 2; ctx.fillText(text, Math.min(W - h, Math.max(h, x)), y); }

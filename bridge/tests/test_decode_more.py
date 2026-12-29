@@ -68,7 +68,7 @@ def hdlc(data: bytes) -> list[int]:
 
 def test_checksums_have_the_published_check_values() -> None:
     assert narrow.crc_x25(b"123456789") == 0x906E
-    assert acars.crc(b"123456789") == 0x2189                    # CRC-16/KERMIT
+    assert narrow.crc_ccitt(b"123456789") == 0x2189                    # CRC-16/KERMIT
     assert zigbee._crc(b"123456789" + (0x2189).to_bytes(2, "little")) == 0
 
 

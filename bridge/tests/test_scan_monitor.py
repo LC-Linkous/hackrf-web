@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -15,10 +16,12 @@ from sdr_dsp.core import design_lowpass
 from sdr_dsp.stream import StreamingDecimator, StreamingFIR
 
 from hackrf_web.channel import Thin
-from hackrf_web.monitor import BurstFinder
+from hackrf_web.decode import DECODERS
+from hackrf_web.monitor import BurstFinder, Monitor
 from hackrf_web.packetlog import PacketLog, Seen
 from hackrf_web.pipeline import BLOCK
 from hackrf_web.scan import ChannelScan
+from hackrf_web.worker import BlockWorker
 
 SPAN = {"mode": "iq", "center": 100.6e6, "sample_rate": 8e6}
 FM = {"f_min": 97.1e6, "f_max": 104.1e6, "step": 0.2e6, "stay": 0.4}
@@ -196,6 +199,66 @@ def test_monitor_keeps_to_its_range(client: Client) -> None:
     assert [round(b["freq"] / 1e6) for b in got] == [917]
 
 
+def test_a_full_band_is_found_the_same_way_as_bursts() -> None:
+    # stations that are on all the time, one that begins, one that ends, and short bursts
+    rng, rate, blocks = np.random.default_rng(4), 8e6, 160
+    t = np.arange(blocks * BLOCK) / rate
+    iq = noise(len(t), 0.002)
+    for f in (-3e6, -2e6, 0.5e6, 2.2e6):
+        wobble = np.cumsum(np.repeat(rng.standard_normal(len(t) // 64), 64)) / rate * 3e4
+        iq += (0.05 * np.exp(2j * np.pi * (f * t + wobble))).astype(np.complex64)
+    iq[: 70 * BLOCK + 1000] += (0.05 * np.exp(2j * np.pi * 3e6 * t[: 70 * BLOCK + 1000]))
+    burst = slice(40 * BLOCK + 9000, 40 * BLOCK + 9000 + int(0.004 * rate))
+    iq[burst] += (0.05 * np.exp(-2j * np.pi * 1e6 * t[burst])).astype(np.complex64)
+    f = BurstFinder(rate, 100e6, 12, 0.005)
+    got = [b for k, x in enumerate(iq.reshape(-1, BLOCK)) for b in f.block(k, x)
+           if b["level"] > -40]                     # the rest is noise
+    steady = sorted(round(b["freq"] / 1e6, 1) for b in got if b["steady"])
+    assert steady == [97, 98, 100.5, 102.2]
+    ended = [b for b in got if not b["steady"] and b["seconds"] > 0.1]
+    assert [round(b["freq"] / 1e6, 1) for b in ended] == [103]
+    assert ended[0]["seconds"] == pytest.approx((70 * BLOCK + 1000) / rate, abs=0.001)
+    short = [b for b in got if b["seconds"] < 0.1]
+    assert [round(b["freq"] / 1e6, 1) for b in short] == [99]
+    assert short[0]["seconds"] == pytest.approx(0.004, abs=0.0006)
+    assert all(-27 < b["level"] < -25 for b in got)
+
+
+def test_times_go_on_when_blocks_are_lost(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    class Counts:                                   # a decoder that only counts its samples
+        bad, given = 0, 0
+
+        def __init__(self, *_: Any) -> None:
+            pass
+
+        def block(self, number: int, iq: np.ndarray) -> list[dict[str, Any]]:
+            self.given += 1
+            return [{"at": (self.given - 1) * BLOCK / 8e6, **found(), "raw": f"{number:04x}"}]
+
+    monkeypatch.setitem(DECODERS, "ble", Counts)    # type: ignore[arg-type]
+    told: list[dict[str, Any]] = []
+    want = {"decode": "ble", "log": False}
+    mon = Monitor(8e6, 1e8, want, folder=str(tmp_path), tell=lambda k, d: told.append(d),
+                  fail=lambda e: None, clock=lambda: 1000.0)
+    for number in (0, 1, 5, 6, 9):
+        mon._block(number, np.zeros(1))
+    assert [round((p["t"] - 1000) * 8e6 / BLOCK) for p in mon._waiting] == [0, 1, 5, 6, 9]
+    mon.stop()
+
+
+def test_a_worker_that_ends_keeps_nothing() -> None:
+    gate = threading.Event()
+    w = BlockWorker("x", 8e6, lambda n, b: gate.wait(5) and None, lambda e: None)
+    w.start()
+    for _ in range(80):
+        w.push(np.zeros(BLOCK, np.complex64))
+    assert w.lost and w._blocks.qsize() > 50
+    w.stop()
+    gate.set()
+    w.join(2)
+    assert w._blocks.empty()
+
+
 def test_the_log_has_every_burst(client: Client) -> None:
     client.result("session.start", {**SPAN, "center": 914e6})
     path = client.result("monitor.start", {"log": True})["log"]["path"]
@@ -273,6 +336,12 @@ def test_a_log_goes_on_where_the_last_one_ended(client: Client, tmp_path: Path) 
     b.close()
     assert b.path == a.path and b.count == 3
     assert len(Path(a.path).read_text().splitlines()) == 4          # with one line of names
+    quiet = PacketLog(str(tmp_path), "ble", b)      # a turn in which nothing came
+    quiet.close()
+    later = PacketLog(str(tmp_path), "ble", quiet)
+    later.write([found()])
+    later.close()
+    assert later.path == a.path and later.count == 4
     Path(a.path).unlink()
     c = PacketLog(str(tmp_path), "ble", b)
     c.write([found()])

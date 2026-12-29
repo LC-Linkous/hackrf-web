@@ -70,6 +70,17 @@ def down(rate: float, factor: int, passband: float, stop: float) -> list[Step]:
     return [Thin(taps, factor)] if factor > 1 else [StreamingFIR(taps)]
 
 
+def narrow_down(rate: float, factor: int, passband: float) -> list[Step]:
+    """Keep every factor-th sample, in two steps: the first sees all of them, so it is short."""
+    first = max(k for k in range(1, max(1, factor // 8) + 1) if factor % k == 0)
+    steps: list[Step] = []
+    for part in (first, factor // first):
+        if part > 1:
+            rate /= part
+            steps += down(rate * part, part, passband, rate - passband)
+    return steps
+
+
 class Channel:
     """Blocks of the span in, samples of one channel out, without seams.
 
@@ -81,12 +92,7 @@ class Channel:
                  stop: float) -> None:
         self.rate = rate / factor
         self._oscillator = oscillator(rate, offset)
-        self._steps: list[Step] = []
-        first = max(k for k in range(1, max(1, factor // 8) + 1) if factor % k == 0)
-        for part in (first, factor // first):
-            if part > 1:
-                rate /= part
-                self._steps += down(rate * part, part, passband, rate - passband)
+        self._steps = narrow_down(rate, factor, passband)
         self._steps += down(self.rate, 1, passband, stop)[:1]
 
     def __call__(self, block: np.ndarray) -> np.ndarray:

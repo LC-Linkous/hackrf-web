@@ -48,9 +48,14 @@ class BlockWorker:
         except queue.Full:
             pass
 
+    @property
+    def here(self) -> bool:
+        """Is this the worker's own thread?"""
+        return self._thread is threading.current_thread()
+
     def join(self, timeout: float) -> None:
         """Wait for the block it is at. Never from its own thread."""
-        if self._thread is not threading.current_thread() and self._thread.is_alive():
+        if not self.here and self._thread.is_alive():
             self._thread.join(timeout)
 
     def _work(self) -> None:
@@ -63,3 +68,9 @@ class BlockWorker:
         except Exception as e:
             self.ended.set()
             self._fail(e)
+        finally:                                    # half a second of samples is 80 MB at 20 Msps
+            while True:
+                try:
+                    self._blocks.get_nowait()
+                except queue.Empty:
+                    break

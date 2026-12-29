@@ -636,6 +636,8 @@ class SessionManager:
                                           moved=self._scan_moved,
                                           send=lambda data: self.send_to(owner, data))
                 self._listen_owner, self._listening = owner, True
+        if getattr(owner, "gone", False):           # the page closed while this was waiting
+            self.left(owner)
         d = self.audio_status()
         self.emit("audio", d)
         return d
@@ -688,6 +690,8 @@ class SessionManager:
             self.emit("audio", {"on": False})
 
     def _listening_failed(self, e: Exception) -> None:
+        if self._listener is None or not self._listener.worker.here:
+            return                                  # it was replaced meanwhile
         self._log(f"listening stopped: {type(e).__name__}: {e}", "error")
         self._end_listening()
 
@@ -744,6 +748,8 @@ class SessionManager:
         return {"on": False}
 
     def _monitor_failed(self, e: Exception) -> None:
+        if self._monitor is None or not self._monitor.worker.here:
+            return                                  # it was replaced meanwhile
         self._log(f"monitoring stopped: {type(e).__name__}: {e}", "error")
         self.monitor_stop()
 

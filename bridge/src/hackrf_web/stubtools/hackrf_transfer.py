@@ -143,9 +143,9 @@ def main() -> None:
     if (args.rx is None) == (args.cw is None):
         ap.error("this stub needs either -r (receive) or -c (tone)")
     open_board(args)
-    unplug = Unplug("hackrf_transfer")
 
     if args.cw is not None:
+        unplug = Unplug("hackrf_transfer")
         if not 0 <= args.cw <= 127:
             ap.error("the amplitude must be 0 to 127")
         on_interrupt(lambda: None)
@@ -169,6 +169,8 @@ def main() -> None:
     total = None if args.count is None else 2 * args.count
     recording = os.environ.get("HACKRF_WEB_STUB_REPLAY")
     if recording:
+        unplug = Unplug("hackrf_transfer")
+
         def count(n: int) -> None:
             nonlocal sent
             sent += n
@@ -178,6 +180,7 @@ def main() -> None:
     off_loop, on_loop = (memoryview(b) for b in synth(
         args.freq, args.rate, lna=32 if args.l is None else args.l,
         vga=28 if args.g is None else args.g, amp=bool(args.a)))
+    unplug = Unplug("hackrf_transfer")              # its clock starts with the samples
     pos, t0, clocked = 0, time.monotonic(), 0
     while total is None or sent < total:
         unplug.check()

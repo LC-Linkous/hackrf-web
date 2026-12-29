@@ -54,7 +54,6 @@ table.markers th, table.markers td { text-align: right; padding: 3px 4px; border
 table.markers th { color: var(--ink-2); font-weight: 500; font-family: var(--font); }
 table.markers td:first-child, table.markers th:first-child { text-align: left; }
 table.markers button { border: none; background: none; color: var(--ink-3); padding: 0 4px; }
-.markers-wrap { overflow-x: auto; }
 table.signals th button { padding: 0; color: inherit; font: inherit; font-family: var(--font); cursor: pointer; } table.signals th button:hover { color: var(--ink); }
 table.signals td:nth-child(7), table.signals th:nth-child(7) { text-align: left; font-family: var(--font); padding-left: 14px; } table.signals td.tools { display: table-cell; } table.signals td.tools .btn { margin-left: 4px; }
 table.signals td .btn { border: 1px solid var(--edge); color: var(--ink); padding: 1px 7px; font-family: var(--font); } table.signals td .btn:disabled { color: var(--ink-3); }
@@ -66,7 +65,6 @@ table.stations td, table.stations th { text-align: left; } table.stations td.too
 .turns { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: .85rem; color: var(--ink-2); } .turn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--edge); border-radius: 12px; color: var(--ink); } .turn small { color: var(--ink-2); } .turn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); } .turn select { padding: 0 2px; font-size: .8rem; border: none; background: none; } .turn button { border: none; background: none; padding: 0; color: var(--ink-3); }
 table.signals tr.new { background: color-mix(in srgb, var(--err) 14%, transparent); } table.signals tr.new td:nth-child(8) { font-weight: 700; }
 
-.diag-out { font-family: var(--mono); font-size: .78rem; line-height: 1.4; background: var(--screen); border: 1px solid var(--edge); border-radius: var(--radius); padding: 8px 10px; max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: var(--ink-2); margin-top: 10px; }
 .palette-swatch { display: block; height: 10px; border-radius: 3px; margin-top: 6px; border: 1px solid var(--edge); }
 code { font-family: var(--mono); font-size: .9em; background: var(--screen); border: 1px solid var(--edge); padding: 0 4px; border-radius: 3px; }
 

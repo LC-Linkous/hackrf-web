@@ -1,9 +1,9 @@
 // stationlist.js — the Stations tab at the bottom.
 // SPDX-License-Identifier: GPL-2.0-only
 import { fmtHzExact } from '../sa.js';
+import { h } from './dom.js';
 
 const HEADS = ['Name', 'Frequency', 'Kind', 'Squelch', 'When scanning', ''], KINDS = { wfm: 'FM radio', nfm: 'Narrow FM', am: 'AM' };
-function h(tag, props, ...kids) { const el = Object.assign(document.createElement(tag), props); el.append(...kids); return el; }
 
 /** listen(station); canListen() ; onChange() after anything was changed here. */
 export function createStationList({ table, note }, stations, { listen, canListen, onChange }) {

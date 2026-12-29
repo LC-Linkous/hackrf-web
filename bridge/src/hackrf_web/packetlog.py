@@ -12,10 +12,13 @@ import os
 import re
 import shutil
 import time
+from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, TextIO
 
-MOST_KEYS = 200_000             # different packets that are counted at a time
+from .files import create
+
+MOST_KEYS = 100_000             # different packets that are counted at a time
 KEEP_FREE = 1_000_000_000       # bytes left on the disk
 NEW_TIME = ("wifi",)            # each copy has the time in it, so the bytes never repeat
 
@@ -31,7 +34,7 @@ def logs(folder: str) -> list[dict[str, Any]]:
     for entry in os.scandir(folder) if os.path.isdir(folder) else ():
         m = NAME.fullmatch(entry.name)
         if m and entry.is_file(follow_symlinks=False):
-            stat = entry.stat()
+            stat = os.stat(entry.path)          # entry.stat() can be stale on Windows
             out.append({"name": entry.name, "decode": m[1], "bytes": stat.st_size,
                         "t": stat.st_mtime})
     return sorted(out, key=lambda a: -a["t"])
@@ -52,7 +55,7 @@ class Seen:
 
     def __init__(self, decode: str) -> None:
         self._words = decode in NEW_TIME
-        self._counts: dict[tuple[str, str], int] = {}
+        self._counts: OrderedDict[tuple[str, str], int] = OrderedDict()
 
     def __call__(self, p: dict[str, Any]) -> int:
         what = p["raw"] if p["raw"] and not self._words else f"{p['type']}|{p['name']}|{p['info']}"
@@ -60,7 +63,7 @@ class Seen:
         count = self._counts.pop(key, 0) + 1        # back in at the end: the oldest is first
         self._counts[key] = count
         if len(self._counts) > MOST_KEYS:
-            del self._counts[next(iter(self._counts))]
+            self._counts.popitem(last=False)
         return count
 
 
@@ -76,7 +79,9 @@ class PacketLog:
         self._stem, self.path = stem, stem + ".csv"
         self.count = 0
         self.made = False                           # is there a file?
-        self._after = after
+        # A turn without a packet made no file: go on in the one before it
+        self._after: PacketLog | None = (
+            after if after is None or after.made else after._after)
         self.problem = ""                           # why it ended, if it did
         self._file: TextIO | None = None
         self._over = False
@@ -86,16 +91,8 @@ class PacketLog:
         if old is not None and old.made and os.path.exists(old.path):
             self.path, self.count, self.made = old.path, old.count, True
             return open(self.path, "a", newline="", encoding="utf-8")
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        n = 1
-        while True:                                 # never overwrite one
-            try:
-                f = open(self.path, "x", newline="", encoding="utf-8")
-                break
-            except FileExistsError:
-                n += 1
-                self.path = f"{self._stem}-{n}.csv"
-        self.made = True
+        f: TextIO = create(self._stem, ".csv", "x", newline="", encoding="utf-8")
+        self.path, self.made = f.name, True
         csv.writer(f).writerow(BURSTS if self.bursts else PACKETS)
         return f
 

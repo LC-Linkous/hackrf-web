@@ -13,6 +13,8 @@ import numpy as np
 from hackrfpy import encode_iq
 from hackrfpy.sigmf import write_sigmf_meta
 
+from .files import create
+
 
 class Recorder:
     def __init__(self, folder: str, settings: dict[str, Any], max_seconds: float) -> None:
@@ -23,16 +25,8 @@ class Recorder:
         self.start_time: datetime | None = None
         self._limit = int(max_seconds * self.sample_rate)
         self._lock = threading.Lock()               # a write against a close
-        os.makedirs(folder, exist_ok=True)
-        stem = os.path.join(folder, time.strftime("hackrf-%Y-%m-%d-%H-%M-%S"))
-        n = 1
-        while True:                                 # never overwrite one
-            self.path = stem + (f"-{n}" if n > 1 else "") + ".iq"
-            try:
-                self._fh = open(self.path, "xb")
-                break
-            except FileExistsError:
-                n += 1
+        self._fh = create(os.path.join(folder, time.strftime("hackrf-%Y-%m-%d-%H-%M-%S")), ".iq")
+        self.path: str = self._fh.name
 
     def write(self, block: np.ndarray) -> None:
         with self._lock:

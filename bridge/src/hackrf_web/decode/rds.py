@@ -48,7 +48,6 @@ class Groups:
         self._text = [" "] * 64
         self._flag = -1
         self._pi: Counter[int] = Counter()
-        self.groups = 0
         self.facts: dict[str, str] = {}
 
     def bit(self, b: int) -> None:
@@ -82,7 +81,6 @@ class Groups:
             self._pi[g["A"]] += 1
         if "B" not in g:
             return
-        self.groups += 1
         kind, second = g["B"] >> 12, g["B"] >> 11 & 1
         if self._pi:
             pi = self._pi.most_common(1)[0][0]
@@ -94,6 +92,8 @@ class Groups:
             self._name[at:at + 2] = [_letter(g["D"] >> 8), _letter(g["D"] & 255)]
             if at == 6:
                 name = "".join(self._name)
+                if len(self._names) > 100:          # mostly errors by now
+                    self._names.clear()
                 self._names[name] += 1
                 if self._names[name] >= 2:          # twice the same: no error in it
                     self.facts["name"] = name.strip()

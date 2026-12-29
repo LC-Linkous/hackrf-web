@@ -11,12 +11,12 @@ import { drawMarkerGlyph, fillTextInside, cssVar } from './common.js';
  * channel: { lo, hi } in Hz, the part being listened to.
  * Returns a geometry object for hit-testing.
  */
-export function renderSpectrum(ctx, W, H, sweep, layers, held, markers, hover, overlay, range, unit = 'dBFS', channel = null) {
+export function renderSpectrum(ctx, W, H, sweep, layers, held, markers, overlay, range, unit = 'dBFS', channel = null) {
   const pad = { l: 58, r: 16, t: 14, b: 40 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
   const [y0, y1] = range;
   const sx = f => pad.l + (f - sweep.start) / (sweep.stop - sweep.start) * pw;
   const sy = y => pad.t + ph - (clamp(y, y0, y1) - y0) / (y1 - y0) * ph;
-  const geom = { sx, sy, pad, pw, ph, fx: x => sweep.start + (x - pad.l) / pw * (sweep.stop - sweep.start), yOf: i => sweep.dbm[i] };
+  const geom = { sx, sy, pad, pw, ph, fx: x => sweep.start + (x - pad.l) / pw * (sweep.stop - sweep.start) };
 
   if (channel && channel.hi > sweep.start && channel.lo < sweep.stop) {
     const a = Math.max(pad.l, sx(channel.lo)), b = Math.min(pad.l + pw, sx(channel.hi));
@@ -56,6 +56,5 @@ export function renderSpectrum(ctx, W, H, sweep, layers, held, markers, hover, o
   traceAny(sweep.f, sweep.dbm, cssVar('--trace'), [], layers.avg ? 1 : 2);
 
   markers.forEach((mf, k) => { const i = nearestIndex(sweep.f, mf); drawMarkerGlyph(ctx, sx(sweep.f[i]), sy(sweep.dbm[i]), k + 1); });
-  if (hover != null) { const x = sx(sweep.f[hover]); ctx.strokeStyle = cssVar('--ink-3'); ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke(); ctx.setLineDash([]); }
   return geom;
 }

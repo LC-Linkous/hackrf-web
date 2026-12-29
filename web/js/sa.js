@@ -20,7 +20,7 @@ export function fmtHzTo(f, res) {
 }
 /** A frequency someone chose: exact to the hertz, without trailing zeros ("98.1 MHz"). */
 export const fmtHzExact = f => fmtHzTo(f, 1).replace(/(\.\d*?)0+ /, '$1 ').replace('. ', ' ');
-export const fmtDbm = (v, unit = "dBFS") => (Number.isFinite(v) ? v.toFixed(1) : "—") + " " + unit;
+
 
 export function nearestIndex(freqs, fHz) {
   let b = 0, bd = Infinity;
@@ -79,18 +79,6 @@ export const averageInto = (acc, cur, n) => { const a = 1 / n; for (let i = 0; i
 
 /** Median of the sweep — a cheap noise-floor estimate (what findPeaks uses). */
 export function noiseFloor(dbm) { const s = Float32Array.from(dbm).sort(); return s[s.length >> 1]; }
-
-/** Running median / mean, edge-padded, k odd. From tsapython's filtering_scan_artifacts.py. */
-export function medianFilter(x, k = 5) {
-  const n = x.length, h = k >> 1, out = new Float32Array(n), w = new Float32Array(k);
-  for (let i = 0; i < n; i++) { for (let j = 0; j < k; j++) w[j] = x[Math.min(n - 1, Math.max(0, i + j - h))]; out[i] = Float32Array.from(w).sort()[h]; }
-  return out;
-}
-export function meanFilter(x, k = 5) {
-  const n = x.length, h = k >> 1, out = new Float32Array(n);
-  for (let i = 0; i < n; i++) { let s = 0; for (let j = -h; j <= h; j++) s += x[Math.min(n - 1, Math.max(0, i + j))]; out[i] = s / k; }
-  return out;
-}
 
 /**
  * Parabolic interpolation of the peak at index i: fits a parabola through

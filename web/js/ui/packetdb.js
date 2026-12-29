@@ -2,7 +2,7 @@
 // Packets tab asks about them. No screen in here.
 // SPDX-License-Identifier: GPL-2.0-only
 import { compileFilter, clauses, fieldOf, sameField } from './packetfilter.js';
-import { sameKey, fmtLength } from './packets.js';
+import { sameKey, fmtLength, cell } from './packets.js';
 
 export const PROTOCOLS = { ble: 'BLE', wifi: 'Wi-Fi', zigbee: 'Zigbee', lora: 'LoRa', fobs: 'Fobs', adsb: 'ADS-B', acars: 'ACARS', ais: 'AIS', same: 'SAME', sonde: 'RS41', aprs: 'APRS', meteor: 'Meteor', pager: 'Pager', bursts: 'Burst' };
 const PLACE = 25e3, DISTINCT = 60, SENDERS = 100000;
@@ -119,7 +119,6 @@ export function hexLines(raw, wide = 16) {
   for (let i = 0; i < bytes.length; i += wide) { const part = bytes.slice(i, i + wide); out.push([i.toString(16).padStart(4, '0'), part.join(' '), part.map(h => { const c = parseInt(h, 16); return c >= 32 && c < 127 ? String.fromCharCode(c) : '·'; }).join('')]); }
   return out;
 }
-const cell = x => { x = String(x ?? ''); if (/^[=+@]/.test(x) || /^-(?![\d.])/.test(x)) x = "'" + x; return /[",\n]/.test(x) ? `"${x.replaceAll('"', '""')}"` : x; };     // a name from the air must not become a formula
 /** Rows as CSV: the fields every packet has, then every fact in a column of its own. */
 export function exportCsv(rows) {
   const facts = [...new Set(rows.flatMap(p => Object.keys(p.facts)))], label = rows.some(p => p.label), bursts = rows.some(p => p.width != null);

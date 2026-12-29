@@ -2,6 +2,7 @@ name: bridge
 
 on:
   push:
+    branches: [main]                # a branch is tested by its pull request
     # Some tests read PROTOCOL.md and the page, so almost anything can break them.
     paths-ignore: ['docs/**', 'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md']
   pull_request:
@@ -12,11 +13,12 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ['3.11', '3.12']
+        python: ['3.11', '3.14']    # the oldest that is allowed, and what uv installs today
     defaults:
       run:
         working-directory: bridge
@@ -38,9 +40,11 @@ jobs:
         run: uv sync --locked
 
       - name: Lint
+        if: matrix.os == 'ubuntu-latest'
         run: uv run ruff check
 
       - name: Type check
+        if: matrix.os == 'ubuntu-latest'
         run: uv run mypy
 
       - name: Tests
@@ -62,6 +66,7 @@ jobs:
     # building it proves the page bundling still works.
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v5
