@@ -11,6 +11,7 @@ whose checksum was wrong. A packet is a dict:
     info    one line of what it says
     facts   the same as {name: value}, to add up what is known of a sender
     freq    Hz        level   dBFS        raw   hex, as it was on the air
+    picture only from satellites: 8 lines of one channel, see PROTOCOL.md
 
 The filters and demodulators are sdr_dsp's. What is here is the protocols.
 """
@@ -26,9 +27,13 @@ from .adsb import AdsbDecoder
 from .ais import AisDecoder
 from .aprs import AprsDecoder
 from .ble import BleDecoder
+from .fobs import FobDecoder
 from .lora import LoraDecoder
+from .lrpt import LrptDecoder
+from .pager import PagerDecoder
 from .rs41 import SondeDecoder
 from .same import SameDecoder
+from .wifi import WifiDecoder
 from .zigbee import ZigbeeDecoder
 
 
@@ -41,10 +46,12 @@ class Decoder(Protocol):
 
 class MakeDecoder(Protocol):
     def __call__(self, rate: float, center: float, want: dict[str, Any]) -> Decoder:
-        """want: `freq` in Hz or None; for LoRa also `width` in Hz, and `sf`, 0 for any."""
+        """want: `freq` in Hz or None; for LoRa also `width` in Hz, and `sf`, 0 for any;
+        for pagers `text`, whether to tell what they say."""
 
 
 DECODERS: dict[str, MakeDecoder] = {
     "ble": BleDecoder, "adsb": AdsbDecoder, "ais": AisDecoder, "acars": AcarsDecoder,
     "aprs": AprsDecoder, "same": SameDecoder, "sonde": SondeDecoder, "lora": LoraDecoder,
-    "zigbee": ZigbeeDecoder}
+    "zigbee": ZigbeeDecoder, "wifi": WifiDecoder, "pager": PagerDecoder, "fobs": FobDecoder,
+    "meteor": LrptDecoder}

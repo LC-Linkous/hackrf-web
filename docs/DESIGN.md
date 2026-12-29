@@ -115,10 +115,20 @@ channel, telling two tones apart, and trying every bit phase at once instead of
 recovering a clock, which works because every packet has a checksum. What the page
 needs to know about each (where it is, how to tune) is in `ui/monitors.js`.
 
-**What they were checked against:** RS41, ACARS and RDS against real recordings; AIS and
+**What they were checked against:** RS41, ACARS, RDS, Wi-Fi
+(one beacon of each kind), POCSAG, FLEX (US and Dutch), fobs and sensors (67 recordings of
+rtl_433, 64 right) and Meteor-M N2 against real recordings; AIS and
 APRS against other people's decoders; LoRa against another encoder; Zigbee against
-the chip table of the standard; SAME against our own signal, in noise. Only a few
+the chip table of the standard; SAME against our own signal, in noise;
+the offset QPSK of Meteor-M N2-3 and N2-4 against real frames that we modulated. Only a few
 bytes of each are in the tests, because the recordings have other licences.
+
+**Privacy.** Decoders tell what is meant for everybody. Wi-Fi reads beacons only, pagers
+don't say what the message is unless `text` is on, and fobs leave out the rolling code.
+
+**Satellites** (`lrpt.py`) have no loops: each tenth of a second is measured by itself, and
+the phase is carried on from the last one. `viterbi.py` exists because sdr_dsp's decoder
+goes bit by bit, which is too slow for 72,000 of them a second.
 
 **Playing a recording** from the page uses a second `Board` that runs the stand-in
 tools, so the real board is not touched. For the moment in which the tool starts,
@@ -147,8 +157,8 @@ tried. Still to do: a recording, listening, scanning, the monitor and its decode
 
 **Then:** tag 0.3.0.
 
-**Next decoders,** by how soon they are worth it: Wi-Fi beacons, pagers,
-key fobs and sensors, Meteor-M weather pictures.
+**Next decoders,** if someone asks: fobs and tyre sensors that use FSK, other
+weather sensors, the 80,000 symbol mode of Meteor-M, 2.4 GHz remote controls.
 
 **Later, maybe:** stereo, single sideband, levels in dBm with a calibration file, transmit from
 a file, measuring how sweep and IQ levels relate, other boards (`HackRFSource` in

@@ -128,7 +128,7 @@ def test_monitor_lists_the_simulated_packets(client: Client) -> None:
     t0 = time.time()
     assert client.result("monitor.start") == {
         "on": True, "decode": "bursts", "above": 12, "gap_ms": 5, "freq": None,
-        "width": 250e3, "sf": 0}
+        "width": 250e3, "sf": 0, "text": False}
     got: list[Any] = []
     while len(got) < 30:
         d = client.wait_event(lambda e: e["event"] == "bursts")["data"]

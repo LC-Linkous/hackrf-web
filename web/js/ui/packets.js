@@ -35,18 +35,21 @@ export function toCsv(list, bursts) {
     : ['time_utc,type,from,name,says,freq_hz,level_dbfs,raw_hex', ...rows.map(p => [utc(p), p.type, p.who, p.name, p.info, Math.round(p.freq), p.level.toFixed(1), p.raw].map(quote).join())];
   return lines.join('\n') + '\n';
 }
-/** BLE packets as a capture file for Wireshark (link type 256, a 10-byte header before each packet). */
-export function toPcap(list) {
+/** Packets as a capture file for Wireshark. BLE is link type 256, with a 10-byte header before each; Wi-Fi is 105, without. */
+export function toPcap(list, kind = 'ble') {
+  const ble = kind === 'ble', extra = ble ? 10 : 0;
   const packets = [...list].reverse().map(p => ({ p, bytes: Uint8Array.from(p.raw.match(/../g), h => parseInt(h, 16)) }));
-  const out = new DataView(new ArrayBuffer(24 + packets.reduce((n, { bytes }) => n + 26 + bytes.length, 0))); let at = 24;
-  out.setUint32(0, 0xa1b2c3d4, true); out.setUint16(4, 2, true); out.setUint16(6, 4, true); out.setUint32(16, 65535, true); out.setUint32(20, 256, true);
+  const out = new DataView(new ArrayBuffer(24 + packets.reduce((n, { bytes }) => n + 16 + extra + bytes.length, 0))); let at = 24;
+  out.setUint32(0, 0xa1b2c3d4, true); out.setUint16(4, 2, true); out.setUint16(6, 4, true); out.setUint32(16, 65535, true); out.setUint32(20, ble ? 256 : 105, true);
   for (const { p, bytes } of packets) {
-    const us = Math.round(p.t * 1e6), size = 10 + bytes.length;
+    const us = Math.round(p.t * 1e6), size = extra + bytes.length;
     out.setUint32(at, Math.floor(us / 1e6), true); out.setUint32(at + 4, us % 1e6, true); out.setUint32(at + 8, size, true); out.setUint32(at + 12, size, true); at += 16;
-    out.setUint8(at, Math.round((p.freq - 2402e6) / 2e6));         // counted from 2402 MHz, not the BLE channel number
-    out.setUint32(at + 4, 0x8e89bed6, true);
-    out.setUint16(at + 8, 0x0001 | 0x0010 | 0x0400 | 0x0800, true);  // whitening undone, that address is right, checksum checked and good
-    new Uint8Array(out.buffer).set(bytes, at + 10); at += size;
+    if (ble) {
+      out.setUint8(at, Math.round((p.freq - 2402e6) / 2e6));         // counted from 2402 MHz, not the BLE channel number
+      out.setUint32(at + 4, 0x8e89bed6, true);
+      out.setUint16(at + 8, 0x0001 | 0x0010 | 0x0400 | 0x0800, true);  // whitening undone, that address is right, checksum checked and good
+    }
+    new Uint8Array(out.buffer).set(bytes, at + extra); at += size;
   }
   return out.buffer;
 }
@@ -68,7 +71,7 @@ export function createPackets({ table, scroller, note }, nameOf, onPick) {
     const s = store(), view = kind === 'bursts' ? 'bursts' : bySender ? 'senders' : 'packets', list = found(), who = view === 'bursts' ? [] : senders(list);
     const slow = s.lost > 20 ? ' This computer is too slow for all of them: choose a lower sample rate.' : '';
     note.textContent = !s.total ? (kind === 'bursts' ? 'Start the Monitor to list every burst in the span.' : 'Nothing decoded yet.') : view === 'bursts' ? `${s.total} bursts. Most at ${busiest(list).map(g => `${fmtHzTo(g.freq, 1e4)} (${g.count})`).join(', ')}.${slow}`
-      : `${s.total} packets, ${s.bad} more with a wrong checksum.${filter ? ` ${list.length} match the filter.` : ''} ${who.length} sender${who.length === 1 ? '' : 's'}.${slow}`;
+      : `${s.total} packet${s.total === 1 ? '' : 's'}, ${s.bad} more with a wrong checksum.${filter ? ` ${list.length} match the filter.` : ''} ${who.length} sender${who.length === 1 ? '' : 's'}.${slow}`;
     if (scroller.scrollTop >= 4 && view === drawn) return;          // someone is reading further down: hold still
     if (view !== drawn) { drawn = view; body.replaceChildren(); table.tHead.rows[0].replaceChildren(...HEADS[view].map(t => { const th = document.createElement('th'); th.textContent = t; return th; })); table.className = `markers bursts ${view}`; }
     shown = (view === 'senders' ? who : list).slice(0, SHOW);
@@ -87,6 +90,6 @@ export function createPackets({ table, scroller, note }, nameOf, onPick) {
     clear() { stores[kind] = empty(); scroller.scrollTop = 0; render(); },
     get count() { return store().list.length; }, get kind() { return kind; },
     csv: () => new Blob([toCsv(found(), kind === 'bursts')], { type: 'text/csv' }),
-    pcap: () => new Blob([toPcap(found())], { type: 'application/vnd.tcpdump.pcap' }),
+    pcap: () => new Blob([toPcap(found(), kind)], { type: 'application/vnd.tcpdump.pcap' }),
   };
 }

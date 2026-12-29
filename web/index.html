@@ -262,12 +262,14 @@ uv run hackrf-web</pre>
           </div>
           <div class="group" id="monitorFields" hidden>
             <div class="field"><label for="decodeSel">Look for</label><select id="decodeSel"><option value="bursts">any burst</option>
-              <optgroup label="Devices"><option value="ble">Bluetooth LE advertisements</option><option value="lora">LoRa: Meshtastic, LoRaWAN</option><option value="zigbee">Zigbee and Thread</option></optgroup>
+              <optgroup label="Devices"><option value="ble">Bluetooth LE advertisements</option><option value="wifi">Wi-Fi networks (beacons)</option><option value="fobs">key fobs and weather sensors</option><option value="lora">LoRa: Meshtastic, LoRaWAN</option><option value="zigbee">Zigbee and Thread</option></optgroup>
               <optgroup label="Aircraft and ships"><option value="adsb">aircraft positions (ADS-B)</option><option value="acars">aircraft messages (ACARS)</option><option value="ais">ships (AIS)</option></optgroup>
-              <optgroup label="Weather and amateur radio"><option value="same">NOAA weather alerts (SAME)</option><option value="sonde">weather balloons (RS41)</option><option value="aprs">amateur positions (APRS)</option></optgroup></select></div>
+              <optgroup label="Weather and amateur radio"><option value="same">NOAA weather alerts (SAME)</option><option value="meteor">satellite pictures (Meteor-M)</option><option value="sonde">weather balloons (RS41)</option><option value="aprs">amateur positions (APRS)</option></optgroup>
+              <option value="pager">pagers (POCSAG, FLEX)</option></select></div>
             <div class="field" id="chanField" hidden><label for="monChannel">Channel</label><select id="monChannel"></select></div>
             <div class="field num" id="freqField" hidden><label for="monFreq">Frequency (MHz)</label><input type="number" id="monFreq" value="403" min="1" step="any"></div>
             <div class="field" id="widthField" hidden><label for="loraWidth">Bandwidth</label><select id="loraWidth"><option value="125000">125 kHz</option><option value="250000" selected>250 kHz</option><option value="500000">500 kHz</option></select></div>
+            <label class="check" id="textField" title="Messages on pagers are private. In the US, reading other people's is generally against federal law." hidden><input type="checkbox" id="pagerText"> Show what they say (only if you may read it)</label>
             <div class="field num" data-bursts><label for="above">Above the noise (dB)</label><input type="number" id="above" value="12" min="6" max="60" step="1"></div>
             <div class="field num" data-bursts><label for="gapMs" title="Pauses shorter than this belong to the same burst">Join pauses up to (ms)</label><input type="number" id="gapMs" value="5" min="0.5" max="500" step="1"></div>
             <p class="hint" id="monitorText"></p>
@@ -302,6 +304,7 @@ uv run hackrf-web</pre>
       <div class="dock-bar">
         <button type="button" class="btn small" data-dock="markers" aria-expanded="false" aria-controls="markersPanel">Markers <span id="markerCount"></span></button>
         <button type="button" class="btn small" data-dock="bursts" aria-expanded="false" aria-controls="burstsPanel">Packets <span id="burstCount"></span></button>
+        <button type="button" class="btn small" id="pictureTab" data-dock="picture" aria-expanded="false" aria-controls="picturePanel" hidden>Picture</button>
         <button type="button" class="btn small" data-dock="console" aria-expanded="false" aria-controls="console">Console <span class="count" id="conErrors" hidden></span></button>
         <span class="hint" id="markerStatus" role="status"></span>
         <span class="spacer"></span>
@@ -320,6 +323,12 @@ uv run hackrf-web</pre>
           <button class="btn small" id="burstsCsv" type="button" title="What is in the list, after the filter">Save CSV</button>
           <button class="btn small" id="packetsPcap" type="button" title="For Wireshark, after the filter" hidden>Save PCAP</button>
           <button class="btn small" id="burstsClear" type="button">Clear</button>
+        </div>
+        <div class="tools" data-for="picture" hidden>
+          <select id="picturePass" aria-label="Which pass"></select>
+          <select id="pictureView" aria-label="What to show"></select>
+          <button class="btn small" id="pictureTurn" type="button" aria-pressed="false" title="Passes that go north come out upside down">Turn round</button>
+          <button class="btn small" id="pictureSave" type="button">Save PNG</button>
         </div>
         <div class="tools" data-for="console" hidden>
           <select id="conDlMode" aria-label="What to download"><option value="full">calls + replies</option><option value="cmd">calls only</option></select>
@@ -342,6 +351,10 @@ uv run hackrf-web</pre>
           <thead><tr></tr></thead>
           <tbody id="burstsBody"></tbody>
         </table>
+      </div>
+      <div class="dock-body picture" id="picturePanel" hidden>
+        <p class="hint" id="pictureNote"></p>
+        <canvas id="pictureCanvas" width="1568" height="1" role="img" aria-label="Picture from the satellite" hidden></canvas>
       </div>
       <div class="dock-body console" id="console" hidden>
         <div class="log" id="log"></div>

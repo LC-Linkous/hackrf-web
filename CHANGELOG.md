@@ -2,6 +2,14 @@
 
 ## Unreleased — toward v0.3.0
 
+### Wi-Fi, pagers, key fobs and pictures from satellites
+
+- **Added:** the Monitor decodes Wi-Fi beacons, pagers (POCSAG, FLEX), key fobs, four
+  families of weather sensors, and pictures from the Meteor-M satellites.
+- **Added:** *Picture* at the bottom, with colour or single channels, and PNG to save.
+- **Added:** Wi-Fi beacons can be saved for Wireshark.
+- **Protocol:** `text` in `monitor.start`, `picture` in the packets of satellites.
+
 ### More to decode
 
 - **Added:** *Listen* shows the names and texts of FM stations (RDS).

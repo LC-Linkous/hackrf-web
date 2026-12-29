@@ -679,7 +679,8 @@ class SessionManager:
         want = {"decode": decode, "above": number(p, "above", 6, 60, 12),
                 "gap_ms": number(p, "gap_ms", 0.5, 500, 5),
                 "freq": None if p.get("freq") is None else number(p, "freq", *FREQ),
-                "width": number(p, "width", 125e3, 500e3, 250e3), "sf": integer(p, "sf", 0, 12, 0)}
+                "width": number(p, "width", 125e3, 500e3, 250e3), "sf": integer(p, "sf", 0, 12, 0),
+                "text": switch(p, "text")}
         if want["width"] not in (125e3, 250e3, 500e3) or 0 < want["sf"] < 7:
             raise BridgeError("bad_request", "LoRa: width is 125, 250 or 500 kHz, sf is 7 to 12 "
                                              "or 0 for any")

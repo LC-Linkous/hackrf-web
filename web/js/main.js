@@ -22,7 +22,8 @@ import { describeAutoGain, describeHealth } from './ui/health.js';
 import { sigmfArchive } from './ui/sigmf.js';
 import { showMenu } from './ui/menu.js';
 import { createPackets } from './ui/packets.js';
-import { MONITORS, channelsOf, usualFreq } from './ui/monitors.js';
+import { createPicture } from './ui/picture.js';
+import { MONITORS, channelsOf, mustMove, usualFreq } from './ui/monitors.js';
 import { RANGES, scanWindows } from './ui/scanplan.js';
 import { createPlayer } from './ui/player.js';
 import { initAbout } from './ui/about.js';
@@ -73,6 +74,7 @@ const sidebar = initSidebar($('sidebar'));
 const con = initConsole({ log: $('log'), form: $('sendForm'), input: $('sendInput'), clearBtn: $('conClear'), copyBtn: $('conCopy'), dlBtn: $('conDl'), dlMode: $('conDlMode') }, sendManual,
   () => { if (dock.open !== 'console') { state.conErrors++; refreshDock(); } });
 const bursts = createPackets({ table: $('burstsTable'), scroller: $('burstsPanel'), note: $('burstsNote') }, f => bandsAt(state.bands, settings.region, f)[0]?.name || '', f => addMarker(f));
+const picture = createPicture({ canvas: $('pictureCanvas'), passSel: $('picturePass'), viewSel: $('pictureView'), turn: $('pictureTurn'), note: $('pictureNote'), save: $('pictureSave') });
 const dock = initDock($('dock'), $('dockHandle'), tab => { if (tab === 'console') { state.conErrors = 0; con.focus(); } refreshDock(); });
 function refreshDock() { $('conErrors').hidden = !state.conErrors; $('conErrors').textContent = state.conErrors; $('markerCount').textContent = state.markers.length || ''; $('burstCount').textContent = bursts.count || ''; }
 const recorder = createRecorder(), player = createPlayer();
@@ -137,7 +139,7 @@ function refreshSessionUi() {
   ['presetSel', 'center', 'sampleRate', 'lna', 'vga', 'amp', 'scanBtn'].forEach(id => $(id).disabled = !!replay);
   showGains(); refreshPlayer();
   const decode = $('decodeSel').value; const m = MONITORS[decode], listed = !!m.channels, own = !listed || $('monChannel').value === '';
-  $('chanField').hidden = !listed; $('freqField').hidden = !(m.free && own); $('widthField').hidden = !(m.width && own); document.querySelectorAll('[data-bursts]').forEach(x => x.hidden = decode !== 'bursts');
+  $('chanField').hidden = !listed; $('freqField').hidden = !(m.free && own); $('widthField').hidden = !(m.width && own); $('textField').hidden = !m.text; document.querySelectorAll('[data-bursts]').forEach(x => x.hidden = decode !== 'bursts');
   for (const o of $('decodeSel').options) { o.disabled = on && o.value !== 'bursts' && !state.rf.has(o.value); o.hidden = !!MONITORS[o.value].regions && !MONITORS[o.value].regions.includes(settings.region); }
   $('modeSweep').disabled = on && !state.rf.has('sweep');
   $('dcBox').disabled = on && !state.rf.has('dc'); $('dcBox').title = $('dcBox').disabled ? (state.demo ? 'The demo shows frames as they were made.' : OLD_BRIDGE) : '';
@@ -256,20 +258,20 @@ async function moveMonitor() {
   try {
     if (m.rate && !replaying()) {
       const f = monitorFreq(), c = parseFloat($('center').value) * 1e6, rate = +$('sampleRate').value;
-      if (rate !== m.rate || Math.abs(c - f) > rate / 2 - 1.3e6 || Math.abs(c - f) < 0.3e6) { $('center').value = +((f + m.aside) / 1e6).toFixed(5); setSelect('sampleRate', m.rate); $('presetSel').value = ''; updateRbw(); }
+      if (mustMove($('decodeSel').value, f, c, rate)) { $('center').value = +((f + m.aside) / 1e6).toFixed(5); setSelect('sampleRate', m.rate); $('presetSel').value = ''; updateRbw(); }
     }
     refreshSessionUi(); if (state.monitor.on) await startMonitor();
   } catch (e) { fault(e.message); }
 }
-function showPacketTools() { const k = bursts.kind; $('packetTools').hidden = k === 'bursts'; $('packetsPcap').hidden = k !== 'ble'; }
-function monitorParams() { const above = +$('above').value, gap_ms = +$('gapMs').value; if (!(above >= 6 && above <= 60)) throw new Error('Monitor: 6 to 60 dB above the noise.'); if (!(gap_ms >= 0.5 && gap_ms <= 500)) throw new Error('Monitor: join pauses of 0.5 to 500 ms.'); const decode = $('decodeSel').value; return { decode, above, gap_ms, ...(MONITORS[decode].rate && { freq: monitorFreq() }), ...(MONITORS[decode].width && { width: +$('loraWidth').value }) }; }
+function showPacketTools() { const k = bursts.kind; $('packetTools').hidden = k === 'bursts'; $('packetsPcap').hidden = !['ble', 'wifi'].includes(k); $('pictureTab').hidden = !MONITORS[k].picture && !picture.lines; if ($('pictureTab').hidden && dock.open === 'picture') dock.show('bursts'); }
+function monitorParams() { const above = +$('above').value, gap_ms = +$('gapMs').value; if (!(above >= 6 && above <= 60)) throw new Error('Monitor: 6 to 60 dB above the noise.'); if (!(gap_ms >= 0.5 && gap_ms <= 500)) throw new Error('Monitor: join pauses of 0.5 to 500 ms.'); const decode = $('decodeSel').value; return { decode, above, gap_ms, ...(MONITORS[decode].rate && { freq: monitorFreq() }), ...(MONITORS[decode].width && { width: +$('loraWidth').value }), ...(MONITORS[decode].text && { text: $('pagerText').checked }) }; }
 async function startMonitor() {
   const rf = state.rf; if (!rf || state.busy) return;
   try {
     const p = monitorParams();
     if (state.session.state !== 'iq' || (state.applied !== formKey() && !state.iqRec)) await run(true);
     if (state.session.state !== 'iq') return;
-    state.monitor = await rf.monitor(p); bursts.show(p.decode); showPacketTools(); dock.show('bursts');
+    state.monitor = await rf.monitor(p); bursts.show(p.decode); showPacketTools(); dock.show(MONITORS[p.decode].picture ? 'picture' : 'bursts');
   } catch (e) { fault(e.message); }
   refreshSessionUi();
 }
@@ -434,7 +436,7 @@ function onEvent(name, data) {
     scanMoved(data); refreshSessionUi(); chart.dirty = true;
   }
   else if (name === 'monitor') { state.monitor = data; if (data.on && data.decode && data.decode !== $('decodeSel').value) { $('decodeSel').value = data.decode; $('monChannel').replaceChildren(...channelsOf(data.decode, settings.region).map(([name], i) => new Option(name, i))); if (data.freq) setMonitorFreq(data.freq); bursts.show(data.decode); showPacketTools(); } refreshSessionUi(); }
-  else if (name === 'bursts' || name === 'packets') { bursts.add(data); refreshDock(); }
+  else if (name === 'bursts' || name === 'packets') { if (data.packets?.some(p => p.picture)) { picture.add(data.packets); for (const p of data.packets) delete p.picture; } bursts.add(data); refreshDock(); }
   else if (name === 'tx' && data.on) { $('txStatus').textContent = `ON AIR — ${fmtHzExact(data.freq)} · ${data.seconds_left} s left`; }
 }
 function onFrame(fr) {
@@ -827,9 +829,9 @@ function fillRanges() { $('rangeSel').replaceChildren(new Option('your own', '')
 function chooseRange(kind = true) { const r = RANGES[settings.region][$('rangeSel').value]; if (!r) return; $('scanMin').value = r.f_min / 1e6; $('scanMax').value = r.f_max / 1e6; $('scanStep').value = String(r.step); if (kind) { $('listenMode').value = r.mode; tuningStep(); } refreshListen(); }
 $('rangeSel').addEventListener('change', () => chooseRange()); ['scanMin', 'scanMax', 'scanStep'].forEach(id => $(id).addEventListener('change', () => { $('rangeSel').value = ''; refreshListen(); })); fillRanges();
 ['above', 'gapMs'].forEach(id => $(id).addEventListener('change', () => { if (state.monitor.on) startMonitor(); }));
-$('burstsClear').addEventListener('click', () => { bursts.clear(); refreshDock(); }); $('burstsCsv').addEventListener('click', () => download(`hackrf-${bursts.kind}-${stamp()}.csv`, bursts.csv())); $('packetsPcap').addEventListener('click', () => download(`hackrf-ble-${stamp()}.pcap`, bursts.pcap()));
+$('burstsClear').addEventListener('click', () => { bursts.clear(); refreshDock(); }); $('burstsCsv').addEventListener('click', () => download(`hackrf-${bursts.kind}-${stamp()}.csv`, bursts.csv())); $('packetsPcap').addEventListener('click', () => download(`hackrf-${bursts.kind}-${stamp()}.pcap`, bursts.pcap()));
 $('packetFilter').addEventListener('input', () => { bursts.filter = $('packetFilter').value; }); $('bySender').addEventListener('click', () => { const on = $('bySender').getAttribute('aria-pressed') !== 'true'; $('bySender').setAttribute('aria-pressed', String(on)); bursts.bySender = on; });
-$('decodeSel').addEventListener('change', chooseDecode); $('monFreq').addEventListener('change', moveMonitor); $('loraWidth').addEventListener('change', moveMonitor);
+$('decodeSel').addEventListener('change', chooseDecode); $('monFreq').addEventListener('change', moveMonitor); $('pagerText').addEventListener('change', moveMonitor); $('pictureSave').addEventListener('click', async () => download(`meteor-${stamp()}.png`, await picture.png())); $('loraWidth').addEventListener('change', moveMonitor);
 $('monChannel').addEventListener('change', () => { const c = channelsOf($('decodeSel').value, settings.region)[$('monChannel').value]; if ($('monChannel').value !== '' && c) { setMonitorFreq(c[1]); if (c[2]) $('loraWidth').value = c[2]; } moveMonitor(); }); bursts.show('bursts');
 $('recRefresh').addEventListener('click', loadRecordings); $('playStop').addEventListener('click', () => state.rf?.stop().catch(e => con.err(e.message)));
 $('playPos').addEventListener('input', () => { state.seeking = true; $('playAt').textContent = `${(+$('playPos').value).toFixed(1)} s`; });

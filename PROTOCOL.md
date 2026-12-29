@@ -245,7 +245,7 @@ one protocol, for every page.
 
 | Method | Params | Notes |
 |---|---|---|
-| `monitor.start` | `decode` (`"bursts"` or one of the table below; `"bursts"`), `freq` (Hz, or `null` for the usual one), `width` (125, 250 or 500 kHz, in Hz; 250000) and `sf` (7 to 12, or 0 for any; 0) for LoRa, `above` (dB over the noise, 6 to 60; 12), `gap_ms` (0.5 to 500; 5) | `{ on: true, decode, above, gap_ms, freq, width, sf }`. `above` and `gap_ms` are for bursts: pauses shorter than `gap_ms` belong to the burst. Calling it again changes the settings. `bad_request` if what it decodes is not in the span, `unsupported` if the sample rate doesn't suit it |
+| `monitor.start` | `decode` (`"bursts"` or one of the table below; `"bursts"`), `freq` (Hz, or `null` for the usual one), `width` (125, 250 or 500 kHz, in Hz; 250000) and `sf` (7 to 12, or 0 for any; 0) for LoRa, `text` (switch, off) for pagers: tell what messages say, `above` (dB over the noise, 6 to 60; 12), `gap_ms` (0.5 to 500; 5) | `{ on: true, decode, above, gap_ms, freq, width, sf, text }`. `above` and `gap_ms` are for bursts: pauses shorter than `gap_ms` belong to the burst. Calling it again changes the settings. `bad_request` if what it decodes is not in the span, `unsupported` if the sample rate doesn't suit it |
 | `monitor.stop` | none | `{ on: false }` |
 
 A burst is `{ t, freq, width, seconds, level, above, steady }`: when it began, its
@@ -267,14 +267,23 @@ all. `lost` counts blocks the computer was too slow for.
 | `sonde` | weather balloons of type RS41 at `freq` (403 MHz) | a multiple of 250 kHz |
 | `lora` | LoRa packets with an explicit header, at `freq` (906.875 MHz) | a multiple of twice `width` |
 | `zigbee` | Zigbee, Thread and other IEEE 802.15.4 frames, on the channel at `freq`, or on all in the span | a multiple of 4 MHz |
+| `wifi` | Wi-Fi beacons, 802.11b at 1 and 2 Mbit/s and OFDM at 6 Mbit/s | 20 MHz, with the centre on the channel |
+| `fobs` | key fobs (PT2262, EV1527, KeeLoq) and weather sensors, on-off keyed, within 100 kHz of `freq` (the centre) | a multiple of 250 kHz |
+| `pager` | POCSAG and FLEX at `freq` (the centre). `facts.length` in place of `facts.says` unless `text` is on | a multiple of 250 kHz |
+| `meteor` | pictures from Meteor-M satellites at `freq` (the centre) | a multiple of 250 kHz |
 
 A packet is `{ t, type, who, name, info, facts, freq, level, raw }`: when, what the
 protocol calls it, the sender's address and name (`""` if unknown), one line of what
 it says, the same as an object, the frequency, dBFS, and the bytes in hex
 (BLE: from the access address to the checksum, with the whitening undone, plus its
 `channel`).
+Packets of `meteor` also have `picture`: `{ channel, time, width, pixels }`, 8 lines of
+one channel. `pixels` is base64 of 8 · `width` bytes, line after line; `time` is
+milliseconds of the satellite's day. Strips come 1231.2 ms apart.
 Only packets with a good checksum are told, except weather alerts, which have none:
-of their three copies each letter is what most agree on. `bad` counts the others, where
+of their three copies each letter is what most agree on. Fobs and some sensors have
+none either: they are told when the same bits came at least twice. `raw` is `""` for
+pagers and for rolling codes. `bad` counts the others, where
 that is known. Mode S replies
 that don't carry a checksum of their own are told only for an aircraft heard in the
 last minute.
@@ -331,7 +340,7 @@ were killed.
   "source": "hackrf",      // "stub" for the simulated board of --fake, "replay" for --replay
   "replay": null,          // with --replay: { name, center, sample_rate, seconds }
   "features": ["iq", "dc", "health", "audio", "scan", "monitor", "play", "ble", "adsb", "ais", "acars", "aprs",
-               "same", "sonde", "lora", "zigbee",
+               "same", "sonde", "lora", "zigbee", "wifi", "pager", "fobs", "meteor",
                "sweep", "record", "auto_gain", "select", "tx"],
   "fake": false, "tx_max_seconds": 30,
   "allow_tx": false,       // transmit is on for this page from the start

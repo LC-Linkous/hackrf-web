@@ -253,6 +253,12 @@ to place a marker. Before you connect, the plot area shows how to get started.
   - *any burst*: when, where, how wide, how long and how strong. Bursts shorter than
     about 0.3 ms (at 8 Msps) read longer and weaker than they are.
   - *Bluetooth LE advertisements*: address, name, maker, services, iBeacons.
+  - *Wi-Fi networks*: name, address, channel, security, from the beacons of 802.11b
+    and 802.11a/g. Uses 20 MHz, so it needs a fast computer and USB port. What
+    people send is never read.
+  - *key fobs and weather sensors*: which fob and which button, for simple remotes
+    (PT2262, EV1527) and KeeLoq fobs (HCS200 to HCS301). The rolling part of a code is
+    left out. Sensors: Acurite, LaCrosse, Nexus, Prologue and their copies.
   - *LoRa*: Meshtastic senders, hops and channel, LoRaWAN device addresses. The
     contents are nearly always encrypted. Follows one channel at a time.
   - *Zigbee and Thread*: addresses and network, on one channel. Contents are encrypted.
@@ -263,12 +269,18 @@ to place a marker. Before you connect, the plot area shows how to get started.
     States only. **Do not rely on it for safety.**
   - *weather balloons (RS41)*: number, position, height, speed.
   - *amateur positions (APRS)*: position, weather, messages.
+  - *satellite pictures*: Meteor-M N2-3 and N2-4, line by line as they pass, under
+    *Picture* at the bottom. Needs an antenna for 137 MHz outdoors. Pictures are kept
+    by the page only: press *Save PNG* before you close it.
+  - *pagers (POCSAG, FLEX)*: who was called, when, and how long the message was.
+    What it says is hidden until you tick a box. In the US and many other
+    countries you may only read messages that are meant for you or for everybody.
 
-  Pick what to look for and the page tunes to where it is. For LoRa, ACARS, balloons
-  and APRS you can also right-click a signal and choose *Decode here*.
+  Pick what to look for and the page tunes to where it is. For LoRa, ACARS, balloons,
+  APRS, pagers and fobs you can also right-click a signal and choose *Decode here*.
 
   Decoded packets can be filtered by name or address, and grouped by sender. Save them
-  as CSV, or for BLE as a PCAP file for Wireshark.
+  as CSV, or for BLE and Wi-Fi as a PCAP file for Wireshark.
 - **Station names** — in *Listen*, FM stations that send them (RDS) show their name
   and often what is playing. It takes a few seconds and a clear signal.
 - **Play a recording** — *Recording and export* lists the recordings folder. Press

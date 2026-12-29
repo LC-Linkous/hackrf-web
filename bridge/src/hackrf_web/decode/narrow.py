@@ -80,10 +80,10 @@ class Tones:
 class Levels:
     """The two levels of a frequency-shift signal, smoothed, around their own mean."""
 
-    def __init__(self, samples: int, mean_bits: int = 48) -> None:
-        n = max(2, samples * 3 // 5)
+    def __init__(self, samples: float, mean_bits: int = 48) -> None:
+        n = max(2, int(samples * 3 / 5))
         self._smooth = StreamingFIR(np.ones(n) / n)
-        m = samples * mean_bits
+        m = int(samples * mean_bits)
         self._mean = StreamingFIR(np.ones(m) / m)
         self._wait = np.zeros(m // 2)
 
@@ -101,19 +101,20 @@ class Phases:
     No clock to lock: a frame that is right at one of them has a good checksum.
     """
 
-    def __init__(self, samples: int, keep: int, tries: int = 5) -> None:
+    def __init__(self, samples: float, keep: int, tries: int = 5) -> None:
         self.samples, self.keep = samples, keep     # keep: bits to hold on to, for a long frame
-        self.starts = [i * samples // tries for i in range(tries)]
-        self._next = list(self.starts)              # index of the next sample to take
+        self.starts = [int(i * samples / tries) for i in range(tries)]
+        self._taken = [0] * tries                   # bits so far
         self.bits = [""] * tries
         self.before = [0] * tries                   # bits dropped so far
         self._count = 0
 
     def feed(self, soft: np.ndarray) -> None:
         for i in range(len(self.bits)):
-            at = self._next[i] - self._count
-            got = soft[at::self.samples] > 0
-            self._next[i] += len(got) * self.samples
+            first = self.starts[i] - self._count + self._taken[i] * self.samples
+            many = max(0, int(np.ceil((len(soft) - 0.5 - first) / self.samples)))
+            got = soft[np.rint(first + np.arange(many) * self.samples).astype(np.intp)] > 0
+            self._taken[i] += many
             self.bits[i] += (got.astype(np.uint8) + 48).tobytes().decode()
         self._count += len(soft)
 

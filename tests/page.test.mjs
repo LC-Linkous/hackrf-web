@@ -200,11 +200,28 @@ test('packets add up to senders, can be filtered, and survive a comma', async ()
 });
 
 test('every monitor can be tuned to, with the DC spike out of the way', async () => {
-  const { MONITORS, channelsOf, usualFreq } = await js('ui/monitors.js'), html = root('web/index.html');
+  const { MONITORS, channelsOf, mustMove, usualFreq } = await js('ui/monitors.js'), html = root('web/index.html');
   for (const [kind, m] of Object.entries(MONITORS)) {
     assert.ok(html.includes(`<option value="${kind}">`), kind); assert.ok(m.hint.length < 240, kind);
     if (!m.rate) continue;
-    for (const region of ['us', 'eu']) { const f = usualFreq(kind, region); assert.ok(f > 1e6 && f < 6e9, kind); for (const [name, hz] of channelsOf(kind, region)) assert.ok(name && hz > 1e8); }
-    assert.ok(m.aside >= 1e6 && m.aside < m.rate / 2 - 1.3e6, kind);
+    for (const region of ['us', 'eu']) { const f = usualFreq(kind, region); assert.ok(f > 1e6 && f < 6e9, kind); for (const [name, hz] of channelsOf(kind, region)) assert.ok(name && hz > 1e8 && hz < 6e9, name); assert.equal(mustMove(kind, f, f + m.aside, m.rate), false, kind); assert.equal(mustMove(kind, f, f + m.rate / 2, m.rate), true, kind); if (m.aside) assert.equal(mustMove(kind, f, f, m.rate), true, kind); }
   }
+});
+
+test('the strips of a satellite pass find their places', async () => {
+  const { createPasses, viewsOf, paint } = await js('ui/picture.js'), store = createPasses(), t0 = 86400000 - 1000, px = v => new Uint8Array(1568 * 8).fill(v);
+  store.add({ channel: 1, time: t0, pixels: px(10) });
+  assert.equal(store.add({ channel: 1, time: (t0 + 2 * 1231) % 86400000, pixels: px(12) }).row, 2);       // across midnight, one missing
+  const early = store.add({ channel: 2, time: t0 - 1230, pixels: px(20) });
+  assert.deepEqual([early.row, early.moved, early.pass.rows], [0, true, 4]);
+  const pass = store.passes[0];
+  assert.deepEqual(viewsOf(pass).map(([v]) => v), ['colour', '1', '2']);
+  assert.deepEqual([...paint(pass, '1', 1).slice(0, 4)], [10, 10, 10, 255]); assert.deepEqual([...paint(pass, '1', 2).slice(0, 4)], [0, 0, 0, 255]);
+  assert.deepEqual([...paint(pass, 'colour', 0).slice(0, 4)], [20, 20, 0, 255]);
+  store.add({ channel: 5, time: 6000000, pixels: px(0) }); assert.equal(store.passes.length, 2); assert.equal(paint(store.passes[1], '5', 0)[0], 255);
+});
+
+test('Wi-Fi packets are saved without the BLE header', async () => {
+  const { toPcap } = await js('ui/packets.js'), v = new DataView(toPcap([{ t: 1798490000, freq: 2412e6, raw: '80000000' }], 'wifi'));
+  assert.deepEqual([v.getUint32(20, true), v.getUint32(32, true), v.getUint8(40), v.byteLength], [105, 4, 0x80, 44]);
 });
