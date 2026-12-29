@@ -1,0 +1,44 @@
+/* settings.css — the Settings tab: a list of sections, and rows of a name and its control. */
+/* SPDX-License-Identifier: GPL-2.0-only */
+
+#prefs { container-type: inline-size; padding-top: 0; }
+#prefs .chart-head { position: sticky; top: 0; z-index: 3; margin: 0; padding: 8px 0 10px; background: var(--paper); }
+.setpage { display: grid; grid-template-columns: 196px minmax(0, 860px); gap: 8px 32px; align-items: start; }
+.setnav { position: sticky; top: 50px; display: grid; gap: 2px; }
+.setnav button { padding: 7px 12px; border: none; border-left: 3px solid transparent; border-radius: 0 var(--radius) var(--radius) 0; background: none; color: var(--ink-2); text-align: left; }
+.setnav button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.setnav button[aria-current] { border-left-color: var(--accent); color: var(--ink); font-weight: 700; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+.setgroup { margin-bottom: 28px; scroll-margin-top: 54px; }
+.setgroup h3 { font-size: 1.15rem; margin: 0 0 8px; } .setgroup > p { margin: 0 0 10px; }
+.setbox { background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; }
+.set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 390px); gap: 4px 28px; align-items: center; padding: 8px 18px; }
+.set + .set { border-top: 1px solid var(--edge); }
+.set .what > :is(label, .label) { display: block; color: var(--ink); font-size: .95rem; }
+.set .hint { margin: 2px 0 0; color: var(--ink-2); max-width: 60ch; }
+.set .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 34px; }
+.set .ctl > :is(input[type=text], textarea) { flex: 1 1 160px; font-family: var(--font); } .set textarea { box-sizing: border-box; }
+.set .ctl > select { flex: 0 1 220px; } .set .ctl > input[type=number] { width: 108px; box-sizing: border-box; } .set .ctl > #clockKind { flex: 0 1 158px; }
+.set input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.set .pair2 { display: flex; align-items: center; gap: 8px; } .set .ctl span:not(.pair2) { color: var(--ink-2); font-size: .92rem; }
+.set .palette-swatch { flex: 1 1 100px; margin: 0; }
+.set .under { grid-column: 1 / -1; } .set .under .btn { margin-top: 8px; } .set .under > :empty { display: none; } .set .under .preflight { margin-top: 8px; }
+.set .saved { margin: 4px 0 0; }
+
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
+.seg label { position: relative; padding: 6px 13px; cursor: pointer; } .seg label + label { border-left: 1px solid var(--edge); }
+.seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seg label:has(:checked) { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); } .seg label:has(:checked) span { color: var(--ink); font-weight: 700; }
+.seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+@container (max-width: 760px) {
+  .setpage { grid-template-columns: minmax(0, 1fr); }
+  .setnav { display: flex; overflow-x: auto; z-index: 2; background: var(--paper); padding: 4px 0; border-bottom: 1px solid var(--edge); }
+  .setnav button { flex: none; padding: 6px 10px; border-left: none; border-radius: var(--radius); font-size: .9rem; }
+  .setgroup { scroll-margin-top: 100px; } .set { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 4px 18px; padding: 8px 14px; }
+}
+@container (max-width: 560px) {
+  #prefs .chart-head { position: static; } .setnav { top: 0; } .setgroup { scroll-margin-top: 52px; }
+  .set { grid-template-columns: minmax(0, 1fr); }
+  .set:has(> .ctl > input[type=checkbox]) { grid-template-columns: minmax(0, 1fr) auto; }
+}

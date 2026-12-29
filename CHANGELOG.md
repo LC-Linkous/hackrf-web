@@ -46,7 +46,8 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 - **The page:** one card with a tab for each job, small cards for frequency, gain, level and
   reception that are always in view (or hidden), 21 band presets, names of bands over the
   spectrum, plots as tall as you like, a waterfall that goes back up to an hour, light and
-  dark, fonts that need no internet, Transmit and Settings as tabs, setups to save and share, an About page.
+  dark, fonts that need no internet, Transmit and Settings as tabs, setups to
+  save and share, an About page.
 - **The bridge:** preferences in `bridge/.env`, a choice of board if there are several, `--fake`
   for a simulated one.
 

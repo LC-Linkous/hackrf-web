@@ -5,6 +5,7 @@ import { buildLut, buildPixels } from '../plot/palettes.js';
 import * as configs from '../ui/configs.js';
 import { download, stamp } from '../ui/export.js';
 import { MONITORS } from '../ui/monitors.js';
+import { initSections } from '../ui/sections.js';
 import { cleanList, own as ownRound } from '../ui/rounds.js';
 import { FLOORS, TOPS, WATERFALLS, adopt, fillOptions, initSettingsPanel, resetSettings, save as saveSettings, settings } from '../ui/settings.js';
 import { showGains } from './cards.js';
@@ -69,6 +70,7 @@ export function listConfigs() {
 function exportConfig(c, name = '') { download(`hackrf-web-${name ? name.replace(/[^\w.-]+/g, '-') : 'config'}-${stamp()}.json`, new Blob([JSON.stringify(c, null, 2)], { type: 'application/json' })); }
 
 export function wire() {
+  initSections($('setNav'), $('prefs'));
   fillOptions($('topSel'), TOPS);
   fillOptions($('floorSel'), FLOORS);
   fillOptions($('wfSel'), WATERFALLS);

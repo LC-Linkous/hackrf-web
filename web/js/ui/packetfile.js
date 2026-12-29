@@ -55,7 +55,8 @@ export async function readPackets(source, keep, onProgress = () => {}) {
     parts.unshift(part); start = from; for (let i = part.indexOf(10); i >= 0; i = part.indexOf(10, i + 1)) lines++;
     onProgress(source.bytes ? 1 - start / source.bytes : 1);
   }
-  const text = await new Blob(parts).text(); let records, odd = 0;
+  // An export ends with how it was made (details.js): that line is JSON, not a row
+  const text = (await new Blob(parts).text()).replace(/\n# hackrf-web details: [^\n]*\n?$/, '\n'); let records, odd = 0;
   if (json) { let list; try { list = JSON.parse(text); } catch { throw new Error('that is not a list of packets'); } if (!Array.isArray(list)) throw new Error('that is not a list of packets'); records = list.filter(x => x && typeof x === 'object'); }
   else {
     let head = start ? new TextDecoder().decode(await source.read(0, Math.min(4096, source.bytes))) : text; head = csvRows(head.slice(0, head.indexOf('\n') + 1 || undefined).replace(/^\uFEFF/, ''))[0] || [];

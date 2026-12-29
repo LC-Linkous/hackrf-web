@@ -472,3 +472,9 @@ test('two files are compared: traces, averages, steps, and what does not fit', a
   assert.match(apart(a, s), /run in steps/); assert.match(apart(a, { ...a, unit: 'dB' }), /dBFS/); assert.match(apart(a, { ...a, x: a.x.map(x => x + 5e6) }), /no frequencies/);
   assert.equal(readCurve('a,b\n1,2\n'), null); assert.equal(readCurve(''), null);
 });
+test('the line that says how an export was made is not a row of it', async () => {
+  const { readPackets } = await js('ui/packetfile.js'), { inCsv, FORMAT } = await js('ui/details.js'), rows = 'time_utc,protocol,type,from,freq_hz,level_dbfs\n2026-01-01T00:00:00Z,Wi-Fi,beacon,AA,2437000000,-40\n2026-01-01T00:00:01Z,Wi-Fi,beacon,"B, ""C""",2437000000,-41\n';
+  const all = new Uint8Array(await inCsv(new Blob([rows]), { format: FORMAT, version: 1, experiment: { notes: 'a 5" whip, tilted\nand more' }, list: [1, 2, 3] }).arrayBuffer());
+  const got = await readPackets({ name: 'x.csv', bytes: all.length, read: async (at, n) => all.slice(at, at + n).buffer }, 100);
+  assert.equal(got.packets.length, 2); assert.equal(got.odd, 0); assert.equal(got.packets[1][1].who, 'B, "C"');
+});

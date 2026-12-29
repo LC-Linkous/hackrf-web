@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/panes.css">
 <link rel="stylesheet" href="css/explorer.css">
+<link rel="stylesheet" href="css/settings.css">
 </head>
 <body>
 
@@ -262,97 +263,200 @@ uv run hackrf-web</pre>
 
     <!-- settings: the last tab -->
     <section class="about prefs" id="prefs" aria-label="Settings" hidden>
-  <div class="chart-head" data-tabs></div>
-  <p class="soft">They are kept in this browser and take effect at once.</p>
-  <form id="settingsForm" class="cards">
-    <section class="card">
-      <h3>Saved setups</h3>
-      <p>A setup is everything on this tab, and what is typed into Scan, IQ, Listen and Monitor.</p>
-      <div class="name"><input type="text" id="cfgName" maxlength="60" placeholder="Name, e.g. Pagers at home" aria-label="Name of the setup"><button type="button" class="btn" id="cfgSave">Save</button></div>
-      <ul class="saved" id="cfgList"></ul>
-      <div class="tools" style="margin-top:12px"><button type="button" class="btn small" id="cfgExport" title="The setup as it is now">Export as JSON</button><button type="button" class="btn small" id="cfgImport">Import JSON…</button><button type="button" class="btn small" id="cfgReset">Back to defaults</button></div>
-      <input type="file" id="cfgFile" accept=".json,application/json" hidden>
-      <p class="hint" id="cfgNote" role="status"></p>
-      <p class="hint">Never in a setup: the bridge's address and token, transmitting, the RF amplifier, showing what pagers say, and the names you gave to addresses. Filters are in it, and some of those hold an address.</p>
-      <label class="row check"><input type="checkbox" name="remember"> <span>Start with the fields as I left them</span></label>
-    </section>
-    <section class="card">
-      <h3>Experiment</h3>
-      <p>What you are doing and what is connected. It goes into every file you make, with all the settings, so that you can do it again.</p>
-      <div class="field"><label for="exp-name">Name</label><input type="text" id="exp-name" data-exp="name" maxlength="200" placeholder="e.g. Attic antenna, evening" style="width:100%"></div>
-      <div class="field"><label for="exp-notes">Notes</label><textarea id="exp-notes" data-exp="notes" rows="2" maxlength="4000"></textarea></div>
-      <div class="two-col"><div class="field"><label for="exp-antenna">Antenna</label><input type="text" id="exp-antenna" data-exp="antenna" maxlength="200" style="width:100%"></div><div class="field"><label for="exp-attenuator">Attenuator (dB)</label><input type="text" id="exp-attenuator" data-exp="attenuator" maxlength="200" style="width:100%"></div><div class="field"><label for="exp-cable">Cable and adapters</label><input type="text" id="exp-cable" data-exp="cable" maxlength="200" style="width:100%"></div><div class="field"><label for="exp-other">Filter, amplifier, other</label><input type="text" id="exp-other" data-exp="other" maxlength="200" style="width:100%"></div></div>
-      <label class="row check"><input type="checkbox" name="details"> <span>Write this and all settings into recordings, WAVs, logs, CSVs and pictures</span></label>
-      <label class="row check"><input type="checkbox" name="detailsSerial"> <span>With the board's serial number</span></label>
-      <div class="tools" style="margin-top:12px"><button type="button" class="btn small" id="detailsOpen">Settings from a file…</button></div>
-      <input type="file" id="detailsFile" hidden>
-      <p class="hint">Choose any of those files to see what it was made with and what is different now, and to set everything the same again.</p>
-    </section>
-    <section class="card">
-      <h3>Accuracy</h3>
-      <div class="field"><label for="ppm">Clock correction (ppm)</label><input type="number" id="ppm" min="-100" max="100" step="0.1" value="0" style="width:100%"></div>
-      <p class="hint">A HackRF can be off by 20 millionths, which is 2 kHz at 100 MHz and 48 kHz at 2.4 GHz. Measure it on a signal whose frequency you know:</p>
-      <div class="name"><input type="number" id="clockFreq" min="1" max="6000" step="any" placeholder="MHz" aria-label="Its true frequency in MHz"><select id="clockKind" aria-label="Kind of signal"><option value="fm">FM radio station</option><option value="carrier">steady carrier</option></select><button type="button" class="btn" id="clockBtn">Measure</button></div>
-      <p class="hint" id="clockText" role="status"></p>
-      <div class="tools"><button type="button" class="btn small" id="clockUse" hidden>Correct for it</button></div>
-      <div class="field"><label for="calDbm">Level of a known carrier (dBm)</label><div class="name"><input type="number" id="calDbm" min="-150" max="20" step="any" placeholder="e.g. -50"><button type="button" class="btn" id="calBtn" title="In IQ mode, with marker 1 on it">Marker 1 is that strong</button></div></div>
-      <p class="hint" id="calText" role="status"></p>
-      <label class="row check"><input type="checkbox" name="dbm" id="dbmBox"> <span>Show IQ levels in dBm</span></label>
-      <div class="tools"><button type="button" class="btn small" id="calDrop" hidden>Forget it</button></div>
-    </section>
-    <section class="card">
-      <h3>Look</h3>
-      <div class="field"><span class="label">Page</span><div class="radios stack"><label><input type="radio" name="look" value=""> <span>Like this computer</span></label><label><input type="radio" name="look" value="light"> <span>Light</span></label><label><input type="radio" name="look" value="dark"> <span>Dark</span></label></div></div>
-      <div class="field"><span class="label">Trace colours</span><div class="radios stack"><label><input type="radio" name="traces" value="instrument"> <span>Instrument (yellow, magenta max, cyan min / Q)</span></label><label><input type="radio" name="traces" value="blueamber"> <span>Blue / amber / green</span></label></div></div>
-      <div class="field"><label for="paletteSel">Waterfall and constellation colours</label><select id="paletteSel" name="palette" style="width:100%"></select><span class="palette-swatch"></span></div>
-    </section>
-    <section class="card">
-      <h3>Plots</h3>
-      <p>The level range and the waterfall's time are beside the plots, too.</p>
-      <div class="two-col">
-        <div class="field"><label for="refDbm">Top level</label><select id="refDbm" name="refDbm" style="width:100%"></select></div>
-        <div class="field"><label for="floorDbm">Bottom level</label><select id="floorDbm" name="floorDbm" style="width:100%"></select></div>
-        <div class="field"><label for="waterfallSecs">Waterfall shows</label><select id="waterfallSecs" name="waterfallSecs" style="width:100%"></select></div>
-        <div class="field"><label for="avgCount">Average over (frames)</label><input type="number" id="avgCount" name="avgCount" value="8" min="2" max="64" step="1"></div>
+      <div class="chart-head" data-tabs></div>
+      <div class="setpage">
+        <nav class="setnav" id="setNav" aria-label="Sections of the settings">
+          <button type="button" data-to="set-experiment">Experiment</button>
+          <button type="button" data-to="set-setups">Saved setups</button>
+          <button type="button" data-to="set-look">Appearance</button>
+          <button type="button" data-to="set-plots">Plots</button>
+          <button type="button" data-to="set-keep">Sound and packets</button>
+          <button type="button" data-to="set-accuracy">Accuracy</button>
+          <button type="button" data-to="bridgeCard">Bridge and diagnostics</button>
+        </nav>
+        <form id="settingsForm">
+        <p class="soft">Settings are kept in this browser and take effect at once.</p>
+        <section class="setgroup" id="set-experiment" aria-labelledby="set-experiment-h">
+          <h3 id="set-experiment-h">Experiment</h3>
+          <p class="soft">What you are doing and what is connected. It goes into every file you make, so that you can do it again.</p>
+          <div class="setbox">
+          <div class="set">
+            <div class="what"><label for="exp-name">Name</label></div>
+            <div class="ctl"><input type="text" id="exp-name" data-exp="name" maxlength="200" placeholder="e.g. Attic antenna, evening"></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="exp-notes">Notes</label></div>
+            <div class="ctl"><textarea id="exp-notes" data-exp="notes" rows="2" maxlength="4000"></textarea></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="exp-antenna">Antenna</label></div>
+            <div class="ctl"><input type="text" id="exp-antenna" data-exp="antenna" maxlength="200"></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="exp-cable">Cable and adapters</label></div>
+            <div class="ctl"><input type="text" id="exp-cable" data-exp="cable" maxlength="200"></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="exp-attenuator">Attenuator (dB)</label></div>
+            <div class="ctl"><input type="text" id="exp-attenuator" data-exp="attenuator" maxlength="200"></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="exp-other">Filter, amplifier, other</label></div>
+            <div class="ctl"><input type="text" id="exp-other" data-exp="other" maxlength="200"></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="set-details">Write this and all settings into files</label><p class="hint">Recordings, WAVs, logs, CSVs and pictures.</p></div>
+            <div class="ctl"><input type="checkbox" id="set-details" name="details"></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="set-detailsSerial">With the board's serial number</label></div>
+            <div class="ctl"><input type="checkbox" id="set-detailsSerial" name="detailsSerial"></div>
+          </div>
+          <div class="set">
+            <div class="what"><span class="label">Read them back</span><p class="hint">Shows what any of those files was made with and what is different now, and can set everything the same again.</p></div>
+            <div class="ctl"><button type="button" class="btn" id="detailsOpen">Settings from a file…</button><input type="file" id="detailsFile" hidden></div>
+          </div>
+          </div>
+        </section>
+        <section class="setgroup" id="set-setups" aria-labelledby="set-setups-h">
+          <h3 id="set-setups-h">Saved setups</h3>
+          <p class="soft">A setup is everything on this tab, and what is typed into Scan, IQ, Listen, Monitor and Runs.</p>
+          <div class="setbox">
+          <div class="set">
+            <div class="what"><label for="cfgName">Save as it is now</label><p class="hint">Never in it: the bridge's address and token, transmitting, the RF amplifier, showing what pagers say, the experiment, the corrections for your board, and the names you gave to addresses. Filters are in it, and some of those hold an address.</p></div>
+            <div class="ctl"><input type="text" id="cfgName" maxlength="60" placeholder="e.g. Pagers at home"><button type="button" class="btn" id="cfgSave">Save</button></div>
+            <div class="under"><ul class="saved" id="cfgList"></ul><p class="hint" id="cfgNote" role="status"></p></div>
+          </div>
+          <div class="set">
+            <div class="what"><span class="label">Take it elsewhere</span></div>
+            <div class="ctl"><button type="button" class="btn" id="cfgExport" title="The setup as it is now">Export as JSON</button><button type="button" class="btn" id="cfgImport">Import JSON…</button><input type="file" id="cfgFile" accept=".json,application/json" hidden></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="set-remember">Start with the fields as I left them</label></div>
+            <div class="ctl"><input type="checkbox" id="set-remember" name="remember"></div>
+          </div>
+          <div class="set">
+            <div class="what"><span class="label">Start over</span><p class="hint">Your saved setups stay.</p></div>
+            <div class="ctl"><button type="button" class="btn" id="cfgReset">Back to defaults</button></div>
+          </div>
+          </div>
+        </section>
+        <section class="setgroup" id="set-look" aria-labelledby="set-look-h">
+          <h3 id="set-look-h">Appearance</h3>
+          <div class="setbox">
+          <div class="set">
+            <div class="what"><span class="label" id="lookLabel">Page</span></div>
+            <div class="ctl"><div class="seg" role="radiogroup" aria-labelledby="lookLabel"><label><input type="radio" name="look" value=""> <span>Like this computer</span></label><label><input type="radio" name="look" value="light"> <span>Light</span></label><label><input type="radio" name="look" value="dark"> <span>Dark</span></label></div></div>
+          </div>
+          <div class="set">
+            <div class="what"><span class="label" id="tracesLabel">Trace colours</span><p class="hint">Instrument is yellow, with magenta for max hold and cyan for min hold and Q.</p></div>
+            <div class="ctl"><div class="seg" role="radiogroup" aria-labelledby="tracesLabel"><label><input type="radio" name="traces" value="instrument"> <span>Instrument</span></label><label><input type="radio" name="traces" value="blueamber"> <span>Blue, amber, green</span></label></div></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="paletteSel">Waterfall and constellation</label></div>
+            <div class="ctl"><select id="paletteSel" name="palette"></select><span class="palette-swatch"></span></div>
+          </div>
+          </div>
+        </section>
+        <section class="setgroup" id="set-plots" aria-labelledby="set-plots-h">
+          <h3 id="set-plots-h">Plots</h3>
+          <div class="setbox">
+          <div class="set">
+            <div class="what"><label for="regionSel">Region</label><p class="hint">For the names of bands, channels and FM radio.</p></div>
+            <div class="ctl"><select id="regionSel" name="region"><option value="us">United States</option><option value="eu">Europe</option></select></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="set-bands">Name the bands over the spectrum</label></div>
+            <div class="ctl"><input type="checkbox" id="set-bands" name="bands"></div>
+          </div>
+          <div class="set">
+            <div class="what"><span class="label">Level range</span><p class="hint">Also beside the plots, like the time below.</p></div>
+            <div class="ctl"><span class="pair2"><select id="refDbm" name="refDbm" aria-label="Top level"></select><span>down to</span><select id="floorDbm" name="floorDbm" aria-label="Bottom level"></select></span></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="waterfallSecs">Waterfall shows</label></div>
+            <div class="ctl"><select id="waterfallSecs" name="waterfallSecs"></select></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="avgCount">Average over</label><p class="hint">For the Average button, 2 to 64.</p></div>
+            <div class="ctl"><input type="number" id="avgCount" name="avgCount" value="8" min="2" max="64" step="1"><span>frames</span></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="set-zoomIq">Enlarge weak signals in the constellation</label></div>
+            <div class="ctl"><input type="checkbox" id="set-zoomIq" name="zoomIq"></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="set-autoSnapshot">Refresh the IQ views every second</label><p class="hint">IQ time and constellation, while IQ runs.</p></div>
+            <div class="ctl"><input type="checkbox" id="set-autoSnapshot" name="autoSnapshot"></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="snapshotCount">Samples in an IQ view</label></div>
+            <div class="ctl"><select id="snapshotCount" name="snapshotCount"><option value="4096">4,096</option><option value="16384">16,384</option><option value="65536">65,536</option></select></div>
+          </div>
+          </div>
+        </section>
+        <section class="setgroup" id="set-keep" aria-labelledby="set-keep-h">
+          <h3 id="set-keep-h">Sound and packets</h3>
+          <div class="setbox">
+          <div class="set">
+            <div class="what"><label for="keepSound">Sound kept for <b>Save as WAV</b></label><p class="hint">In the bridge's memory while you listen, 6 MB for each minute. Changing the channel starts again from nothing.</p></div>
+            <div class="ctl"><select id="keepSound" name="keepSound"></select></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="set-packetLog">Write everything the Monitor finds to a file</label><p class="hint">A CSV in the recordings folder, a new one each time the Monitor starts, without a limit. It holds addresses of devices around you, so think before you share one. The Packets tab opens it again, under <b>Live ▾</b>.</p></div>
+            <div class="ctl"><input type="checkbox" id="set-packetLog" name="packetLog"></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="keepPackets">Packets this page holds at a time</label></div>
+            <div class="ctl"><select id="keepPackets" name="keepPackets"><option value="20000">20,000</option><option value="50000">50,000</option><option value="100000">100,000</option><option value="200000">200,000 (about 200 MB)</option></select></div>
+          </div>
+          </div>
+        </section>
+        <section class="setgroup" id="set-accuracy" aria-labelledby="set-accuracy-h">
+          <h3 id="set-accuracy-h">Accuracy</h3>
+          <p class="soft">Two corrections for your own board.</p>
+          <div class="setbox">
+          <div class="set">
+            <div class="what"><label for="ppm">Clock correction</label><p class="hint">A HackRF can be off by 20 millionths, which is 2 kHz at 100 MHz and 48 kHz at 2.4 GHz.</p></div>
+            <div class="ctl"><input type="number" id="ppm" min="-100" max="100" step="0.1" value="0"><span>ppm</span></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="clockFreq">Measure the clock</label><p class="hint">On a signal whose true frequency you know.</p></div>
+            <div class="ctl"><input type="number" id="clockFreq" min="1" max="6000" step="any" placeholder="MHz"><select id="clockKind" aria-label="Kind of signal"><option value="fm">FM radio station</option><option value="carrier">steady carrier</option></select><button type="button" class="btn" id="clockBtn">Measure</button></div>
+            <div class="under"><p class="hint" id="clockText" role="status"></p><button type="button" class="btn small" id="clockUse" hidden>Correct for it</button></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="calDbm">Level of a known carrier</label><p class="hint">In IQ mode: put marker 1 on it first.</p></div>
+            <div class="ctl"><input type="number" id="calDbm" min="-150" max="20" step="any" placeholder="e.g. -50"><span>dBm</span><button type="button" class="btn" id="calBtn" title="In IQ mode, with marker 1 on it">Marker 1 is that strong</button></div>
+            <div class="under"><p class="hint" id="calText" role="status"></p><button type="button" class="btn small" id="calDrop" hidden>Forget it</button></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="dbmBox">Show IQ levels in dBm</label></div>
+            <div class="ctl"><input type="checkbox" id="dbmBox" name="dbm"></div>
+          </div>
+          </div>
+        </section>
+        <section class="setgroup" id="bridgeCard" aria-labelledby="bridgeCard-h">
+          <h3 id="bridgeCard-h">Bridge and diagnostics</h3>
+          <div class="setbox">
+          <div class="set">
+            <div class="what"><span class="label">Check the setup</span><p class="hint">Preflight looks at the tools, the board and the disk.</p></div>
+            <div class="ctl"><button type="button" class="btn" id="preflightBtn" disabled>Run preflight</button><button type="button" class="btn" id="detectBtn" disabled>Detect board</button></div>
+            <div class="under"><p class="hint" id="diagHint" hidden>Stop what is running first: only one program at a time can use the board.</p><div class="preflight" id="preflightOut" role="status" hidden></div></div>
+          </div>
+          <div class="set">
+            <div class="what"><span class="label">Report for an issue</span><p class="hint">It holds your board's serial number and the recordings folder. Look through it before you post it.</p></div>
+            <div class="ctl"><button type="button" class="btn" id="diagBtn" disabled title="Versions, preflight, session status and the last frame headers, in one file">Download report</button></div>
+          </div>
+          <div class="set">
+            <div class="what"><label for="set-rawFrames">Log every frame header in the console</label><p class="hint">For finding faults in the page or the bridge.</p></div>
+            <div class="ctl"><input type="checkbox" id="set-rawFrames" name="rawFrames"></div>
+          </div>
+          </div>
+        </section>
+        </form>
       </div>
-      <div class="field"><label for="regionSel">Region, for bands, channels and FM</label><select id="regionSel" name="region" style="width:100%"><option value="us">United States</option><option value="eu">Europe</option></select></div>
-      <label class="row check"><input type="checkbox" name="bands"> <span>Name the bands over the spectrum</span></label>
-      <label class="row check"><input type="checkbox" name="zoomIq"> <span>Enlarge weak signals in the constellation</span></label>
     </section>
-    <section class="card">
-      <h3>Monitor</h3>
-      <label class="row check"><input type="checkbox" name="packetLog"> <span>Write everything the Monitor finds to a file on this computer</span></label>
-      <p class="hint">A CSV in the recordings folder, a new one each time the Monitor starts. It has no limit, and says how often each packet has been seen. It holds addresses of devices around you, so think before you share one. The Packets tab opens them again: <b>Live ▾</b>.</p>
-      <div class="field"><label for="keepPackets">Packets this page holds at a time</label><select id="keepPackets" name="keepPackets" style="width:100%"><option value="20000">20,000</option><option value="50000">50,000</option><option value="100000">100,000</option><option value="200000">200,000 (needs about 200 MB)</option></select></div>
-    </section>
-    <section class="card">
-      <h3>Sound</h3>
-      <div class="field"><label for="keepSound">Keep for <b>Save as WAV</b></label><select id="keepSound" name="keepSound" style="width:100%"></select></div>
-      <p class="hint">The bridge holds the newest sound in memory while you listen, 6 MB for each minute. Changing the channel starts again from nothing.</p>
-    </section>
-    <section class="card">
-      <h3>IQ snapshots</h3>
-      <p>For the IQ time and constellation views.</p>
-      <label class="row check"><input type="checkbox" name="autoSnapshot"> <span>Take one every second while IQ runs</span></label>
-      <div class="field"><label for="snapshotCount">Length</label><select id="snapshotCount" name="snapshotCount" style="width:100%"><option value="4096">4096 samples</option><option value="16384">16384 samples</option><option value="65536">65536 samples</option></select></div>
-    </section>
-    <section class="card" id="bridgeCard">
-      <h3>Bridge and diagnostics</h3>
-      <div class="tools">
-        <button type="button" class="btn small" id="preflightBtn" disabled title="Checks the tools, the board and the disk">Run preflight</button>
-        <button type="button" class="btn small" id="detectBtn" disabled>Detect board</button>
-        <button type="button" class="btn small" id="diagBtn" disabled title="Versions, preflight, session status and the last frame headers, in one file for an issue">Download report</button>
-      </div>
-      <p class="hint" id="diagHint" hidden>Stop what is running first: only one program at a time can use the board.</p>
-      <div class="preflight" id="preflightOut" role="status" hidden></div>
-      <p class="hint">The report holds your board's serial number and the recordings folder. Look through it before you post it.</p>
-    </section>
-    <section class="card">
-      <h3>Debugging</h3>
-      <label class="row check"><input type="checkbox" name="rawFrames"> <span>Log every frame header in the console</span></label>
-    </section>
-  </form>
-</section>
 
     <div class="plot-area" id="plotArea" hidden>
       <div class="chart-head" data-tabs>

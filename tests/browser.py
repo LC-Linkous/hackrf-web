@@ -222,6 +222,9 @@ def transmits_only_when_asked_and_stops(a: Page) -> None:
 @step
 def remembers_how_it_was_left(a: Page) -> None:
     a.click("prefsTab")
+    a.p.locator("#setNav button", has_text="Sound").click()
+    a.until("that section", lambda: a.p.locator("#keepSound").is_visible() and a.p.evaluate(
+        "document.getElementById('set-keep').getBoundingClientRect().top < innerHeight / 2"))
     a.choose("keepSound", "300")
     a.p.locator("#gainCard h2 button").click()
     a.click("sidebarBtn")

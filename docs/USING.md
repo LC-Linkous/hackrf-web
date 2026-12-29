@@ -22,7 +22,7 @@ The cards on the left are always in view:
 
 Click a card's title to minimize it. The button at the top left hides all of them.
 
-Above the plot, *Plots*, *Packets*, *Transmit* and *Settings* choose what the large part shows.
+Above the plot, *Plots*, *Packets*, *Runs*, *Transmit* and *Settings* choose what the large part shows.
 Markers, signals, stations, packets and console share the panel at the bottom, which is one row high
 until you open it. Right-click the spectrum to listen there, to centre IQ there or
 to place a marker. Before you connect, the plot area shows how to get started.
@@ -48,7 +48,7 @@ view. Double-click the bar to fit the window again.
     squelch under *Stations* at the bottom, to go back to with one click. *Saved stations*
     under *Scan a range* scans only those, and *Always pass by* keeps scans from stopping
     at a channel again. *Save as WAV* writes the last minute you heard to the
-    recordings folder. *Settings*, *Sound*, keeps up to 30 minutes; each takes 6 MB of
+    recordings folder. *Settings*, *Sound and packets*, keeps up to 30 minutes; each takes 6 MB of
     memory.
 - **Station names** — in *Listen*, FM stations that send them (RDS) show their name
     and often what is playing. It takes a few seconds and a clear signal.
@@ -188,7 +188,7 @@ view. Double-click the bar to fit the window again.
 
 ## Doing it again
 
-- **Experiment** — a card in *Settings*. Write down what you are doing and what is connected:
+- **Experiment** — the first section of *Settings*. Write down what you are doing and what is connected:
     antenna, cable, attenuator. That goes into every recording, WAV, monitor log, CSV and picture,
     with all settings, the board, the versions and how good the signal was. *Settings from a
     file…* opens any of these, shows what is different now, and sets everything the same again.
@@ -196,7 +196,7 @@ view. Double-click the bar to fit the window again.
     board's serial number and your notes are in them; both can be switched off.
     A CSV has it in its last line, which starts with `#`. pandas skips that with
     `read_csv(…, comment="#")`.
-- **Clock correction** — under *Accuracy*. A HackRF's clock is off by some millionths (ppm),
+- **Clock correction** — under *Settings*, *Accuracy*. A HackRF's clock is off by some millionths (ppm),
     so everything shows up a little too high or low. Type the frequency of a station you know,
     press *Measure*, then *Correct for it*. It is as good as the station: try a few, or a steady
     carrier. It belongs to one board; measure again if you change boards.
@@ -265,7 +265,7 @@ available on macOS, where nothing would end a transmission if the bridge were ki
 
 - **More than one HackRF** — a picker appears above the gains. `--serial`
     chooses one at the start.
-- **Settings** — the tab beside *Plots* and *Packets*. It works before you connect, too: colours, levels, how far back the
+- **Settings** — the last tab. The list on its left goes to a section. It works before you connect, too: colours, levels, how far back the
     waterfall goes, region, snapshots, the packet log.
 - **Setups** — save the settings and everything typed into the tabs under a name, or as a
     JSON file for another computer. The bridge's token, transmitting, the RF amplifier and

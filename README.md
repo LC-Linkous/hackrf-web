@@ -192,8 +192,8 @@ the top names your board.
 
 The controls are in the card **below the plot**, with the tabs *Scan*, *IQ*, *Listen*,
 *Monitor* and *Recording*. Choose a band on **Scan** and press **Start scan**, the button at the right end
-of those tabs. Frequency, gains and signal level are on the left. *Transmit* and *Settings*
-are tabs above the plot, beside *Plots* and *Packets*.
+of those tabs. Frequency, gains and signal level are on the left. *Runs*, *Transmit*
+and *Settings* are tabs above the plot, beside *Plots* and *Packets*.
 
 Leave the terminal open while you use the page. Ctrl+C there stops the bridge and lets go
 of the board.
