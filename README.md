@@ -6,50 +6,193 @@ across any span to 6 GHz, IQ at one centre frequency with the FFT done locally,
 IQ snapshots as time-domain and constellation views, IQ recording to SigMF, and
 a transmit section that stays locked until you enable it.
 
-## Three ways to use it
+<p align="center"><img src="web/media/screenshot.png" alt="hackrf-web with four windows: spectrum of the FM band from a real HackRF recording with markers on the stations, waterfall, IQ time domain, and constellation; sidebar with IQ-mode controls on the left" width="900"></p>
+
+## Ways to use it
 
 | | You need | The page comes from |
 |---|---|---|
-| **[Run your own](#run-your-own)** with your HackRF | the bridge | your computer |
-| **[Quick test](#quick-test-the-hosted-demo)** with your HackRF | the bridge, internet | the demo on GitHub Pages |
-| **[Look around](#look-around-no-hardware)** | a browser | the demo on GitHub Pages |
+| **[Run your own](#setup)** with your HackRF | the setup below | your computer |
+| **[The hosted demo](#the-hosted-demo)** with your HackRF | the setup below, internet | GitHub Pages |
+| **[Look around](#look-around-no-hardware)** without one | a browser | GitHub Pages |
 
-With a HackRF you always run the bridge on your own computer, and your samples
-and recordings stay there. The only difference is where the page is loaded from.
+With a HackRF you always run a small program, the **bridge**, on the computer the
+board is plugged into. Your samples and recordings stay there.
 
-### Run your own
+### Look around, no hardware
 
-[Set up the bridge](#set-up-the-bridge) once, then:
+Open **https://lc-linkous.github.io/hackrf-web/** and press *Try without hardware*.
+It replays frames computed from a real HackRF One recording of the FM band.
+Nothing to install.
+
+## Setup
+
+Four things, once:
+
+1. [the HackRF tools](#1-get-the-hackrf-tools), which are **not** included here
+2. [uv](#2-install-uv), which looks after Python
+3. [hackrf-web itself](#3-get-hackrf-web)
+4. [a check](#4-check-everything) that all of it works together
+
+### 1. Get the HackRF tools
+
+> **hackrf-web can't talk to the board without the HackRF project's own programs, and
+> doesn't come with them.** It drives the board through the
+> [hackrfpy](https://github.com/LC-Linkous/hackRF_python) library, and hackrfpy runs
+> `hackrf_info`, `hackrf_sweep` and `hackrf_transfer` for everything it does. Neither
+> `uv sync` nor `pip` installs these. They come from the
+> [HackRF repository](https://github.com/greatscottgadgets/hackrf) by Great Scott
+> Gadgets, or from your system's package manager.
+
+You don't need GNU Radio or any other SDR software.
+
+**Windows**
+
+1. Sign in to GitHub. Without it the download link doesn't work.
+2. Open the [Actions tab of the HackRF repository](https://github.com/greatscottgadgets/hackrf/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess)
+   and click a recent run of **Build** with a green check mark. GitHub deletes these files after
+   a while, so take a new one.
+3. At the bottom of that page, under **Artifacts**, download **hackrf-tools-windows**.
+4. Unzip it to a folder that stays, such as `C:\hackrf-tools-windows`. Keep the `.dll`
+   files next to the `.exe` files.
+5. Plug in the HackRF and run `C:\hackrf-tools-windows\hackrf_info.exe` in PowerShell.
+
+You don't have to add the folder to the PATH: [step 4](#4-check-everything) tells hackrf-web
+where it is. If you have [radioconda](https://github.com/ryanvolz/radioconda), you already have
+the tools.
+
+**Linux** (use the line for your system)
+
+```sh
+sudo apt install hackrf        # Debian, Ubuntu
+sudo dnf install hackrf        # Fedora
+sudo pacman -S hackrf          # Arch
+```
+
+Then plug in the HackRF and run `hackrf_info`.
+
+If `hackrf_info` finds the board only with `sudo`, your user may not use it yet. On
+Debian and Ubuntu, join the group that may, log out and in again, and replug the board:
+
+```sh
+sudo usermod -aG plugdev "$USER"
+```
+
+Don't run hackrf-web with `sudo` instead.
+
+**macOS** (not tried with a real board yet, and without the transmit section)
+
+```sh
+brew install hackrf
+hackrf_info
+```
+
+On every system, `hackrf_info` should print `Found HackRF`, a serial number and the
+firmware version. The HackRF project has more on
+[installing the tools](https://hackrf.readthedocs.io/en/latest/installing_hackrf_software.html)
+and on [updating the firmware](https://hackrf.readthedocs.io/en/latest/updating_firmware.html),
+which may be needed if yours is much older than the tools.
+
+### 2. Install uv
+
+[uv](https://docs.astral.sh/uv/) installs the Python libraries, and Python itself (3.11 or
+newer) if you have none.
+
+```powershell
+winget install --id=astral-sh.uv -e                  # Windows
+```
+
+```sh
+curl -LsSf https://astral.sh/uv/install.sh | sh      # Linux, macOS
+```
+
+Then open a new terminal, so that it finds `uv`.
+
+### 3. Get hackrf-web
+
+```sh
+git clone https://github.com/LC-Linkous/hackrf-web
+cd hackrf-web/bridge
+uv sync
+```
+
+`uv sync` makes a `.venv` folder with the bridge and its libraries, among them
+[hackrfpy](https://github.com/LC-Linkous/hackRF_python) and
+[sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python). hackrf-web itself is not on PyPI.
+
+No git? Use *Code*, *Download ZIP* on
+[the repository's page](https://github.com/LC-Linkous/hackrf-web), and unzip it. The folder
+is then called `hackrf-web-main`.
+
+### 4. Check everything
+
+If the tools are not on the PATH (the usual case on Windows), tell hackrf-web once where
+they are. In `hackrf-web/bridge`, copy the example settings:
+
+```sh
+cp .env.example .env
+```
+
+Open `.env` in a text editor, find this line, remove the `#` in front, and put in your folder:
+
+```ini
+HACKRF_WEB_TOOLS_DIR=C:\hackrf-tools-windows
+```
+
+Then, with the board plugged in:
+
+```sh
+uv run hackrf-web --doctor
+```
+
+You want to see `OK` beside `hackrf_info`, `hackrf_transfer` and `hackrf_sweep`,
+`boards detected : 1`, and `no problems found`. The other tools in the list are optional.
+
+## Connect
 
 ```sh
 cd hackrf-web/bridge
 uv run hackrf-web
 ```
 
-This opens the page from your own copy, at `http://127.0.0.1:8765/`. It works
-offline, always matches your bridge, and changes only when you change it. To
-modify the page, edit the files in `web/` and reload.
+Your browser opens the page at `http://127.0.0.1:8765/`, already connected: the green dot at
+the top names your board. Choose a band on the **Scan** tab and press **Start scan**.
 
-### Quick test, the hosted demo
+Leave the terminal open while you use the page. Ctrl+C there stops the bridge and lets go
+of the board.
 
-[Set up the bridge](#set-up-the-bridge) once, then:
+**No browser opened, or you closed the tab?** The terminal shows how to get back:
+
+```
+hackrf-web bridge 0.3.0.dev0  ws://127.0.0.1:8765/  token kT3…
+  device: HackRF, through hackrf-tools   transmit: locked (enable it on the page)   recordings: …
+  page:   http://127.0.0.1:8765/#bridge=127.0.0.1:8765&token=kT3…
+```
+
+Open the whole `page:` address. Or open `http://127.0.0.1:8765/`, paste the token under
+*The bridge is already running*, and press *Connect*. The token is new each time the bridge
+starts. It keeps other web pages away from your board.
+
+The browser has to be on the same computer as the bridge.
+
+**No board at hand?** `uv run hackrf-web --fake` runs everything with a simulated one, and
+needs no HackRF tools either.
+
+### The hosted demo
+
+The demo on GitHub Pages can use your board, too. It needs the same setup:
 
 ```sh
-cd hackrf-web/bridge
 uv run hackrf-web --hosted
 ```
 
-This opens the demo at https://lc-linkous.github.io/hackrf-web/, connected to
-your bridge. If the browser asks whether the page may reach devices on your
-local network, choose **Allow**: that is the bridge. The demo always shows the
-newest version of this repository, so if it says that your bridge is older,
-update the bridge.
+This opens https://lc-linkous.github.io/hackrf-web/, connected to your bridge. If the browser
+asks whether the page may reach devices on your local network, choose **Allow**: that is
+the bridge. Use Chrome, Edge or Firefox; Safari doesn't allow it. The demo is always
+the newest version, so if it says that your bridge is older, [update](#update).
 
-### Look around, no hardware
-
-Open the demo, **https://lc-linkous.github.io/hackrf-web/**, and press *Try
-without hardware*. It replays frames computed from a real HackRF One recording
-of the FM band. Nothing to install.
+Your own copy works offline, always matches your bridge, and can be changed: edit the
+files in `web/` and reload.
 
 ### Host your own copy
 
@@ -72,6 +215,36 @@ http page from there reach a program on your own computer. The bridge itself
 always runs on the computer with the HackRF, and only a browser on that computer
 can connect to it.
 
+### Update
+
+```sh
+cd hackrf-web
+git pull
+cd bridge
+uv sync
+```
+
+Then start the bridge again. If you downloaded a ZIP instead, download a new one, and copy your
+`.env` into its `bridge` folder.
+
+### If it doesn't work
+
+| What you see | What to do |
+|---|---|
+| `--doctor` says `NOT FOUND`, or `missing core binary` | The [HackRF tools](#1-get-the-hackrf-tools) are missing, or `HACKRF_WEB_TOOLS_DIR` names another folder. It is the folder that has `hackrf_info` in it |
+| `boards detected : 0` | Try another cable (many only charge) and another USB port, without a hub. Press RESET on the board |
+| Windows doesn't find the board, but the lights are on | It may lack the USB driver. [Zadig](https://zadig.akeo.ie/) can install *WinUSB* for it. Be sure to choose the HackRF in its list, and no other device |
+| It works only with `sudo` | See [Linux](#1-get-the-hackrf-tools): the `plugdev` group |
+| The board is busy | Only one program can use it. Close SDR#, GNU Radio or a second bridge |
+| *can't listen on port 8765* | Another bridge is running. Stop it, or use `--port 8766` |
+| `uv` is not recognized, or not found | Open a new terminal after installing it |
+| The page says that the bridge is older | [Update](#update), and start the bridge again |
+| *This computer is losing some* | Choose a lower sample rate, and plug the board straight into the computer |
+
+Still stuck? *Bridge and diagnostics* on the page, or `--doctor`, makes a report for
+[an issue](https://github.com/LC-Linkous/hackrf-web/issues). It has the serial number of
+your board in it.
+
 ## Keep your preferences
 
 To avoid typing options each time, keep them in `bridge/.env`. Copy the example
@@ -92,43 +265,18 @@ Git ignores `.env`, so it stays yours when you update. Options on the command
 line win over it. `.env.example` lists every setting. Two things can't be kept
 there on purpose: the token, which is new at each start, and `--allow-tx`.
 
-## Set up the bridge
+## Status
 
-```sh
-git clone https://github.com/LC-Linkous/hackrf-web
-cd hackrf-web/bridge
-uv sync                       # makes .venv with the bridge and its libraries
-uv run hackrf-web --doctor    # checks the tools, the board and the disk
-```
-
-To update later: `git pull`, then `uv sync` in `bridge/`.
-
-hackrf-web is installed from a checkout with [uv](https://docs.astral.sh/uv/);
-it is not published to PyPI. Its two libraries,
-[hackrfpy](https://github.com/LC-Linkous/hackRF_python) and
-[sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python), are, and `uv sync`
-fetches them.
-
-You also need:
-
-- **Python 3.11 or newer.** uv installs one if you have none.
-- **The HackRF tools** (`hackrf_info`, `hackrf_transfer`, `hackrf_sweep`) on the
-  PATH, or in a folder you name with `--tools-dir`. The HackRF project explains
-  [how to install them](https://hackrf.readthedocs.io/en/latest/installing_hackrf_software.html).
-- **On Linux, permission to use the board.** If `hackrf_info` works only with
-  `sudo`, the udev rules are missing. Most packages of the HackRF tools include
-  them; unplug the board and plug it in again after installing.
-
-This is version 0.3 in progress. Sweep mode, IQ mode, auto gain, a short test tone
-and unplugging the board have been tried on a real HackRF One (firmware 2024.02.1,
-Windows). Recording, listening, scanning for channels, the monitor and its decoders have so far
-been tested only against simulated hardware, so reports are very welcome.
+This is version 0.3 in progress. Scanning, IQ mode, listening, auto gain, a short test tone and
+unplugging the board have been tried on a real HackRF One (firmware 2024.02.1, Windows). The
+monitor with its decoders, recording and replay have so far been tested only with simulated hardware
+and other people's recordings, so reports are very welcome.
 
 The rendered README is at
 [/readme/](https://lc-linkous.github.io/hackrf-web/readme/) and the protocol at
 [/protocol/](https://lc-linkous.github.io/hackrf-web/protocol/).
 
-<p align="center"><img src="web/media/screenshot.png" alt="hackrf-web with four windows: spectrum of the FM band from a real HackRF recording with markers on the stations, waterfall, IQ time domain, and constellation; sidebar with IQ-mode controls on the left" width="900"></p>
+## What it is
 
 This is the browser companion to the
 [hackRF_python](https://github.com/LC-Linkous/hackRF_python) library
@@ -304,7 +452,6 @@ view. Double-click the bar to fit the window again.
   - Sort by a column, change its width, or choose others: any field can be one.
   - *New senders* shows the first packet of each. *Pause* holds the list still while
     packets are collected. *Export* saves the rows as CSV, JSON or, for BLE and Wi-Fi, PCAP.
-
   - *Saved* keeps filters under a name. Give one a colour and it marks the packets that fit,
     whatever else you filter on.
   - Name a sender, *my phone* or *neighbour's router*, and the name stands wherever the
@@ -423,7 +570,7 @@ bridge/                    the Python package (uv sync; not on PyPI)
     listen.py              one channel as live sound, and WAV files
     scan.py                which channel to listen to next
     monitor.py             the list of bursts, or of decoded packets
-    packetlog.py           counts repeats, and writes the log file
+    packetlog.py           counts repeats, writes the log file and reads it back
     decode/                one file for each kind, and rds.py for station names
     channel.py             cuts one channel out of the span
     worker.py              threads for work that must not hold up the board
