@@ -65,18 +65,27 @@ class Seen:
 
 
 class PacketLog:
-    """One CSV file. Nothing is written, and no file made, before the first packet."""
+    """One CSV file. Nothing is written, and no file made, before the first packet.
 
-    def __init__(self, folder: str, decode: str) -> None:
+    after: an earlier log of the same kind. This one goes on in its file, if it has one.
+    """
+
+    def __init__(self, folder: str, decode: str, after: PacketLog | None = None) -> None:
         self.bursts = decode == "bursts"
         stem = os.path.join(folder, time.strftime(f"monitor-{decode}-%Y-%m-%d-%H-%M-%S"))
         self._stem, self.path = stem, stem + ".csv"
         self.count = 0
+        self.made = False                           # is there a file?
+        self._after = after
         self.problem = ""                           # why it ended, if it did
         self._file: TextIO | None = None
         self._over = False
 
     def _open(self) -> TextIO:
+        old, self._after = self._after, None
+        if old is not None and old.made and os.path.exists(old.path):
+            self.path, self.count, self.made = old.path, old.count, True
+            return open(self.path, "a", newline="", encoding="utf-8")
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         n = 1
         while True:                                 # never overwrite one
@@ -86,6 +95,7 @@ class PacketLog:
             except FileExistsError:
                 n += 1
                 self.path = f"{self._stem}-{n}.csv"
+        self.made = True
         csv.writer(f).writerow(BURSTS if self.bursts else PACKETS)
         return f
 

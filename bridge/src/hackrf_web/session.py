@@ -91,6 +91,7 @@ class SessionManager:
         self._listen_owner: object = None
         self._listen_lock = threading.Lock()
         self._monitor: Monitor | None = None
+        self._monitored: dict[str, tuple[packetlog.Seen, packetlog.PacketLog | None]] = {}
         self._rec_told = 0.0
 
     # ---------------------------------------------------------------- state
@@ -701,7 +702,7 @@ class SessionManager:
                 "gap_ms": number(p, "gap_ms", 0.5, 500, 5),
                 "freq": None if p.get("freq") is None else number(p, "freq", *FREQ),
                 "width": number(p, "width", 125e3, 500e3, 250e3), "sf": integer(p, "sf", 0, 12, 0),
-                "text": switch(p, "text"), "log": switch(p, "log"),
+                "text": switch(p, "text"), "log": switch(p, "log"), "resume": switch(p, "resume"),
                 "f_min": None if p.get("f_min") is None else number(p, "f_min", *FREQ),
                 "f_max": None if p.get("f_max") is None else number(p, "f_max", *FREQ)}
         if (want["f_min"] or 0) >= (want["f_max"] or 1e12):
@@ -717,7 +718,9 @@ class SessionManager:
                 raise BridgeError("bad_request", "nothing between f_min and f_max is in the span")
             new = Monitor(self.settings["sample_rate"], center, want, folder=self.record_dir,
                           tell=lambda kind, d: self.emit(kind, clean(d)),
-                          fail=self._monitor_failed)
+                          fail=self._monitor_failed,
+                          before=self._monitored.get(decode) if want["resume"] else None)
+            self._monitored[decode] = new.kept
             if self._monitor is not None:
                 self._monitor.stop()
             self._monitor = new

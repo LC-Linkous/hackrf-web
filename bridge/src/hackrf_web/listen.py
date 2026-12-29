@@ -146,7 +146,9 @@ class Listener:
         with self._lock:
             d = {"on": True, **self.want}
             if self._scan is not None:
-                d["scan"] = {**self._scan.plan, "passes": self._scan.passes}
+                plan = {k: v for k, v in self._scan.plan.items() if k != "freqs"}
+                d["scan"] = {**plan, "channels": len(self._scan.freqs),
+                             "passes": self._scan.passes}
             return d
 
     def _receiver_for(self, want: dict[str, Any], freq: float) -> Receiver:
@@ -248,8 +250,8 @@ def wanted(p: dict[str, Any], rate: float, center: float) -> dict[str, Any]:
                                          f"250 kHz, not {rate / 1e6:g} Msps")
     edge = (rate - WIDTH[mode]) / 2
 
-    def inside(name: str) -> float:
-        freq = number(p, name, 1e6, 6e9)
+    def inside(name: str, given: dict[str, Any] = p) -> float:
+        freq = number(given, name, 1e6, 6e9)
         if abs(freq - center) > edge:
             raise BridgeError("bad_request", f"{freq / 1e6:g} MHz is outside what is being "
                               f"received: {(center - edge) / 1e6:g} to "
@@ -258,6 +260,14 @@ def wanted(p: dict[str, Any], rate: float, center: float) -> dict[str, Any]:
 
     want: dict[str, Any] = {"freq": None, "mode": mode, "squelch": squelch,
                             "deemphasis_us": deemphasis, "scan": None}
+    if "freqs" in p:
+        many = p["freqs"]
+        if not isinstance(many, list) or not 0 < len(many) <= MAX_CHANNELS:
+            raise BridgeError("bad_request", f"freqs must be a list of 1 to {MAX_CHANNELS} "
+                                             "frequencies")
+        freqs = [inside("freqs", {"freqs": f}) for f in many]
+        return {**want, "scan": {"f_min": min(freqs), "f_max": max(freqs), "step": None,
+                                 "stay": number(p, "stay", 0, 3600, 5), "freqs": freqs}}
     if "f_min" not in p:
         return {**want, "freq": inside("freq")}
     plan = {"f_min": inside("f_min"), "f_max": inside("f_max"),

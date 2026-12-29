@@ -23,14 +23,20 @@ class ChannelScan:
     def __init__(self, rate: float, center: float, plan: dict[str, Any], width: float,
                  squelch: float | None) -> None:
         self.rate, self.plan, self.squelch = rate, plan, squelch
-        n = int((plan["f_max"] - plan["f_min"]) / plan["step"] + 1e-6) + 1
-        self.freqs = plan["f_min"] + plan["step"] * np.arange(n)
+        if plan.get("freqs"):
+            self.freqs = np.array(sorted(plan["freqs"]), float)
+        else:
+            n = int((plan["f_max"] - plan["f_min"]) / plan["step"] + 1e-6) + 1
+            self.freqs = plan["f_min"] + plan["step"] * np.arange(n)
         bin_width = rate / NFFT
         middle = NFFT // 2 + (self.freqs - center) / bin_width
         half = max(1.0, width / 2 / bin_width)
         self._lo = np.clip(np.rint(middle - half), 0, NFFT).astype(int)
         self._hi = np.clip(np.rint(middle + half) + 1, 0, NFFT).astype(int)
-        self._near = max(1, round(width / plan["step"]))    # channels that overlap this one
+        # The channels that overlap each one, or are next to it in a range
+        reach = max(width, plan.get("step") or 0) * (1 + 1e-6)
+        self._from = np.searchsorted(self.freqs, self.freqs - reach)
+        self._to = np.searchsorted(self.freqs, self.freqs + reach)
         self.at: int | None = None                  # where it has stopped, if it has
         self.passes = 0
         self._last = -1
@@ -60,9 +66,8 @@ class ChannelScan:
                 return False
             self.at, moved = None, True
         # A strong station spills into the channels beside it: only the strongest counts.
-        padded = np.pad(power, self._near, constant_values=-np.inf)
-        around = np.lib.stride_tricks.sliding_window_view(padded, 2 * self._near + 1).max(axis=1)
-        there = np.flatnonzero((power >= limit) & (power >= around))
+        there = np.array([i for i in np.flatnonzero(power >= limit)
+                          if power[i] >= power[self._from[i]:self._to[i]].max()], int)
         later = there[there > self._last]
         if len(later):
             self.at = self._last = int(later[0])

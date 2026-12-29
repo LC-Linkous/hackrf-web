@@ -27,10 +27,16 @@ import { showMenu } from './ui/menu.js';
 import { createPackets, toPcap } from './ui/packets.js';
 import { createDb } from './ui/packetdb.js';
 import { createExplorer } from './ui/explorer.js';
+import { createSignals, createTaking, mismatch, isNew, signalsCsv } from './ui/signals.js';
+import { createBaselines, nameOf as baseName } from './ui/baselines.js';
+import { createSigList } from './ui/siglist.js';
+import { createStations } from './ui/stations.js';
+import { createStationList } from './ui/stationlist.js';
+import { readyMade, cleanList, channelOf, own as ownRound, TIMES } from './ui/rounds.js';
 import { createFilters, createNames } from './ui/labels.js';
 import { createPicture } from './ui/picture.js';
-import { MONITORS, channelsOf, mustMove, usualFreq } from './ui/monitors.js';
-import { RANGES, scanWindows } from './ui/scanplan.js';
+import { MONITORS, channelsOf, mustMove, usualFreq, decodersAt } from './ui/monitors.js';
+import { RANGES, scanWindows, listWindows, channelsIn } from './ui/scanplan.js';
 import { createPlayer } from './ui/player.js';
 import { initAbout } from './ui/about.js';
 
@@ -63,6 +69,9 @@ const state = {
   seeking: false,
   scan: null,            // scanning for something to hear: { windows, i, hopping }
   monitor: { on: false },
+  base: null, taking: null, baseNote: '',      // the baseline in use, the one being taken, and why there is none
+  round: null,           // taking turns: { turns, i, until, moving }
+  pointed: null,         // the signal under the pointer in the list
   canListen: false,
   heard: false,          // there is sound to save
   settingDc: false,      // a DC switch is on its way to the bridge
@@ -85,8 +94,11 @@ const picture = createPicture({ canvas: $('pictureCanvas'), passSel: $('pictureP
 const names = createNames(), db = createDb(names.get), explorer = createExplorer($('explorer'), db, { download, stamp, menuFor, toPcap, filters: createFilters(), names,
   onName(kind, who, name) { db.label(kind, who, name); bursts.label(kind, who, name); },
   logs: { async list() { if (!state.rf || state.demo) throw new Error('Log files are listed while the bridge is connected'); try { return (await state.rf.logs()).logs; } catch (e) { throw new Error(/unknown method/.test(e.message) ? OLD_BRIDGE : e.message); } }, read: (name, at, n) => { if (!state.rf) throw new Error('the bridge is not connected'); return state.rf.logRead(name, at, n); } } });
-const dock = initDock($('dock'), $('dockHandle'), tab => { if (tab === 'console') { state.conErrors = 0; con.focus(); } refreshDock(); });
-function refreshDock() { $('conErrors').hidden = !state.conErrors; $('conErrors').textContent = state.conErrors; $('markerCount').textContent = state.markers.length || ''; $('burstCount').textContent = bursts.count || ''; $('packetsCount').textContent = db.total ? db.total.toLocaleString('en-US') : ''; }
+const stations = createStations(), stationList = createStationList({ table: $('stationsTable'), note: $('stationsNote') }, stations, { listen: s => tuneStation(s), canListen: () => state.canListen, onChange: () => { fillStations(); refreshDock(); sigList.draw(true); } });
+const signals = createSignals(), baselines = createBaselines();
+const sigList = createSigList({ table: $('signalsTable'), note: $('signalsNote'), only: $('onlyNew'), hide: $('hideSaved') }, signals, { savedAt: s => stations.at(s.f, Math.max(4e3, Math.min(s.width, 2e5) / 2 + s.bin / 2)), bandOf: f => bandsAt(state.bands, settings.region, f)[0]?.name || '', actions: signalActions, onPoint: s => { state.pointed = s; chart.dirty = true; }, comparing: () => !!state.base });
+const dock = initDock($('dock'), $('dockHandle'), tab => { if (tab === 'console') { state.conErrors = 0; con.focus(); } if (tab === 'signals') sigList.draw(true); if (tab === 'stations') stationList.draw(playingStation()); refreshDock(); });
+function refreshDock() { $('conErrors').hidden = !state.conErrors; $('conErrors').textContent = state.conErrors; $('markerCount').textContent = state.markers.length || ''; $('burstCount').textContent = bursts.count || ''; $('signalCount').textContent = signals.list.length || ''; $('stationCount').textContent = stations.list.length || ''; $('packetsCount').textContent = db.total ? db.total.toLocaleString('en-US') : ''; }
 const recorder = createRecorder(), player = createPlayer();
 const about = initAbout($('about'), $('aboutLink'), { version: APP_VERSION, onToggle: on => { if (on) prefs.show(false); refreshScreens(); }, onDemo: async () => { if (state.demo) return; if (state.rf) await disconnect(); await connect(true); } });
 const prefs = createPage({ root: $('prefs'), link: $('prefsLink'), label: 'Settings', hash: '#settings', onToggle: on => { if (on) { about.show(false); listConfigs(); } refreshScreens(); } });
@@ -140,9 +152,9 @@ function refreshSessionUi() {
   const recording = !!state.iqRec || recorder.on, name = { sweep: 'scan', iq: 'IQ' }, tab = state.tab, mine = state.listening || !!state.scan;
   for (const [id, t] of TABS) $(id).setAttribute('aria-pressed', String(tab === t));
   $('modeSweep').classList.toggle('on', s.state === 'sweep'); $('modeIq').classList.toggle('on', iqRun); $('tabListen').classList.toggle('on', state.audio.on); $('tabMonitor').classList.toggle('on', state.monitor.on);
-  for (const [id, where] of [['bandField', 'sweep iq monitor'], ['sweepFields', 'sweep'], ['iqFields', 'iq monitor'], ['iqMore', 'iq monitor'], ['monitorFields', 'monitor'], ['listenFields', 'listen'], ['scanFields', 'listen'], ['saveFields', 'listen'], ['listenText', 'listen'], ['savedText', 'listen']]) $(id).hidden = !where.split(' ').includes(tab);
+  for (const [id, where] of [['bandField', 'sweep iq monitor'], ['sweepFields', 'sweep'], ['iqFields', 'iq monitor'], ['iqMore', 'iq monitor'], ['baseField', 'sweep iq'], ['monitorFields', 'monitor'], ['roundFields', 'monitor'], ['listenFields', 'listen'], ['scanFields', 'listen'], ['saveFields', 'listen'], ['listenText', 'listen'], ['savedText', 'listen']]) $(id).hidden = !where.split(' ').includes(tab);
   // One button for the whole job: it always says what pressing it will do.
-  const here = tab === 'listen' ? mine : tab === 'monitor' ? state.monitor.on : same, can = on && state.rf.has({ listen: 'audio', monitor: 'monitor' }[tab] || state.form);
+  const here = tab === 'listen' ? mine : tab === 'monitor' ? state.monitor.on || !!state.round : same, can = on && state.rf.has({ listen: 'audio', monitor: 'monitor' }[tab] || state.form);
   $('runBtn').textContent = !on ? 'Connect first' : state.busy ? (state.busy === 'starting' ? 'Starting…' : 'Stopping…') : s.state === 'tx' ? 'Stop transmitting'
     : tab === 'listen' ? (state.scan ? 'Stop scanning' : mine ? 'Stop listening' : 'Listen') : tab === 'monitor' ? (here ? 'Stop monitoring' : 'Start monitoring')
     : same ? `Stop ${name[s.state]}` : run ? `Switch to ${name[state.form]}` : `Start ${name[state.form]}`;
@@ -151,9 +163,9 @@ function refreshSessionUi() {
   $('runBtn').title = state.busy === 'starting' ? 'Press again to cancel' : run && !same && recording ? 'Stop the recording first.' : on && !can ? (state.demo ? 'Not in the demo.' : OLD_BRIDGE) : '';
   $('applyBtn').hidden = !(on && same && tab !== 'listen' && !state.busy && state.applied !== formKey()); $('applyBtn').disabled = recording;
   $('applyBtn').title = recording ? 'Stop the recording first.' : 'Restarts with the new values; takes about a second';
-  $('monitorText').textContent = !on || can ? MONITORS[$('decodeSel').value].hint : state.demo ? 'Not in the demo.' : OLD_BRIDGE;
+  $('monitorText').textContent = !on || can ? MONITORS[$('decodeSel').value].hint : state.demo ? 'Not in the demo.' : OLD_BRIDGE; refreshRound();
   if (!run) $('runStat').textContent = '';
-  refreshHealth(); refreshListen();
+  refreshHealth(); refreshListen(); refreshBase(); sigList.draw(true);
   $('snapBtn').disabled = !iqRun; $('tuneBtn').disabled = !on || !state.markers.length || recording || s.state === 'tx';
   ['preflightBtn', 'detectBtn'].forEach(id => $(id).disabled = !on || run || !!state.checking); $('diagHint').hidden = !(on && run);
   const txOk = on && state.rf.txOn, txCan = on && state.rf.canTx; $('txEnable').disabled = !txCan; $('txEnable').checked = txOk; const onAir = s.state === 'tx'; $('txBtn').disabled = !txOk || (run && !onAir); $('txBtn').textContent = onAir ? 'Stop transmitting' : 'Transmit tone…'; $('txBtn').classList.toggle('running', onAir);
@@ -229,9 +241,16 @@ async function stopListening() {
 }
 /** What the scan fields say, cut into pieces that fit the sample rate. */
 function scanPlan() {
+  if ($('rangeSel').value === 'saved') {
+    const list = stations.list.filter(s => !s.skip); if (!list.length) throw new Error('Scan: no stations are saved yet.');
+    if (state.rf && !state.rf.has('scan_list')) throw new Error(OLD_BRIDGE);
+    return { windows: listWindows(list, +$('sampleRate').value), step: null };
+  }
   const lo = parseFloat($('scanMin').value) * 1e6, hi = parseFloat($('scanMax').value) * 1e6, step = +$('scanStep').value;
   if (!(lo >= LIMITS.freqMin && hi <= LIMITS.freqMax && lo < hi)) throw new Error('Scan: From must be below To, both 1 MHz to 6 GHz.');
-  const windows = scanWindows(lo, hi, step, +$('sampleRate').value); if (windows.some(w => (w.f_max - w.f_min) / step >= 4000)) throw new Error('Scan: too many channels. Choose a larger step or a smaller range.');
+  let windows = scanWindows(lo, hi, step, +$('sampleRate').value); if (windows.some(w => (w.f_max - w.f_min) / step >= 4000)) throw new Error('Scan: too many channels. Choose a larger step or a smaller range.');
+  const passBy = stations.list.filter(s => s.skip && s.freq >= lo - step && s.freq <= hi + step).map(s => s.freq);
+  if (passBy.length && state.rf?.has('scan_list')) { windows = windows.map(w => ({ ...w, freqs: channelsIn(w, step, passBy) })).filter(w => w.freqs.length); if (!windows.length) throw new Error('Scan: all of these channels are set to be passed by. Change that under Stations.'); }
   return { windows, step };
 }
 async function startScan() {
@@ -247,15 +266,16 @@ async function hop() {
   const rf = state.rf, scan = state.scan; if (!scan || scan.hopping) return;
   scan.hopping = true;
   try {
-    const { center, f_min, f_max } = scan.windows[scan.i], s = state.session, there = s.state === 'iq' && Math.abs(s.settings.center - center) < 1 && s.settings.sample_rate === +$('sampleRate').value;
+    const { center, f_min, f_max, freqs, mode: kind } = scan.windows[scan.i], s = state.session, there = s.state === 'iq' && Math.abs(s.settings.center - center) < 1 && s.settings.sample_rate === +$('sampleRate').value;
     if (!there) {
       $('center').value = center / 1e6; $('presetSel').value = ''; setForm('iq'); await run(true);
       if (state.scan !== scan) return;                               // stopped meanwhile
       if (state.session.state !== 'iq') { state.scan = null; player.stop(); return; }
       await player.start();
     }
+    if (kind) { $('listenMode').value = kind; tuningStep(); }
     const { mode, squelch, deemphasis_us } = listenParams();
-    state.audio = await rf.scan({ f_min, f_max, step: scan.step, stay: +$('stay').value, mode, squelch, deemphasis_us }); state.listening = true;
+    state.audio = await rf.scan({ ...(freqs ? { freqs } : { f_min, f_max, step: scan.step }), stay: +$('stay').value, mode, squelch, deemphasis_us }); state.listening = true;
   } catch (e) { if (state.scan === scan) { state.scan = null; player.stop(); fault(e.message); } }
   finally { scan.hopping = false; refreshSessionUi(); chart.dirty = true; }
 }
@@ -271,13 +291,94 @@ function listenAt(f) {
   return { freq: Math.round(f / step) * step, mode: fm ? 'wfm' : kind.some(b => b.kind === 'air' || /AM broadcast|CB radio/.test(b.name)) ? 'am' : 'nfm' };
 }
 function listenHere(f) { const { freq, mode } = listenAt(f); $('listenFreq').value = +(freq / 1e6).toFixed(4); $('listenMode').value = mode; tuningStep(); setTab('listen'); listen(); }
+/** Back to a saved one. */
+function tuneStation(s) { $('listenFreq').value = +(s.freq / 1e6).toFixed(6); $('listenMode').value = s.mode; $('squelch').value = s.squelch ?? -100; tuningStep(); setTab('listen'); listen(); }
+/** The saved station whose channel is played now. */
+const playingStation = () => state.listening && state.audio.freq ? stations.at(state.audio.freq) : null;
+function fillStations() {
+  const at = stations.at(parseFloat($('listenFreq').value) * 1e6), some = stations.list.some(s => !s.skip); $('stationSel').replaceChildren(new Option(stations.list.length ? '—' : 'none saved', ''), ...stations.list.map((s, i) => s.skip ? null : new Option(`${s.name ? `${s.name}, ` : ''}${fmtHzExact(s.freq)}`, i)).filter(Boolean));
+  $('stationSel').value = at && !at.skip ? String(stations.list.indexOf(at)) : ''; const o = $('rangeSel').querySelector('[value=saved]'); if (o) { o.disabled = !some; if (!some && o.selected) { $('rangeSel').value = '0'; chooseRange(false); } }
+}
+/** Keep a frequency, and let the person type its name. */
+function saveStation(freq, mode, squelch, name = '') {
+  const s = stations.put({ name, freq, mode, squelch, skip: false }); if (!s) { fault('That is no frequency to save, or there is no room: 500 are kept.'); return; }
+  fillStations(); sigList.draw(true); dock.show('stations'); stationList.nameIt(s);
+}
+function saveThis() {
+  try { const p = listenParams(), st = state.listening && state.hearing?.station || {}; saveStation(p.freq, p.mode, p.squelch, (settings.region === 'us' && st.callsign) || st.name || ''); } catch (e) { fault(e.message); }
+}
+/** The scan stopped at something nobody wants to hear: never again. */
+async function passBy() {
+  const f = state.audio.freq, scan = state.scan; if (!f || !scan) return;
+  const old = stations.at(f); if (old) stations.change(old, { skip: true }); else if (!stations.put({ name: '', freq: f, mode: $('listenMode').value, squelch: null, skip: true })) return;
+  fillStations(); refreshDock();
+  try { const plan = scanPlan(); state.scan = { ...plan, i: Math.min(scan.i, plan.windows.length - 1), hopping: false }; await hop(); } catch (e) { fault(e.message); await stopListening(); }
+}
 const STEPS = { wfm: 0.1, nfm: 0.0125, am: 0.025 };                  // MHz, for the arrows
 function tuningStep() { $('listenFreq').step = STEPS[$('listenMode').value]; }
+
+// ---------------------------------------------------------------- signals that stand out, and what is usual
+const TAKE = 10, TAKE_FRAMES = 5;                          // seconds, and at least that many frames
+let lookedAt = 0;
+/** Every frame comes by here. Five a second are enough to look at. */
+function lookForSignals(sw) {
+  const t = state.taking;
+  if (t && !t.add(sw)) stopTaking('The scan changed, so there is no baseline. Take it again.');
+  else if (t && sw.t - t.since >= TAKE * 1000 && t.base.frames >= TAKE_FRAMES) { const kept = baselines.add(t.base); state.taking = null; useBaseline(baselines.list[0]); state.baseNote = kept ? '' : 'This browser has no room to keep it after a reload.'; }
+  if (t) refreshBase();
+  const now = performance.now(); if (now - lookedAt < 200) return; lookedAt = now;
+  const was = signals.list.length; signals.feed(sw, +$('standOut').value, state.base); sigList.at(sw.t / 1000);
+  if (signals.list.length !== was) refreshDock(); if (dock.open === 'signals') sigList.draw(); if (state.base) refreshBase();
+}
+function stopTaking(why) { state.taking = null; state.baseNote = why; refreshBase(); }
+function takeBaseline() {
+  if (state.taking) { stopTaking(''); return; }
+  const sw = state.sweep; if (!sw || !isLive(sw)) return;
+  state.taking = createTaking(sw, Date.now()); state.taking.since = sw.t; state.baseNote = ''; refreshBase();
+}
+/** b: one of baselines.list, or null. What was new against another one no longer is. */
+function useBaseline(b) { state.base = b; state.baseNote = ''; for (const s of signals.list) s.over = null; fillBaselines(); refreshBase(); sigList.draw(true); buildLegend(); chart.dirty = true; }
+function fillBaselines() { $('baseSel').replaceChildren(new Option('nothing', ''), ...baselines.list.map((b, i) => new Option(baseName(b), i))); const i = baselines.list.indexOf(state.base); $('baseSel').value = i < 0 ? '' : String(i); }
+function refreshBase() {
+  const b = state.base, sw = state.sweep, live = !!sw && isLive(sw), t = state.taking, why = b && live ? mismatch(b, sw) : '';
+  const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  $('baseBtn').disabled = !live; say('baseBtn', t ? 'Cancel' : 'Take a baseline'); $('baseDrop').hidden = !b || !!t; $('baseUse').hidden = !b || !!t || (live && !why) || !!replaying(); $('baseSel').disabled = !!t;
+  const fresh = b ? signals.list.filter(isNew).length : 0;
+  say('baseText', t ? `Remembering what is usual: ${Math.max(1, Math.ceil(TAKE - (sw.t - t.since) / 1000))} s…` : state.baseNote || (!b ? 'A baseline remembers what is usual here. Compare with it later, and what is new stands out.' : !live ? 'Compared as soon as it runs with the same settings.' : why ? `Not compared. ${why}.` : fresh ? `${fresh} signal${fresh === 1 ? ' is' : 's are'} not in it: see Signals below.` : 'Nothing new so far.'));
+}
+/** Set the fields as they were for the baseline, and go. The amplifier is for a person to switch. */
+async function runLikeBaseline() {
+  const b = state.base; if (!b || state.busy) return; const g = b.gains;
+  setTab(b.mode); $('presetSel').value = '';
+  if (b.mode === 'iq') { $('center').value = +((b.start + b.stop) / 2e6).toFixed(5); setSelect('sampleRate', Math.round(b.stop - b.start)); if (b.fft) setSelect('fftSize', b.fft); if (b.avg) setSelect('avgN', b.avg); updateRbw(); }
+  else { $('fMin').value = Math.round(b.start / 1e6); $('fMax').value = Math.round(b.stop / 1e6); if (b.asked) setSelect('binWidth', b.asked); else $('binWidth').value = ''; }
+  if (g.lna != null) $('lna').value = g.lna; if (g.vga != null) $('vga').value = g.vga; showGains();
+  if (g.amp != null && $('amp').checked !== g.amp) { state.baseNote = `It was taken with the RF amplifier ${g.amp ? 'on' : 'off'}. Switch it yourself, if that is safe for what is connected.`; refreshBase(); }
+  if (state.rf) await run(true);
+}
+/** The buttons beside a signal. */
+function signalActions(s) {
+  const rf = state.rf, off = !rf || !!state.busy || state.session.state === 'tx' || !!state.iqRec || recorder.on, kinds = decodersAt(s.f, settings.region).filter(d => rf?.has(d.kind));
+  return [
+    { text: 'Listen', disabled: off || !rf.has('audio') || (state.audio.on && !state.listening), run: () => listenHere(s.f) },
+    { text: 'IQ', title: 'Centre IQ mode beside it', disabled: off || !!replaying(), run: () => tuneTo(Math.max(LIMITS.freqMin, s.f - Math.min(1e6, 0.15 * +$('sampleRate').value))) },
+    { text: 'Decode ▾', title: kinds.length ? '' : 'Nothing this page decodes is usual there', disabled: off || !kinds.length || !rf.has('monitor'), run: e => { const r = e.currentTarget.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, kinds.map(d => ({ text: `${decoderName(d.kind)}${d.channel === '' ? '' : `, ${channelsOf(d.kind, settings.region)[d.channel][0]}`}`, run: () => decodeHere(d) }))); } },
+    { text: 'Save', title: 'Keep it under Stations', run: () => { const have = stations.at(s.f); if (have) { dock.show('stations'); stationList.nameIt(have); return; } const { freq, mode } = listenAt(s.f); saveStation(s.width > 1.2 * WIDTH[mode] || Math.abs(freq - s.f) < 3e3 ? freq : Math.round(s.f / 500) * 500, mode, null); } },
+    { text: '✕', title: 'Take it off the list. It comes back if it is still there', run: () => { signals.drop(s.id); state.pointed = null; refreshDock(); sigList.draw(true); chart.dirty = true; } },
+  ];
+}
+const decoderName = kind => { const t = $('decodeSel').querySelector(`[value=${kind}]`).textContent; return t[0].toUpperCase() + t.slice(1); };
+/** Decode one kind at one place: d as from decodersAt(). */
+async function decodeHere({ kind, channel, freq }) {
+  stopRound(); $('roundSel').value = ''; drawRound(); setTab('monitor'); $('decodeSel').value = kind; fillChannels(); $('monChannel').value = channel; setMonitorFreq(freq); const c = channelsOf(kind, settings.region)[channel]; if (c?.[2]) $('loraWidth').value = c[2];
+  const on = state.monitor.on; await moveMonitor(); if (!on) await startMonitor();
+}
 
 // ---------------------------------------------------------------- monitor
 function fillChannels() { const kind = $('decodeSel').value, chans = channelsOf(kind, settings.region); $('monChannel').replaceChildren(...chans.map(([name], i) => new Option(name, i)), ...(MONITORS[kind].free && chans.length ? [new Option('another frequency', '')] : [])); }
 /** Another thing to look for: go to where it is, and show its list. */
 async function chooseDecode() {
+  stopRound();
   const kind = $('decodeSel').value, chans = channelsOf(kind, settings.region);
   fillChannels();
   setMonitorFreq(usualFreq(kind, settings.region)); if (chans[0]?.[2]) $('loraWidth').value = chans[0][2];
@@ -297,7 +398,7 @@ async function moveMonitor() {
   } catch (e) { fault(e.message); }
 }
 function showPacketTools() { const k = bursts.kind; $('packetTools').hidden = k === 'bursts'; $('packetsPcap').hidden = !['ble', 'wifi'].includes(k); $('pictureTab').hidden = !MONITORS[k].picture && !picture.lines; if ($('pictureTab').hidden && dock.open === 'picture') dock.show('bursts'); }
-function monitorParams() { const above = +$('above').value, gap_ms = +$('gapMs').value; if (!(above >= 6 && above <= 60)) throw new Error('Monitor: 6 to 60 dB above the noise.'); if (!(gap_ms >= 0.5 && gap_ms <= 500)) throw new Error('Monitor: join pauses of 0.5 to 500 ms.'); const decode = $('decodeSel').value; return { decode, above, gap_ms, log: settings.packetLog, ...(decode === 'bursts' && monitorRange()), ...(MONITORS[decode].rate && { freq: monitorFreq() }), ...(MONITORS[decode].width && { width: +$('loraWidth').value }), ...(MONITORS[decode].text && { text: $('pagerText').checked }) }; }
+function monitorParams() { const above = +$('above').value, gap_ms = +$('gapMs').value; if (!(above >= 6 && above <= 60)) throw new Error('Monitor: 6 to 60 dB above the noise.'); if (!(gap_ms >= 0.5 && gap_ms <= 500)) throw new Error('Monitor: join pauses of 0.5 to 500 ms.'); const decode = $('decodeSel').value; return { decode, above, gap_ms, log: settings.packetLog, ...(state.round && state.rf?.has('resume') && { resume: true }), ...(decode === 'bursts' && monitorRange()), ...(MONITORS[decode].rate && { freq: monitorFreq() }), ...(MONITORS[decode].width && { width: +$('loraWidth').value }), ...(MONITORS[decode].text && { text: $('pagerText').checked }) }; }
 /** Where to look for bursts: {} for the whole span. */
 function monitorRange() {
   const [lo, hi] = ['monMin', 'monMax'].map(id => $(id).value.trim() === '' ? null : Math.round(parseFloat($(id).value) * 1e6));
@@ -314,14 +415,15 @@ function coverRange() {
   if (!fits) throw new Error('Monitor: the HackRF receives 20 MHz at a time, 18 of them well. Choose a range of 18 MHz or less, or use Scan for more.');
   $('center').value = +((f_min + f_max) / 2e6).toFixed(5); setSelect('sampleRate', Math.max(fits, rate * 0.9 >= wide ? rate : 0)); $('presetSel').value = ''; updateRbw();
 }
-async function startMonitor() {
+/** quiet: leave the panel at the bottom as it is. */
+async function startMonitor(quiet = false) {
   const rf = state.rf; if (!rf || state.busy) return;
   try {
     if ($('decodeSel').value === 'bursts') coverRange();
     const p = monitorParams();
     if (state.session.state !== 'iq' || (state.applied !== formKey() && !state.iqRec)) await run(true);
     if (state.session.state !== 'iq') return;
-    state.monitor = await rf.monitor(p); bursts.show(p.decode); showPacketTools(); if (MONITORS[p.decode].picture) dock.show('picture'); else if (explorer.visible) shrunk = true; else dock.show('bursts');
+    state.monitor = await rf.monitor(p); bursts.show(p.decode); showPacketTools(); refreshDock(); if (quiet) ; else if (MONITORS[p.decode].picture) dock.show('picture'); else if (explorer.visible) shrunk = true; else dock.show('bursts');
   } catch (e) { fault(e.message); }
   refreshSessionUi();
 }
@@ -336,22 +438,74 @@ function menuFor(p, field, now, use) {
   return items;
 }
 function packetMenu(e, p, field) { const items = menuFor(p, field, $('packetFilter').value, f => { $('packetFilter').value = f; filterPackets(); }); if (items.length) { e.preventDefault(); showMenu(e.clientX, e.clientY, items); } }
+// ---------------------------------------------------------------- taking turns
+const roundOf = () => { const k = $('roundSel').value; return k === 'own' ? ownRound.get() : readyMade(settings.region)[k]?.[1] || []; };
+const turnName = x => { const c = channelOf(x, settings.region); return `${decoderName(x.kind).replace(/ \(.*| advertisements| networks/g, '').replace(/^Key fobs.*/, 'Fobs').replace(/:.*/, '')} ${c === '' ? `${+(x.freq / 1e6).toFixed(4)} MHz` : channelsOf(x.kind, settings.region)[c][0].replace(/ \(.*\)/, '')}`; };
+function fillRounds() { const was = $('roundSel').value; $('roundSel').replaceChildren(new Option('no, just this one', ''), ...Object.entries(readyMade(settings.region)).map(([k, [name]]) => new Option(name, k)), new Option('your own', 'own')); $('roundSel').value = was; drawRound(); }
+function drawRound() {
+  const list = roundOf(), mine = $('roundSel').value === 'own';
+  $('roundList').hidden = !$('roundSel').value; $('roundList').replaceChildren(...list.map((x, i) => {
+    const el = document.createElement('span'), name = document.createElement('span'); el.className = 'turn'; name.textContent = turnName(x); el.append(name);
+    if (!mine) { const s = document.createElement('small'); s.textContent = `${x.secs} s`; el.append(s); return el; }
+    const secs = document.createElement('select'), off = document.createElement('button'); secs.append(...TIMES.map(t => new Option(t < 60 ? `${t} s` : `${t / 60} min`, t, false, t === x.secs))); secs.ariaLabel = `How long for ${turnName(x)}`; off.type = 'button'; off.textContent = '✕'; off.title = 'Take it out';
+    secs.addEventListener('change', () => { list[i].secs = +secs.value; ownRound.put(list); if (state.round) state.round.turns[i].secs = +secs.value; }); off.addEventListener('click', () => { list.splice(i, 1); stopRound(); ownRound.put(list); drawRound(); }); el.append(secs, off); return el;
+  }));
+  if ($('roundSel').value && !list.length) $('roundList').textContent = 'Nothing yet. Choose something above, then add it.';
+  refreshRound();
+}
+function refreshRound() {
+  const r = state.round, busy = !!r; [...$('roundList').children].forEach((el, i) => el.classList.toggle('on', busy && i === r.i)); $('roundAdd').disabled = busy || $('decodeSel').value === 'bursts' || !!MONITORS[$('decodeSel').value].picture;
+  if (!r) return; const left = Math.max(0, Math.ceil((r.until - performance.now()) / 1000)), next = r.turns[(r.i + 1) % r.turns.length];
+  $('monitorText').textContent = `${r.moving ? `Going to ${turnName(r.turns[r.i])}…` : `${turnName(r.turns[r.i])}, ${left} s left.`} Then ${turnName(next)}. The Packets tab, above the plots, has all of it in one list.`;
+}
+function addTurn() {
+  try {
+    const kind = $('decodeSel').value, list = $('roundSel').value ? roundOf() : ownRound.get(); if (list.length >= 30) throw new Error('Thirty turns are the most.');
+    const more = cleanList([{ kind, freq: monitorFreq(), width: MONITORS[kind].width ? +$('loraWidth').value : null, secs: 10 }]); ownRound.put([...list, ...more]); $('roundSel').value = 'own'; drawRound();
+  } catch (e) { fault(e.message); }
+}
+function stopRound() { if (!state.round) return; clearTimeout(state.round.timer); clearInterval(state.round.clock); state.round = null; refreshSessionUi(); }
+async function startRound() {
+  const rf = state.rf, all = roundOf(), turns = all.filter(x => rf?.has(x.kind)); if (!rf || state.busy || state.round) return;
+  if (!turns.length) { fault(all.length ? OLD_BRIDGE : 'There is nothing to take turns with yet. Add something first.'); return; }
+  if (replaying()) { fault('Taking turns moves the HackRF. A recording has only its own frequencies.'); return; }
+  if (state.iqRec || recorder.on) { fault('Taking turns moves the span, which would end the recording. Stop it first.'); return; }
+  state.round = { turns: structuredClone(turns), i: 0, until: 0, moving: false }; state.round.clock = setInterval(refreshRound, 500); await takeTurn();
+}
+/** Go to the turn it is, and come back for the next one. */
+async function takeTurn() {
+  const r = state.round, rf = state.rf, x = r?.turns[r.i]; if (!r || !rf) return;
+  if (state.busy) { r.timer = setTimeout(takeTurn, 300); return; }                  // something else is starting: after that
+  const form = state.form; r.moving = true; refreshSessionUi();
+  try {
+    // The list stands still while the span moves, and Listen, Scan or IQ stay open if one of them is
+    if (state.monitor.on) await rf.monitorStop(); if (state.round !== r) return;
+    state.monitor = { on: false }; state.form = 'iq'; $('decodeSel').value = x.kind; fillChannels(); $('monChannel').value = channelOf(x, settings.region); setMonitorFreq(x.freq); if (x.width) $('loraWidth').value = x.width;
+    await moveMonitor(); await startMonitor(r.begun); r.begun = true;
+  } catch (e) { fault(e.message); }
+  finally { r.moving = false; if (state.tab === 'sweep') state.form = form; }
+  if (state.round !== r) { if (state.monitor.on && !state.round) stopMonitor(); return; }
+  if (!state.monitor.on) { stopRound(); return; }                                    // why was said already
+  r.until = performance.now() + x.secs * 1000; r.timer = setTimeout(() => { if (state.round === r) { r.i = (r.i + 1) % r.turns.length; takeTurn(); } }, r.turns.length > 1 ? x.secs * 1000 : 2 ** 31 - 1); refreshSessionUi();
+}
 async function stopMonitor() { try { await state.rf?.monitorStop(); } catch (e) { con.err(e.message); } }
 /** The button on the card. */
 function act() {
   if (state.session.state === 'tx') return run();
   if (state.tab === 'listen') return state.scan || state.listening ? stopListening() : listen();
-  if (state.tab === 'monitor' && state.busy !== 'starting') return state.monitor.on ? stopMonitor() : startMonitor();
+  if (state.tab === 'monitor' && state.round) { stopRound(); return stopMonitor(); }
+  if (state.tab === 'monitor' && state.busy !== 'starting') return state.monitor.on ? stopMonitor() : $('roundSel').value ? startRound() : startMonitor();
   return run();
 }
 /** A field changed: if it is playing, go along without a break. */
 async function retune() { refreshListen(); chart.dirty = true; if (state.listening && state.audio.on && !state.scan) await listen(); }
 function refreshListen() {
   const rf = state.rf, can = !!rf?.has('audio'), a = state.audio, h = state.hearing, mine = state.listening && a.on, tx = state.session.state === 'tx';
-  const idle = can && !state.busy && !tx && (!a.on || mine), at = a.freq ? `${+(a.freq / 1e6).toFixed(5)} MHz` : '', w = state.scan?.windows.length || 0;
+  const idle = can && !state.busy && !tx && (!a.on || mine), at = a.freq ? `${stations.at(a.freq)?.name ? `${stations.at(a.freq).name}, ` : ''}${+(a.freq / 1e6).toFixed(5)} MHz` : '', w = state.scan?.windows.length || 0;
   state.canListen = idle; $('listenMarker').disabled = !state.markers.length || !idle; $('scanBtn').disabled = !idle || !!state.scan || !!replaying();
+  $('skipBtn').disabled = !(mine && state.scan && a.freq && rf.has('scan_list')); $('stationSave').disabled = !!state.scan && !a.freq; ['scanMin', 'scanMax', 'scanStep'].forEach(id => $(id).disabled = $('rangeSel').value === 'saved');
   $('nextBtn').disabled = $('stayBtn').disabled = !(mine && state.scan && a.freq);
-  let plan = ''; try { const n = scanPlan().windows.length; if (n > 1) plan = ` The range needs ${n} moves of the span at this sample rate; a higher one needs fewer.`; } catch {}
+  let plan = ''; try { const n = new Set(scanPlan().windows.map(w => w.center)).size; if (n > 1) plan = ` The range needs ${n} moves of the span at this sample rate; a higher one needs fewer.`; } catch {}
   $('listenText').textContent = !rf ? 'Connect first.' : !can ? (state.demo ? 'The demo has no sound.' : OLD_BRIDGE) : a.on && !mine ? 'Another page is listening.'
     : state.scan ? (mine && a.freq ? `Stopped at ${at}` : `Scanning${w > 1 ? `, part ${state.scan.i + 1} of ${w}` : ''}…`)
     : !mine ? `Plays one channel, or scans a range and stops where something is sent. Right-click the spectrum to listen there.${plan}`
@@ -439,7 +593,7 @@ async function disconnect(lost) {
   // Only end what this tab began: another tab may be using the board.
   try { if (!lost && state.mine) await rf.stop(); } catch {}
   rf.link.close(); state.demo = false; state.hello = null; state.connected = null; state.mine = false; state.health = state.gainTry = null; state.gainNote = '';
-  player.stop(); state.scan = null; state.monitor = { on: false }; state.audio = { on: false }; state.listening = state.heard = false; state.hearing = null;
+  stopRound(); player.stop(); state.scan = null; state.monitor = { on: false }; state.audio = { on: false }; state.listening = state.heard = false; state.hearing = null;
   state.session = { state: 'idle', mode: null, settings: {} };
   stopFrames(); refreshIqRec({ active: false }); if (state.saved?.kind === 'iq') state.saved = null; $('txStatus').textContent = lost && $('txStatus').textContent ? 'connection lost: the bridge stops a tone when its page goes' : '';
   if (wasDemo) { clearTrace(); state.markers = []; renderMarkers(); }
@@ -472,7 +626,7 @@ function onEvent(name, data) {
     state.session = { state: data.state, mode: data.mode, settings: data.settings || {} };
     if (data.state === 'iq') state.playedFrom = performance.now();
     if (data.state === 'iq') state.lastIq = { settings: data.settings, health: null };
-    state.health = null;
+    state.health = null; if (data.state !== 'iq' && !state.round?.moving) stopRound();
     if (data.state === 'idle') {
       state.mine = false; stopFrames();
       if (data.reason) con.dim(`session idle (${data.reason})`);
@@ -496,7 +650,7 @@ function onEvent(name, data) {
     if (!data.on) { state.listening = false; if (!state.scan?.hopping) { player.stop(); state.scan = null; } }
     scanMoved(data); refreshSessionUi(); chart.dirty = true;
   }
-  else if (name === 'monitor') { state.monitor = data; if (data.on && data.decode && data.decode !== $('decodeSel').value) { $('decodeSel').value = data.decode; fillChannels(); if (data.freq) setMonitorFreq(data.freq); bursts.show(data.decode); showPacketTools(); } refreshSessionUi(); }
+  else if (name === 'monitor') { state.monitor = data; if (!data.on && state.round && !state.round.moving) stopRound(); if (data.on && !state.round && data.decode && data.decode !== $('decodeSel').value) { $('decodeSel').value = data.decode; fillChannels(); if (data.freq) setMonitorFreq(data.freq); bursts.show(data.decode); showPacketTools(); } refreshSessionUi(); }
   else if (name === 'bursts' || name === 'packets') { if (data.packets?.some(p => p.picture)) { picture.add(data.packets); for (const p of data.packets) delete p.picture; } for (const p of data.packets || []) p.label = names.get(data.decode, p.who); bursts.add(data); db.add(data.decode || 'bursts', data.packets || data.bursts); explorer.later(); refreshDock(); }
   else if (name === 'tx' && data.on) { $('txStatus').textContent = `ON AIR — ${fmtHzExact(data.freq)} · ${data.seconds_left} s left`; }
 }
@@ -688,10 +842,10 @@ async function transmitTone() {
 // ---------------------------------------------------------------- trace handling (same as tinysa-web)
 function sameGrid(a, b) { return a && b && a.pts === b.pts && a.start === b.start && a.stop === b.stop; }
 function resetLayers() { state.layers = { max: null, min: null, avg: null }; state.avgN = 0; }
-function clearTrace() { state.fpsWin = []; state.sweepShown = false; state.sweep = null; state.history = []; resetLayers(); state.snap = null; chart.dirty = true; }
+function clearTrace() { if (state.taking) stopTaking('It was stopped, so there is no baseline.'); state.fpsWin = []; state.sweepShown = false; state.sweep = null; state.history = []; resetLayers(); state.snap = null; chart.dirty = true; }
 function acceptSweep(sw) {
   if (!sameGrid(state.sweep, sw)) { resetLayers(); state.history = []; $('levelHead').textContent = `Level ${sw.unit}`; state.markers = state.markers.filter(f => f >= sw.start && f <= sw.stop); }
-  state.sweep = sw; recorder.addSweep(sw);
+  state.sweep = sw; recorder.addSweep(sw); lookForSignals(sw);
   const L = state.layers;
   if (state.maxOn) L.max = L.max ? holdMax(L.max, sw.dbm) : sw.dbm.slice();
   if (state.minOn) L.min = L.min ? holdMin(L.min, sw.dbm) : sw.dbm.slice();
@@ -715,7 +869,7 @@ function renderPane(pane) {
   if (!sw) { ctx.font = '13px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-3'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(state.session.state === 'idle' ? 'Press Start on the left.' : 'Waiting for the first frame…', W / 2, H / 2); return null; }
   let g;
   if (v === 'waterfall') g = renderWaterfall(ctx, W, H, sw, state.history, state.markers, chart.hover, state.pixels, levelRange(), sw.unit, settings.waterfallSecs, panes.layout !== 'sw');
-  else { g = renderSpectrum(ctx, W, H, sw, state.layers, state.held, state.markers, chart.hover, null, levelRange(), sw.unit, listenChannel()); drawExtras(ctx, g, sw); }
+  else { g = renderSpectrum(ctx, W, H, sw, state.layers, state.held, state.markers, chart.hover, state.base && !mismatch(state.base, sw) ? { f: state.base.f, dbm: state.base.level } : null, levelRange(), sw.unit, listenChannel()); drawExtras(ctx, g, sw); drawSignals(ctx, g, sw); }
   if (!isLive(sw)) drawStopped(ctx, H, g, sw);
   return g;
 }
@@ -736,6 +890,12 @@ function drawExtras(ctx, g, sw) {
   const w = ctx.measureText(text).width, ty = Math.min(g.pad.t + g.ph - 4, y + 34);        // under the noise, on its own background
   ctx.fillStyle = cssVar('--screen'); ctx.fillRect(g.pad.l + g.pw - w - 8, ty - 14, w + 8, 16); ctx.fillStyle = cssVar('--ink-2'); ctx.fillText(text, g.pad.l + g.pw - 4, ty);
   if (sw.mode === 'iq' && !sw.dcRemoved) { const x = g.sx(sw.settings.center); ctx.fillStyle = cssVar('--ink-3'); ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('DC', x, g.pad.t + 2 + under); }
+}
+/** What is new, and the signal pointed at in the list. */
+function drawSignals(ctx, g, sw) {
+  const box = (s, color, alpha) => { const a = Math.max(g.pad.l, g.sx(s.f - s.width / 2) - 2), b = Math.min(g.pad.l + g.pw, g.sx(s.f + s.width / 2) + 2); if (b <= a) return null; ctx.globalAlpha = alpha; ctx.fillStyle = cssVar(color); ctx.fillRect(a, g.pad.t, Math.max(3, b - a), g.ph); ctx.globalAlpha = 1; return (a + b) / 2; };
+  if (state.base) for (const s of signals.list) if (isNew(s) && sw.t / 1000 - s.last < 5) { const x = box(s, '--err', 0.16); if (x != null) { ctx.fillStyle = cssVar('--err'); ctx.font = 'bold 11px ' + cssVar('--font'); ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText('new', x, g.pad.t + g.ph - 4); } }
+  if (state.pointed && dock.open === 'signals') box(state.pointed, '--accent', 0.3);
 }
 function renderAll() { chart.geoms = panes.panes.map(renderPane); }
 function tick() { if (chart.dirty) { chart.dirty = false; renderAll(); } requestAnimationFrame(tick); }
@@ -805,7 +965,7 @@ function renderMarkers() {
 function buildLegend() {
   const v = panes.panes.some(p => p.view === 'spectrum') ? 'spectrum' : panes.panes[0].view; let items = [['--trace', !state.sweep ? 'trace' : isLive(state.sweep) ? `live (${state.sweep.mode === 'sweep' ? 'scan' : 'IQ'})` : `last ${state.sweep.mode === 'sweep' ? 'scan' : 'IQ'} frame, not live`]];
   if (v === 'waterfall') { const [a, b] = levelRange(); items.push([cssGradient(settings.palette), `${a} → ${b} ${state.sweep?.unit || 'dB'}`]); }
-  else { if (state.layers.max) items.push(['--maxhold', 'max hold']); if (state.layers.min) items.push(['--minhold', 'min hold']); if (state.layers.avg) items.push(['--avg', `average (${settings.avgCount})`]); if (state.held) items.push(['--held', 'held trace']); }
+  else { if (state.layers.max) items.push(['--maxhold', 'max hold']); if (state.layers.min) items.push(['--minhold', 'min hold']); if (state.layers.avg) items.push(['--avg', `average (${settings.avgCount})`]); if (state.held) items.push(['--held', 'held trace']); if (state.base) items.push(['--overlay', 'baseline']); }
   if (panes.panes.some(p => p.view === 'iqtime')) items.push(['--trace', 'I'], ['--minhold', 'Q']);
   $('wfScale').hidden = !panes.panes.some(p => p.view === 'waterfall');
   $('legend').replaceChildren(...items.map(([c, l]) => { const s = document.createElement('span'), i = document.createElement('i'); i.style.background = c.startsWith('--') ? cssVar(c) : c; s.append(i, l); return s; }));
@@ -853,6 +1013,13 @@ $('setupForm').addEventListener('submit', e => {            // the button, or En
   if (!typed || !$('runBtn').classList.contains('running')) act(); else if (!$('applyBtn').hidden && !$('applyBtn').disabled) run(true);
 });
 $('applyBtn').addEventListener('click', () => run(true)); $('autoGainBtn').addEventListener('click', () => run(true, true));
+$('baseBtn').addEventListener('click', takeBaseline); $('baseUse').addEventListener('click', runLikeBaseline); $('baseSel').addEventListener('change', () => useBaseline(baselines.list[$('baseSel').value] || null));
+$('baseDrop').addEventListener('click', () => { if (!state.base || !confirm(`Delete the baseline “${baseName(state.base)}”?`)) return; baselines.drop(state.base); useBaseline(null); }); fillBaselines();
+$('stationSel').addEventListener('change', () => { const s = stations.list[$('stationSel').value]; if ($('stationSel').value !== '' && s) { if (state.canListen) tuneStation(s); else { $('listenFreq').value = +(s.freq / 1e6).toFixed(6); $('listenMode').value = s.mode; $('squelch').value = s.squelch ?? -100; tuningStep(); refreshListen(); } } });
+$('stationSave').addEventListener('click', saveThis); $('skipBtn').addEventListener('click', passBy); $('listenFreq').addEventListener('input', fillStations);
+$('roundSel').addEventListener('change', () => { stopRound(); drawRound(); }); $('roundAdd').addEventListener('click', addTurn); $('monChannel').addEventListener('change', stopRound); $('monFreq').addEventListener('change', stopRound);
+$('standOut').addEventListener('change', () => sigList.draw(true)); $('signalsClear').addEventListener('click', () => { signals.clear(); state.pointed = null; refreshDock(); refreshBase(); sigList.draw(true); chart.dirty = true; });
+$('signalsCsv').addEventListener('click', () => download(`hackrf-signals-${stamp()}.csv`, new Blob([signalsCsv(sigList.rows().map(s => ({ s, band: bandsAt(state.bands, settings.region, s.f)[0]?.name || '' })))], { type: 'text/csv' })));
 $('dcBox').checked = settings.removeDc; $('dcBox').addEventListener('change', switchDc); $('boardSel').addEventListener('change', chooseBoard);
 $('bandsBtn').setAttribute('aria-pressed', String(settings.bands)); $('bandsBtn').addEventListener('click', () => { settings.bands = !settings.bands; saveSettings(); $('bandsBtn').setAttribute('aria-pressed', String(settings.bands)); chart.dirty = true; });
 fetch('bands.json').then(r => r.json()).then(d => { state.bands = d.bands; chart.dirty = true; }).catch(() => con.err('bands.json could not be read, so no bands are shown'));
@@ -888,8 +1055,8 @@ $('tuneBtn').addEventListener('click', () => tuneTo(state.markers[0]));
 $('saveAudio').addEventListener('click', saveAudio); $('listenMarker').addEventListener('click', () => listenHere(state.markers[0]));
 $('scanBtn').addEventListener('click', startScan); $('nextBtn').addEventListener('click', async () => { try { await state.rf.scanNext(); } catch (e) { con.err(e.message); } });
 $('stayBtn').addEventListener('click', () => listen());                 // the field already shows where it stopped
-function fillRanges() { $('rangeSel').replaceChildren(new Option('your own', ''), ...RANGES[settings.region].map((r, i) => new Option(r.name, i))); $('rangeSel').value = '0'; chooseRange(false); }
-function chooseRange(kind = true) { const r = RANGES[settings.region][$('rangeSel').value]; if (!r) return; $('scanMin').value = r.f_min / 1e6; $('scanMax').value = r.f_max / 1e6; $('scanStep').value = String(r.step); if (kind) { $('listenMode').value = r.mode; tuningStep(); } refreshListen(); }
+function fillRanges() { $('rangeSel').replaceChildren(new Option('your own', ''), new Option('saved stations', 'saved'), ...RANGES[settings.region].map((r, i) => new Option(r.name, i))); $('rangeSel').value = '0'; chooseRange(false); fillStations(); fillRounds(); }
+function chooseRange(kind = true) { const r = RANGES[settings.region][$('rangeSel').value]; if (!r) { refreshListen(); return; } $('scanMin').value = r.f_min / 1e6; $('scanMax').value = r.f_max / 1e6; $('scanStep').value = String(r.step); if (kind) { $('listenMode').value = r.mode; tuningStep(); } refreshListen(); }
 $('rangeSel').addEventListener('change', () => chooseRange()); ['scanMin', 'scanMax', 'scanStep'].forEach(id => $(id).addEventListener('change', () => { $('rangeSel').value = ''; refreshListen(); })); fillRanges();
 ['above', 'gapMs', 'monMin', 'monMax'].forEach(id => $(id).addEventListener('change', () => { if (state.monitor.on) startMonitor(); }));
 $('burstsClear').addEventListener('click', () => { bursts.clear(); refreshDock(); }); $('burstsCsv').addEventListener('click', () => download(`hackrf-${bursts.kind}-${stamp()}.csv`, bursts.csv())); $('packetsPcap').addEventListener('click', () => download(`hackrf-${bursts.kind}-${stamp()}.pcap`, bursts.pcap()));
@@ -932,7 +1099,7 @@ for (const [id, key] of [['topSel', 'refDbm'], ['floorSel', 'floorDbm'], ['wfSel
 bursts.keep = settings.keepPackets; db.keep = settings.keepPackets; settingChanged('');
 
 // ---------------------------------------------------------------- saved setups
-const configNow = () => configs.make(settings, configs.readFields($), { ...panes.state(), packets: explorer.state() }, APP_VERSION);
+const configNow = () => configs.make(settings, configs.readFields($), { ...panes.state(), packets: explorer.state(), stations: stations.list, round: { which: $('roundSel').value, own: ownRound.get() } }, APP_VERSION);
 /** Everything a setup says, as far as it makes sense here. What runs goes on; Apply changes appears. */
 function useConfig(c) {
   adopt(c.settings); refreshPrefs(); state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); fillRanges();
@@ -945,6 +1112,7 @@ function useConfig(c) {
   }
   $('presetSel').value = ''; $('rangeSel').value = ''; tuningStep(); $('volume').dispatchEvent(new Event('input')); settings.squelch = +$('squelch').value; saveSettings();
   bursts.view = $('packetView').value; if (looked) { bursts.show($('decodeSel').value); showPacketTools(); filterPackets(); } panes.restore(c.windows); explorer.restore(c.windows.packets);
+  stopRound(); stations.merge(c.windows.stations); if (Array.isArray(c.windows.round?.own)) ownRound.put(cleanList(c.windows.round.own)); fillRounds(); $('roundSel').value = c.windows.round?.which ?? ''; if ($('roundSel').selectedIndex < 0) $('roundSel').value = ''; drawRound(); fillStations(); refreshDock();
   showTheme(); settingChanged(''); updateRbw(); refreshSessionUi(); refreshDock(); if (state.monitor.on) startMonitor(); else retune();
   return odd;
 }

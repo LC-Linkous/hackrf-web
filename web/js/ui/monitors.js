@@ -33,6 +33,16 @@ export const MONITORS = {
     hint: 'POCSAG and FLEX. In the US most are between 929 and 932 MHz: right-click a signal there and choose Decode here. Shows who was called, when, and how long the message was.' },
   aprs: { rate: 8e6, aside: 1e6, free: true, freq: { us: 144.39e6, eu: 144.8e6 }, hint: 'Positions, weather and messages of radio amateurs.' },
 };
+// Where each can be, in Hz: what is worth offering for a signal found there
+const NEAR = { ble: [[2400e6, 2484e6]], zigbee: [[2403e6, 2482e6]], wifi: [[2402e6, 2483e6], [5170e6, 5835e6]], fobs: [[300e6, 350e6], [418e6, 440e6], [863e6, 870e6]], lora: [[430e6, 436e6], [863e6, 870e6], [902e6, 928e6]], adsb: [[1088e6, 1092e6]], acars: [[129e6, 137e6]],
+  ais: [[161.95e6, 162.05e6]], same: [[162.39e6, 162.56e6]], sonde: [[400e6, 406.1e6]], meteor: [[137e6, 138e6]], pager: [[137.9e6, 174e6], [439.9e6, 470e6], [929e6, 932e6]], aprs: [[144e6, 146e6]] };
+/** What could be decoded at f: [{ kind, channel: its number or '', freq }]. A channel if one is near, or else exactly there. */
+export function decodersAt(f, region) {
+  return Object.keys(NEAR).filter(k => (!MONITORS[k].regions || MONITORS[k].regions.includes(region)) && NEAR[k].some(([lo, hi]) => f >= lo && f <= hi)).map(kind => {
+    const chans = channelsOf(kind, region), i = chans.reduce((b, c, k) => b < 0 || Math.abs(c[1] - f) < Math.abs(chans[b][1] - f) ? k : b, -1), free = MONITORS[kind].free;
+    return i >= 0 && (!free || Math.abs(chans[i][1] - f) < 50e3) ? { kind, channel: String(i), freq: chans[i][1] } : { kind, channel: '', freq: free ? Math.round(f / 1e3) * 1e3 : usualFreq(kind, region) };
+  });
+}
 /** Must the centre move to decode f? */
 export function mustMove(kind, f, center, rate) {
   const m = MONITORS[kind], off = Math.abs(center - f);

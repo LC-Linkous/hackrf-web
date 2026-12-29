@@ -55,6 +55,16 @@ table.markers th { color: var(--ink-2); font-weight: 500; font-family: var(--fon
 table.markers td:first-child, table.markers th:first-child { text-align: left; }
 table.markers button { border: none; background: none; color: var(--ink-3); padding: 0 4px; }
 .markers-wrap { overflow-x: auto; }
+table.signals th button { padding: 0; color: inherit; font: inherit; font-family: var(--font); cursor: pointer; } table.signals th button:hover { color: var(--ink); }
+table.signals td:nth-child(7), table.signals th:nth-child(7) { text-align: left; font-family: var(--font); padding-left: 14px; } table.signals td.tools { display: table-cell; } table.signals td.tools .btn { margin-left: 4px; }
+table.signals td .btn { border: 1px solid var(--edge); color: var(--ink); padding: 1px 7px; font-family: var(--font); } table.signals td .btn:disabled { color: var(--ink-3); }
+[data-for=signals] label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: .88rem; } [data-for=signals] .row.check { align-items: center; } [data-for=signals] .row.check input[type=checkbox] { margin: 0; }
+.dock:not(.open) :is(#listenMarker, #tuneBtn, #clearMarkersBtn) { display: none; }          /* closed, it is one row */
+[data-for=signals] select { padding: 3px 6px; font-size: .85rem; }
+table.signals tbody tr:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); } table.signals tr.gone td:not(.tools) { color: var(--ink-3); }
+table.stations td, table.stations th { text-align: left; } table.stations td.tools { text-align: right; } table.stations input, table.stations select { padding: 2px 6px; font-size: .84rem; } table.stations input { width: 220px; } table.stations tr.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.turns { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; font-size: .85rem; color: var(--ink-2); } .turn { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--edge); border-radius: 12px; color: var(--ink); } .turn small { color: var(--ink-2); } .turn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); } .turn select { padding: 0 2px; font-size: .8rem; border: none; background: none; } .turn button { border: none; background: none; padding: 0; color: var(--ink-3); }
+table.signals tr.new { background: color-mix(in srgb, var(--err) 14%, transparent); } table.signals tr.new td:nth-child(8) { font-weight: 700; }
 
 .diag-out { font-family: var(--mono); font-size: .78rem; line-height: 1.4; background: var(--screen); border: 1px solid var(--edge); border-radius: var(--radius); padding: 8px 10px; max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: var(--ink-2); margin-top: 10px; }
 .palette-swatch { display: block; height: 10px; border-radius: 3px; margin-top: 6px; border: 1px solid var(--edge); }

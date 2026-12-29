@@ -9,7 +9,7 @@ const KEY = 'hackrf-web.configs', LAST = 'hackrf-web.last', FORMAT = 'hackrf-web
  */
 export const FIELDS = ['fMin', 'fMax', 'binWidth', 'center', 'sampleRate', 'fftSize', 'avgN', 'dcBox', 'lna', 'vga',
   'decodeSel', 'monChannel', 'monFreq', 'loraWidth', 'above', 'gapMs', 'monMin', 'monMax', 'packetView',
-  'listenFreq', 'listenMode', 'squelch', 'volume', 'scanMin', 'scanMax', 'scanStep', 'stay', 'saveSecs', 'recMax'];
+  'listenFreq', 'listenMode', 'squelch', 'volume', 'scanMin', 'scanMax', 'scanStep', 'stay', 'saveSecs', 'recMax', 'standOut', 'onlyNew', 'hideSaved'];
 
 export function readFields(byId) { return Object.fromEntries(FIELDS.map(id => [id, byId(id)]).filter(([, el]) => el).map(([id, el]) => [id, el.type === 'checkbox' ? el.checked : el.value])); }
 /** Puts one value in its field, if that field could have produced it. → did it? */

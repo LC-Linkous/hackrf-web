@@ -72,6 +72,32 @@ def test_scan_settings_are_checked(client: Client) -> None:
     assert client.error("audio.scan", {"f_max": 100e6, "step": 1e5})["code"] == "bad_request"
 
 
+def test_scan_goes_through_a_list(client: Client) -> None:
+    client.result("session.start", SPAN)
+    mhz = [98.1e6, 99.3e6, 101.3e6, 103.7e6]        # nothing is sent on the second
+    d = client.result("audio.scan", {"freqs": mhz[::-1], "stay": 0.4})
+    assert d["scan"] == {"f_min": 98.1e6, "f_max": 103.7e6, "step": None, "stay": 0.4,
+                         "channels": 4, "passes": 0}
+    assert stops(client, 4) == [98.1e6, 101.3e6, 103.7e6, 98.1e6]
+    client.result("audio.scan", {"freqs": [101.3e6, 103.7e6], "stay": 0.4})      # without one
+    assert set(stops(client, 5)[1:]) == {101.3e6, 103.7e6}
+    for bad in ([], "x", [98.1e6, "y"], [98.1e6, 400e6], [98.1e6] * 4001, None):
+        assert client.error("audio.scan", {"freqs": bad})["code"] == "bad_request"
+    assert client.result("audio.start", {"freq": 98.1e6, "freqs": [1]})["scan"] is None
+
+
+def test_neighbours_in_a_list_are_those_that_overlap() -> None:
+    plan = {"f_min": 150e6, "f_max": 150.6e6, "step": None, "stay": 0,
+            "freqs": [150.6e6, 150e6, 150.01e6]}
+    scan = ChannelScan(2e6, 150.3e6, plan, 15e3, None)
+    t = np.arange(BLOCK) / 2e6
+    iq = noise(BLOCK, 0.001) + sum(
+        a * np.exp(2j * np.pi * f * t) for a, f in ((0.1, -0.3e6), (0.09, -0.29e6), (0.05, 0.3e6)))
+    assert scan.look(iq.astype(np.complex64), 0.0) and scan.freq == 150e6
+    scan.skip()
+    assert scan.look(iq.astype(np.complex64), 0.1) and scan.freq == 150.6e6
+
+
 def test_scan_follows_a_conversation() -> None:
     plan = {"f_min": 150e6, "f_max": 151e6, "step": 12.5e3, "stay": 0}
     scan = ChannelScan(2e6, 150.5e6, plan, 15e3, None)
@@ -135,7 +161,8 @@ def test_monitor_lists_the_simulated_packets(client: Client) -> None:
     t0 = time.time()
     assert client.result("monitor.start") == {
         "on": True, "decode": "bursts", "above": 12, "gap_ms": 5, "freq": None,
-        "width": 250e3, "sf": 0, "text": False, "log": None, "f_min": None, "f_max": None}
+        "width": 250e3, "sf": 0, "text": False, "log": None, "resume": False, "f_min": None,
+        "f_max": None}
     got: list[Any] = []
     while len(got) < 30:
         d = client.wait_event(lambda e: e["event"] == "bursts")["data"]
@@ -235,6 +262,41 @@ def test_logs_can_be_listed_and_read_and_nothing_else(client: Client) -> None:
                  "monitor-ble-2026-01-01-00-00-00.csv", None):
         e = client.error("log.read", {"name": name, "offset": 0, "length": 9})
         assert e["code"] == "bad_request", name
+
+
+def test_a_log_goes_on_where_the_last_one_ended(client: Client, tmp_path: Path) -> None:
+    a = PacketLog(str(tmp_path), "ble")
+    a.write([found()])
+    a.close()
+    b = PacketLog(str(tmp_path), "ble", a)
+    b.write([found(), found()])
+    b.close()
+    assert b.path == a.path and b.count == 3
+    assert len(Path(a.path).read_text().splitlines()) == 4          # with one line of names
+    Path(a.path).unlink()
+    c = PacketLog(str(tmp_path), "ble", b)
+    c.write([found()])
+    c.close()
+    assert len(Path(c.path).read_text().splitlines()) == 2
+    # over the bridge: taking turns makes one file for each kind, and goes on counting
+    client.result("session.start", {**SPAN, "center": 2403e6})
+    paths: set[str] = set()
+    seen: dict[str, int] = {}                       # by sender: each has a count of its own
+    for _ in range(2):
+        for decode in ("ble", "bursts"):
+            log = {"decode": decode, "log": True, "resume": True}
+            client.result("monitor.start", log)
+            kind = "packets" if decode == "ble" else "bursts"
+            d = client.wait_event(lambda e, k=kind: e["event"] == k)["data"]
+            paths.add(d["log"]["path"])
+            if decode == "ble":
+                for p in d["packets"]:
+                    assert p["seen"] > seen.get(p["who"], 0)
+                    seen[p["who"]] = p["seen"]
+    assert len(paths) == 2
+    client.result("monitor.start", {"decode": "ble", "log": True})
+    d = client.wait_event(lambda e: e["event"] == "packets")["data"]
+    assert d["log"]["path"] not in paths and min(p["seen"] for p in d["packets"]) == 1
 
 
 def test_a_log_that_cannot_be_written_says_so(tmp_path: Path) -> None:

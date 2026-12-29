@@ -115,6 +115,7 @@ class Monitor:
     def __init__(self, rate: float, center: float, want: dict[str, Any], *,
                  folder: str, tell: Callable[[str, dict[str, Any]], None],
                  fail: Callable[[Exception], None],
+                 before: tuple[Seen, PacketLog | None] | None = None,
                  clock: Callable[[], float] = time.time) -> None:
         self.want, self.total = want, 0
         self._tell, self._t0 = tell, clock()
@@ -123,8 +124,8 @@ class Monitor:
                         want["f_min"], want["f_max"])
             if want["decode"] == "bursts" else DECODERS[want["decode"]](rate, center, want))
         self._waiting: list[dict[str, Any]] = []
-        self._seen = Seen(want["decode"])
-        self.log = PacketLog(folder, want["decode"]) if want["log"] else None
+        self._seen, old = before or (Seen(want["decode"]), None)
+        self.log = PacketLog(folder, want["decode"], old) if want["log"] else None
         self._to_log: list[dict[str, Any]] = []
         self._told = time.monotonic()
         self.worker = BlockWorker("monitor", rate, self._block, fail)
@@ -152,6 +153,11 @@ class Monitor:
                 d |= {"decode": self.want["decode"], "bad": self._finder.bad}
             self._tell(kind, d)
             self._waiting = []
+
+    @property
+    def kept(self) -> tuple[Seen, PacketLog | None]:
+        """What a later one with the same decode needs to go on from here."""
+        return self._seen, self.log
 
     def _write(self) -> None:
         if self.log is not None:

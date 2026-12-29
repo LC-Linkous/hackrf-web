@@ -342,3 +342,65 @@ test('saved filters, their colours and names for addresses', async () => {
     kept.set('hackrf-web.names', '{"x":1}'); kept.set('hackrf-web.filters', '7'); assert.deepEqual([createNames().all(), createFilters().plain()], [[], []]);
   } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: was }); }
 });
+
+/** A frame of noise (as one FFT, or the average of some) with signals in it: { f, w, l } in Hz, Hz, dB. */
+let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) + 1) / 0x80000001;
+function noisy(start, stop, bin, sigs, t, { avg = 1, mode = 'sweep', settings = {} } = {}) {
+  const pts = Math.round((stop - start) / bin), f = Float64Array.from({ length: pts }, (_, i) => start + bin * (i + 0.5));
+  const dbm = Float32Array.from(f, x => { let n = 0; for (let k = 0; k < avg; k++) n -= Math.log(rnd()); return 10 * Math.log10(n / avg * 1e-7 + sigs.reduce((p, s) => p + (Math.abs(x - s.f) <= Math.max(bin, s.w) / 2 ? 10 ** (s.l / 10) : 0), 0)); });
+  return { start, stop, pts, f, dbm, t: t * 1000, mode, unit: 'dB', binWidth: bin, enbw: 1, dcRemoved: false, settings: { lna: 16, vga: 20, amp: false, center: (start + stop) / 2, ...settings } };
+}
+const FOB = { f: 433.92e6, w: 2e4, l: -40 }, BROAD = { f: 434.5e6, w: 2e5, l: -45 }, RARE = { f: 446.1e6, w: 2e4, l: -45 };
+test('signals: noise is none, a signal is one, and one that comes and goes is counted', async () => {
+  const { createSignals } = await js('ui/signals.js');
+  // the second has the DC spike in it, and nothing else
+  for (const make of [k => noisy(1e6, 2001e6, 1e5, [], k), k => noisy(96e6, 104e6, 8e6 / 2048, [{ f: 100e6, w: 1e3, l: -20 }], k, { avg: 4, mode: 'iq' })]) { const s = createSignals(); for (let k = 0; k < 40; k++) s.feed(make(k / 5), 12); assert.equal(s.list.length, 0); }
+  const s = createSignals(); for (let k = 0; k < 30; k++) s.feed(noisy(430e6, 450e6, 2e4, k % 3 ? [FOB, BROAD] : [FOB, BROAD, RARE], k / 5), 12);
+  const [a, b, c] = s.list.sort((x, y) => x.f - y.f); assert.equal(s.list.length, 3);
+  assert.ok(Math.abs(a.f - FOB.f) < 1.5e4 && Math.abs(b.f - BROAD.f) < 1.5e4 && Math.abs(b.width - 2e5) < 4e4 && a.level > -42 && a.level < -35, JSON.stringify([a, b]));
+  assert.ok(a.hits === a.looks && c.hits / c.looks > 0.25 && c.hits / c.looks < 0.5, `${c.hits} of ${c.looks}`);
+  for (let k = 30; k < 50; k++) s.feed(noisy(431.92e6, 435.92e6, 2e3, [{ ...FOB, f: 433.923e6, w: 4e3 }], k / 5, { mode: 'iq' }), 15);        // a finer look at the same one
+  const fine = s.list.filter(x => Math.abs(x.f - FOB.f) < 1e5); assert.equal(fine.length, 1); assert.ok(Math.abs(fine[0].f - 433.923e6) < 2e3 && fine[0].width < 1.5e4); assert.equal(s.list.length, 3, 'the others stay');
+});
+test('a baseline tells what is new, and only what can be compared', async () => {
+  const { createSignals, createTaking, packBaseline, unpackBaseline, mismatch, isNew, signalsCsv } = await js('ui/signals.js'), frame = (sigs, t, o) => noisy(430e6, 450e6, 2e4, sigs, t, o), sorted = s => s.list.sort((x, y) => x.f - y.f);
+  const t = createTaking(frame([FOB], 0), 5); for (let k = 0; k < 20; k++) assert.ok(t.add(frame([FOB], k))); assert.equal(t.add(noisy(430e6, 440e6, 2e4, [], 0)), false);
+  const b = unpackBaseline(JSON.parse(JSON.stringify(packBaseline(t.base)))); assert.ok(b.level.every((v, i) => Math.abs(v - t.base.level[i]) <= 0.26));
+  const s = createSignals(); for (let k = 0; k < 20; k++) s.feed(frame([FOB, BROAD], k / 5), 12, b); assert.deepEqual(sorted(s).map(isNew), [false, true]);
+  const other = createSignals(); for (let k = 0; k < 9; k++) other.feed(noisy(433e6, 460e6, 2e4, [FOB, BROAD, { ...RARE, f: 455e6 }], k / 5), 12, b);
+  assert.deepEqual(sorted(other).map(x => x.over == null ? null : isNew(x)), [false, true, null]);         // the last is outside of the baseline
+  assert.equal(mismatch(b, frame([], 0)), ''); for (const [o, why] of [[{ settings: { lna: 24 } }, /gains/], [{ mode: 'iq' }, /a scan/]]) assert.match(mismatch(b, frame([], 0, o)), why);
+  assert.match(mismatch(b, noisy(430e6, 450e6, 1e4, [], 0)), /bin width/); assert.match(mismatch(b, noisy(500e6, 510e6, 2e4, [], 0)), /another part/);
+  for (const bad of [null, {}, { ...packBaseline(b), pts: 3 }, { ...packBaseline(b), gains: null }]) assert.equal(unpackBaseline(bad), null);
+  assert.match(signalsCsv([{ s: s.list[0], band: 'a, "b"' }]), /\n4339\d+,\d+,-\d+\.\d,.*,"a, ""b"""\n$/);
+});
+test('what is offered for a signal fits its place and region', async () => {
+  const { decodersAt } = await js('ui/monitors.js'), at = (f, r = 'us') => decodersAt(f, r).map(d => `${d.kind} ${d.channel} ${d.freq / 1e6}`);
+  assert.deepEqual(at(2437.4e6), ['ble 1 2426', 'zigbee 6 2435', 'wifi 5 2437']); assert.deepEqual(at(98e6), []);
+  assert.ok(at(162.475e6).some(x => x.startsWith('same'))); assert.ok(!at(162.475e6, 'eu').some(x => x.startsWith('same')));
+  assert.ok(at(433.915e6).includes('fobs 1 433.92')); assert.ok(at(434.4e6).includes('fobs  434.4')); assert.ok(at(1090e6).includes('adsb  1090'));
+});
+test('stations are kept, found again, and a scan goes through them or by them', async () => {
+  const kept = new Map(), was = globalThis.localStorage; Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) } });
+  try {
+    const { createStations, clean } = await js('ui/stations.js'), { listWindows, channelsIn, scanWindows } = await js('ui/scanplan.js'), s = createStations(), add = (freq, mode, name = '', more) => s.put({ freq, mode, name, squelch: null, ...more });
+    add(162.55e6, 'nfm', 'NOAA', { squelch: -60 }); add(98.1e6, 'wfm', 'Rock'); add(98.12e6, 'wfm'); add(162.5475e6, 'nfm');
+    assert.deepEqual(createStations().list.map(x => [x.freq, x.name, x.squelch]), [[98.12e6, 'Rock', null], [162.5475e6, 'NOAA', null]]);          // the same ones, with their names
+    assert.equal(s.at(162.56e6), null); assert.equal(s.at(98.2e6, 1e5).name, 'Rock'); assert.equal(add(5, 'am'), null);
+    s.change(s.list[0], { skip: true, name: 'x'.repeat(99) }); assert.ok(s.list[0].skip && s.list[0].name.length === 60); s.merge([{ freq: 98.1e6, mode: 'am' }, { freq: 120e6, mode: 'am' }, null, { freq: 'x' }]); assert.deepEqual(s.list.map(x => x.freq), [98.12e6, 120e6, 162.5475e6]);
+    for (const bad of [null, 7, {}, { freq: 1e8 }, { freq: 7e9, mode: 'am' }, { freq: 1e8, mode: 'ssb' }]) assert.equal(clean(bad), null);
+    const list = [98.1e6, 99.9e6, 101.3e6, 118.7e6, 162.4e6, 162.55e6].map((freq, i) => ({ freq, mode: i === 1 ? 'nfm' : i === 3 ? 'am' : 'wfm' }));
+    for (const rate of [2e6, 8e6, 20e6]) {
+      const w = listWindows(list, rate); assert.deepEqual(w.flatMap(x => x.freqs).sort((a, b) => a - b), list.map(x => x.freq));
+      for (const x of w) for (const f of x.freqs) { assert.ok(Math.abs(f - x.center) <= (rate - 200e3) / 2, `${f} in ${x.center}`); assert.ok(Math.abs(f - x.center) > 0.02 * rate, 'not on the DC spike'); assert.equal(list.find(y => y.freq === f).mode, x.mode); }
+      const centers = w.map(x => x.center); assert.equal(centers.filter((c, i) => c !== centers[i - 1]).length, new Set(centers).size);
+    }
+    const [w] = scanWindows(98.1e6, 99.1e6, 2e5, 8e6); assert.deepEqual(channelsIn(w, 2e5, [98.52e6]), [98.1e6, 98.3e6, 98.7e6, 98.9e6, 99.1e6]);
+  } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: was }); }
+});
+test('turns are those the Monitor can do, in every region', async () => {
+  const { readyMade, cleanList, channelOf } = await js('ui/rounds.js'), { MONITORS } = await js('ui/monitors.js');
+  for (const r of ['us', 'eu']) for (const [name, turns] of Object.values(readyMade(r))) for (const x of turns) assert.ok(x && x.freq > 1e6 && (channelOf(x, r) !== '' || MONITORS[x.kind].freq), `${r} ${name} ${JSON.stringify(x)}`);
+  assert.deepEqual(cleanList([{ kind: 'wifi', freq: 2437e6, secs: 7 }, { kind: 'meteor', freq: 137.9e6 }, { kind: 'bursts', freq: 1e8 }, { kind: 'constructor', freq: 1e8 }, { kind: 'ble' }, null]), [{ kind: 'wifi', freq: 2437e6, width: null, secs: 10 }]);
+  assert.equal(channelOf({ kind: 'wifi', freq: 2437e6 }, 'us'), '5'); assert.equal(channelOf({ kind: 'fobs', freq: 390e6 }, 'us'), '');
+});

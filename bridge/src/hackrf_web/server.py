@@ -233,7 +233,8 @@ class Bridge:
 
     def features(self) -> list[str]:
         """What this bridge can do, so that the page needn't offer the rest."""
-        have = ["iq", "dc", "health", "audio", "scan", "monitor", "play", *DECODERS]
+        have = ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
+                *DECODERS]
         if not self.replay:
             have += ["sweep", "record", "auto_gain", "select"]
         if self.tx_unlock:
@@ -364,10 +365,11 @@ class Bridge:
             count = integer(p, "count", 1, 1_000_000, 16384)
             return lambda: sm.snapshot(count)
         if method == "audio.start":
-            return lambda: sm.audio_start({k: v for k, v in p.items() if k != "f_min"}, c)
+            return lambda: sm.audio_start(
+                {k: v for k, v in p.items() if k not in ("f_min", "freqs")}, c)
         if method == "audio.scan":
-            if "f_min" not in p:
-                raise BridgeError("bad_request", "f_min is required")
+            if "f_min" not in p and "freqs" not in p:
+                raise BridgeError("bad_request", "f_min or freqs is required")
             return lambda: sm.audio_start(p, c)
         if method == "audio.next":
             return sm.audio_next

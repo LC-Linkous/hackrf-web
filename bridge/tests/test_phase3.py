@@ -161,7 +161,7 @@ def test_replay_refuses_what_a_recording_cannot_do(replaying: Client) -> None:
     assert set(c.hello["features"]) == {"iq", "dc", "health", "audio", "scan", "monitor",
                                          "play", "ble", "adsb", "ais", "acars", "aprs", "same",
                                          "sonde", "lora", "zigbee", "wifi", "pager",
-                                         "fobs", "meteor"}
+                                         "fobs", "meteor", "scan_list", "resume"}
     assert c.error("session.start", {"mode": "sweep"})["code"] == "unsupported"
     assert c.error("session.start", {**IQ, "auto_gain": True})["code"] == "unsupported"
     assert c.error("device.select", {"serial": None})["code"] == "unsupported"

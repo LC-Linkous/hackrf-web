@@ -118,6 +118,17 @@ screen and is tested without one. `ui/explorer.js` draws. Only the rows in view 
 page. The text of the filter is the only state of the tick boxes: they read it with
 `clauses()` and write it with `withValues()`, so that typing and ticking cannot disagree.
 
+**Taking turns** (`ui/rounds.js`, and `takeTurn()` in `main.js`) is the page's work, like a
+scan over more than one span: the bridge knows only the monitor that runs now. With `resume`
+it goes on with the counts and the file of the last one of the same kind.
+
+**Signals** (`ui/signals.js`) are found on the page, five times a second, in the frames it
+draws anyway. The noise under each bin is the median around it; what stands out of a short
+average twice within four seconds is a signal. A finer look (IQ after a scan) corrects its
+frequency and width. A baseline is the highest level of each bin for ten seconds, and only
+frames with the same gains and bin width are compared with it. The levels are the bridge's:
+the page compares them, and measures none.
+
 **Files of packets** (`ui/packetfile.js`) are read from the end, 4 MiB at a time, until there
 are as many packets as the page holds, so a log of any size opens. A log and a file from disk
 go through the same reader, into a store of their own: what is live goes on collecting. The

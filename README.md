@@ -370,7 +370,7 @@ carries both versions, and the page says if they disagree.
 │               │ │ Band   Start   Stop   Bin width                │ │
 │               │ └────────────────────────────────────────────────┘ │
 │               ├────────────────────────────────────────────────────┤
-│               │ [Markers] [Packets] [Console]   Mark peak  Top 4   │
+│               │ [Markers] [Signals] [Packets] [Console]  Mark peak │
 └───────────────┴────────────────────────────────────────────────────┘
 ```
 
@@ -378,7 +378,7 @@ The card under the plot has a tab for each job, and one button that starts and
 stops it. A green dot shows what is running: listening and the monitor work on top
 of IQ mode, and can run at the same time. If you change something while it runs,
 *Apply changes* appears. Gains are on the left, because every tab uses them.
-Markers, packets and console share the panel at the bottom, which is one row high
+Markers, signals, stations, packets and console share the panel at the bottom, which is one row high
 until you open it. Right-click the spectrum to listen there, to centre IQ there or
 to place a marker. Before you connect, the plot area shows how to get started.
 
@@ -391,6 +391,16 @@ view. Double-click the bar to fit the window again.
 - **Scan** — `hackrf_sweep` over any span with 21 band presets, from
   shortwave to 6 GHz, and bin width. Edges snap outward
   to whole MHz.
+- **Signals** — a tab at the bottom that lists everything standing out of the noise while a
+  scan or IQ runs: where, how wide, how strong, how much of the time it is on, when it was
+  last heard and what usually lives there. It stays listed when it goes quiet or you look
+  elsewhere. From each row you can listen, centre IQ beside it, or decode it with what
+  could be there.
+  *Save* keeps it under *Stations*, and *Hide saved* leaves only what you don't know yet.
+- **Baselines** — *Take a baseline* on the Scan or IQ tab remembers for ten seconds what is
+  usual. Choose it later under *Compare with*, and whatever is new is marked in the plot
+  and in *Signals*. It counts only with the same gains and bin width; *Use its settings*
+  brings them back. The newest twelve are kept in this browser.
 - **IQ** — `hackrf_transfer -r -` at a centre frequency and sample rate
   (2–20 Msps), with the FFT size and averaging done in the bridge.
 - **Gains** — LNA (8 dB steps), VGA (2 dB steps), RF amp, snapped the way the
@@ -433,6 +443,12 @@ view. Double-click the bar to fit the window again.
 
   For bursts, *From* and *To* keep it to a part of the spectrum, up to 18 MHz wide. The
   sample rate, FFT and the rest of IQ mode can be set on the same tab.
+
+  **Take turns:** the HackRF decodes one thing at a time, but it can go from one to the
+  next: Wi-Fi 1, 6 and 11 for ten seconds each, then Bluetooth, then key fobs. Choose a
+  ready-made round or add your own turns. Moving takes about a second, and what is sent
+  while it is elsewhere is missed. The Packets tab has all of it in one list, and each kind
+  keeps one log file.
 
   **Filter** the list the way Wireshark does. Plain words search everything. To compare
   fields: `channel == 6`, `level > -50`, `name contains "guest"`, `says matches "^WPA"`,
@@ -499,7 +515,10 @@ view. Double-click the bar to fit the window again.
   and *Listen to marker 1* pick the kind from the band. *Start scanning* goes
   through a range and stops at each channel where something is sent. It looks at the
   whole span at once, so empty channels cost no time; a range wider than the span is
-  done in parts. *Save as WAV* writes up to the last 5 minutes you heard to the
+  done in parts. *Save this one* keeps a frequency with its name, kind and
+  squelch under *Stations* at the bottom, to go back to with one click. *Saved stations*
+  under *Scan a range* scans only those, and *Always pass by* keeps scans from stopping
+  at a channel again. *Save as WAV* writes up to the last 5 minutes you heard to the
   recordings folder.
 - **Recording** — *● Record*, *■ Stop* and *Download* at the top of the page.
   In IQ mode every raw sample goes into a file on your computer, with a time

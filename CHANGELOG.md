@@ -2,6 +2,20 @@
 
 ## Unreleased — toward v0.3.0
 
+### Stations and taking turns
+
+- **Added:** *Stations*: frequencies saved with a name, kind and squelch. Scans can go
+  through only those, or pass by the ones you don't want. They are part of a setup.
+- **Added:** the Monitor can take turns with several decoders and channels.
+- **Added:** `audio.scan` takes a list, `freqs`. `monitor.start` has `resume`: go on with the
+  counts and the log file of the last one of that kind.
+
+### Signals and baselines
+
+- **Added:** *Signals* at the bottom lists what stands out in a scan or IQ, with buttons to
+  listen, centre IQ or decode, and a CSV export.
+- **Added:** baselines: remember what is usual, and see what is new.
+
 ### Old logs, saved filters and names
 
 - **Added:** the Packets tab opens log files from the recordings folder, and files from disk.

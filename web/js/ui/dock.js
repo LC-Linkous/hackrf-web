@@ -1,15 +1,15 @@
-// dock.js — the panel under the plot: markers, packets and console as tabs, minimized to
+// dock.js — the panel under the plot: markers, signals, stations, packets and console as tabs, minimized to
 // one row until someone opens it. What was open, and how tall, is remembered.
 // SPDX-License-Identifier: GPL-2.0-only
 
-const KEY = 'hackrf-web.dock', TABS = ['markers', 'bursts', 'picture', 'console'];
+const KEY = 'hackrf-web.dock', TABS = ['markers', 'signals', 'stations', 'bursts', 'picture', 'console'];
 
 /** onChange(tab) — after a tab opens (its name) or everything closes (null). */
 export function initDock(root, handle, onChange) {
   let open = null, height = 220;
   try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); if (TABS.includes(s.open)) open = s.open; if (s.height >= 120 && s.height <= 900) height = s.height; } catch {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ open, height })); } catch {} };
-  const buttons = [...root.querySelectorAll('[data-dock]')], bodies = { markers: root.querySelector('#markersPanel'), bursts: root.querySelector('#burstsPanel'), picture: root.querySelector('#picturePanel'), console: root.querySelector('#console') };
+  const buttons = [...root.querySelectorAll('[data-dock]')], bodies = { markers: root.querySelector('#markersPanel'), signals: root.querySelector('#signalsPanel'), stations: root.querySelector('#stationsPanel'), bursts: root.querySelector('#burstsPanel'), picture: root.querySelector('#picturePanel'), console: root.querySelector('#console') };
   function show(tab) {
     open = tab; root.classList.toggle('open', !!tab); handle.hidden = !tab;
     for (const b of buttons) b.setAttribute('aria-expanded', String(b.dataset.dock === tab));

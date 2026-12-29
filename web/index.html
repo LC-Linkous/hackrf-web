@@ -325,6 +325,11 @@ uv run hackrf-web</pre>
             <label class="row check" title="Takes the offset in the centre out of the plots. Recordings keep it."><input type="checkbox" id="dcBox"> <span>Hide the DC spike</span></label>
             <p class="hint" id="rbwHint"></p>
           </div>
+          <div class="group" id="baseField">
+            <div class="field"><label for="baseSel" title="What is usual here. Anything else stands out">Compare with</label><select id="baseSel"></select></div>
+            <div class="tools"><button type="button" class="btn small" id="baseBtn" title="Remembers the highest level of every bin for 10 seconds">Take a baseline</button><button type="button" class="btn small" id="baseUse" hidden>Use its settings</button><button type="button" class="btn small" id="baseDrop" hidden>Delete</button></div>
+            <p class="hint" id="baseText" role="status"></p>
+          </div>
           <div class="group" id="monitorFields" hidden>
             <div class="field"><label for="decodeSel">Look for</label><select id="decodeSel"><option value="bursts">any burst</option>
               <optgroup label="Devices"><option value="ble">Bluetooth LE advertisements</option><option value="wifi">Wi-Fi networks (beacons)</option><option value="fobs">key fobs and weather sensors</option><option value="lora">LoRa: Meshtastic, LoRaWAN</option><option value="zigbee">Zigbee and Thread</option></optgroup>
@@ -341,13 +346,20 @@ uv run hackrf-web</pre>
             <div class="field num" data-bursts><label for="gapMs" title="Pauses shorter than this belong to the same burst">Join pauses up to (ms)</label><input type="number" id="gapMs" value="5" min="0.5" max="500" step="1"></div>
             <p class="hint" id="monitorText"></p>
           </div>
+          <div class="group" id="roundFields" hidden>
+            <div class="field"><label for="roundSel" title="The HackRF decodes one thing at a time. This goes from one to the next">Take turns</label><select id="roundSel"></select></div>
+            <div class="turns" id="roundList"></div>
+            <div class="tools"><button type="button" class="btn small" id="roundAdd" title="Adds what is chosen under Look for">Add what is chosen above</button></div>
+          </div>
           <div class="group" id="listenFields" hidden>
+            <div class="field"><label for="stationSel">Station</label><select id="stationSel"></select></div>
             <div class="field num"><label for="listenFreq">Frequency (MHz)</label><input type="number" id="listenFreq" value="98.1" min="1" max="6000" step="0.1"></div>
             <div class="field"><label for="listenMode">Kind</label><select id="listenMode"><option value="wfm">FM radio</option><option value="nfm">Narrow FM</option><option value="am">AM</option></select></div>
             <div class="field slide"><label for="volume">Volume</label><input type="range" id="volume" min="0" max="100" step="1" value="80"></div>
             <div class="field slide"><label for="squelch">Squelch <span id="squelchOut">off</span></label><input type="range" id="squelch" min="-100" max="0" step="1" value="-100" title="Silence below this level. All the way left is off."></div>
           </div>
           <div class="group" id="saveFields" hidden>
+            <div class="tools"><button type="button" class="btn small" id="stationSave" title="Keep this frequency, its kind and squelch under Stations">Save this one</button></div>
             <div class="tools saveaudio"><button type="button" class="btn small" id="saveAudio" disabled>Save as WAV</button><label>the last <input type="number" id="saveSecs" value="30" min="1" max="300" step="1"> s</label></div>
           </div>
           <div class="group" id="scanFields" hidden>
@@ -356,7 +368,7 @@ uv run hackrf-web</pre>
             <div class="field num"><label for="scanMax">To (MHz)</label><input type="number" id="scanMax" value="107.9" min="1" max="6000" step="0.1"></div>
             <div class="field"><label for="scanStep">Step</label><select id="scanStep"><option value="5000">5 kHz</option><option value="6250">6.25 kHz</option><option value="8333.333333333334">8.33 kHz</option><option value="10000">10 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option><option value="50000">50 kHz</option><option value="100000">100 kHz</option><option value="200000" selected>200 kHz</option></select></div>
             <div class="field"><label for="stay">Stay</label><select id="stay"><option value="3">3 s</option><option value="5" selected>5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="0">until it is quiet</option></select></div>
-            <div class="tools"><button type="button" class="btn" id="scanBtn" disabled>Start scanning</button><button type="button" class="btn" id="nextBtn" disabled>Next</button><button type="button" class="btn" id="stayBtn" disabled>Stay here</button></div>
+            <div class="tools"><button type="button" class="btn" id="scanBtn" disabled>Start scanning</button><button type="button" class="btn" id="nextBtn" disabled>Next</button><button type="button" class="btn" id="stayBtn" disabled>Stay here</button><button type="button" class="btn" id="skipBtn" disabled title="Scans will not stop here again. Undo it under Stations">Always pass by</button></div>
           </div>
           <p class="station line" id="station" hidden></p>
           <p class="hint line" id="listenText" role="status" hidden></p>
@@ -366,10 +378,12 @@ uv run hackrf-web</pre>
     </div>
 
     <!-- markers and console: one panel, minimized until it is needed -->
-    <section class="dock" id="dock" aria-label="Markers, packets and console">
+    <section class="dock" id="dock" aria-label="Markers, signals, stations, packets and console">
       <div class="dock-handle" id="dockHandle" title="Drag to resize"></div>
       <div class="dock-bar">
         <button type="button" class="btn small" data-dock="markers" aria-expanded="false" aria-controls="markersPanel">Markers <span id="markerCount"></span></button>
+        <button type="button" class="btn small" data-dock="signals" aria-expanded="false" aria-controls="signalsPanel">Signals <span id="signalCount"></span></button>
+        <button type="button" class="btn small" data-dock="stations" aria-expanded="false" aria-controls="stationsPanel">Stations <span id="stationCount"></span></button>
         <button type="button" class="btn small" data-dock="bursts" aria-expanded="false" aria-controls="burstsPanel">Packets <span id="burstCount"></span></button>
         <button type="button" class="btn small" id="pictureTab" data-dock="picture" aria-expanded="false" aria-controls="picturePanel" hidden>Picture</button>
         <button type="button" class="btn small" data-dock="console" aria-expanded="false" aria-controls="console">Console <span class="count" id="conErrors" hidden></span></button>
@@ -381,6 +395,13 @@ uv run hackrf-web</pre>
           <button class="btn small" id="listenMarker" disabled title="Play what is at marker 1, in IQ mode">Listen to marker 1</button>
           <button class="btn small" id="tuneBtn" disabled title="Switch to IQ mode, centred on marker 1">Tune IQ to marker 1</button>
           <button class="btn small" id="clearMarkersBtn" disabled>Clear markers</button>
+        </div>
+        <div class="tools" data-for="signals" hidden>
+          <label class="row check"><input type="checkbox" id="onlyNew"> <span title="Only what the baseline doesn't have">Only new</span></label>
+          <label class="row check"><input type="checkbox" id="hideSaved"> <span title="Leave out what is under Stations: what is left is unknown">Hide saved</span></label>
+          <label class="row"><span>Stands out by</span> <select id="standOut" aria-label="How far above the noise a signal has to be"><option value="8">8 dB</option><option value="10">10 dB</option><option value="12" selected>12 dB</option><option value="15">15 dB</option><option value="20">20 dB</option><option value="30">30 dB</option></select></label>
+          <button class="btn small" id="signalsCsv" type="button">Save CSV</button>
+          <button class="btn small" id="signalsClear" type="button">Clear</button>
         </div>
         <div class="tools" data-for="bursts" hidden>
           <input type="search" id="packetFilter" list="filterHelp" placeholder="Filter: level &gt; -50 &amp;&amp; name contains &quot;x&quot;" aria-label="Show only what fits this filter" spellcheck="false" autocomplete="off" title="Plain words search everything. Or compare fields: channel == 6, level &gt; -50, name contains &quot;guest&quot;, says matches &quot;^WPA&quot;. Join with &amp;&amp;, ||, ! and ( ). Right-click a value in the list to filter on it.">
@@ -412,6 +433,14 @@ uv run hackrf-web</pre>
           <tbody id="markerBody"></tbody>
         </table>
         <p class="hint" id="bandPower"></p>
+      </div>
+      <div class="dock-body" id="signalsPanel" hidden>
+        <p class="hint" id="signalsNote"></p>
+        <table class="markers signals" id="signalsTable" hidden><thead><tr></tr></thead><tbody id="signalsBody"></tbody></table>
+      </div>
+      <div class="dock-body" id="stationsPanel" hidden>
+        <p class="hint" id="stationsNote"></p>
+        <table class="markers signals stations" id="stationsTable" hidden><thead><tr></tr></thead><tbody></tbody></table>
       </div>
       <div class="dock-body" id="burstsPanel" hidden>
         <p class="hint err" id="filterNote" role="status" hidden></p>
