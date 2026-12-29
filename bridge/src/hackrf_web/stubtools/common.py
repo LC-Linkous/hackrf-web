@@ -123,11 +123,13 @@ class Unplug:
         self.stall_at = time.monotonic() + float(stall) if stall else None
 
     def check(self) -> None:
-        if self.at is not None and time.monotonic() > self.at:
+        # Not ">": before Python 3.13 this clock moves in steps of 16 ms on Windows, so the
+        # first look can come at the very time that was noted down.
+        if self.at is not None and time.monotonic() >= self.at:
             sys.stderr.write(f"{self.tool}: LIBUSB_ERROR_NO_DEVICE (simulated)\n")
             sys.stderr.flush()
             os._exit(1)
-        if self.stall_at is not None and time.monotonic() > self.stall_at:
+        if self.stall_at is not None and time.monotonic() >= self.stall_at:
             end = time.monotonic() + 60
             while time.monotonic() < end:           # Windows can't interrupt one long sleep
                 time.sleep(0.05)

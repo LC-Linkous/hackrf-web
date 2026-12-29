@@ -10,7 +10,7 @@ import pytest
 from hackrfpy import HackRF
 from hackrfpy.exceptions import HackRFDeviceError
 
-from hackrf_web.stubtools import hackrf_transfer, make_tools_dir
+from hackrf_web.stubtools import common, hackrf_transfer, make_tools_dir
 from hackrf_web.stubtools.common import SERIAL
 
 
@@ -99,3 +99,21 @@ def test_sweep_rows_are_awkward_on_purpose(dev: HackRF) -> None:
 
 def test_fake_tools_dir_is_usable() -> None:
     assert HackRF(tools_dir=make_tools_dir()).detect()["ready"]
+
+
+@pytest.mark.parametrize("name", ["UNPLUG", "STALL"])
+def test_unplugged_at_once_means_before_any_sample(name: str,
+                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    # as on Windows, where two looks at the clock can give the same time
+    class Gone(Exception):
+        pass
+
+    def leave(code: int) -> None:
+        raise Gone
+
+    monkeypatch.setenv(f"HACKRF_WEB_STUB_{name}_AFTER", "0")
+    monkeypatch.setattr(common.os, "_exit", leave)
+    clock = iter([5.0, 5.0, 5.0, 100.0, 100.0])
+    monkeypatch.setattr(common.time, "monotonic", lambda: next(clock))
+    with pytest.raises(Gone):
+        common.Unplug("hackrf_transfer").check()
