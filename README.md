@@ -288,8 +288,32 @@ view. Double-click the bar to fit the window again.
 
   **Filter** the list the way Wireshark does. Plain words search everything. To compare
   fields: `channel == 6`, `level > -50`, `name contains "guest"`, `says matches "^WPA"`,
-  joined by `&&`, `||`, `!` and brackets. Every value in the *Says* column is a field, with
+  joined by `&&`, `||`, `!` and brackets;
+  `channel in {1, 6}` is short for two of them. Every value in the *Says* column is a field, with
   `_` for spaces; `freq` is in MHz, `width` in kHz, `length` in ms. Or right-click a value.
+
+  **The Packets tab**, beside *Plots*, is the large version of the list, with everything
+  collected so far in one place, whatever the protocol:
+  - *Narrow down* lists the types, senders, channels and so on with their numbers. Tick
+    what you want, or hide what you don't: your own router, for example. Ticking writes the
+    filter for you, so you can go on from there by hand.
+  - Drag over the timeline to keep to a stretch of time.
+  - Click a packet for all its fields and bytes, and for its sender: how often it is heard,
+    how strong over time, and any number it sends, such as a temperature. *Follow* shows only
+    that sender.
+  - Sort by a column, change its width, or choose others: any field can be one.
+  - *New senders* shows the first packet of each. *Pause* holds the list still while
+    packets are collected. *Export* saves the rows as CSV, JSON or, for BLE and Wi-Fi, PCAP.
+
+  - *Saved* keeps filters under a name. Give one a colour and it marks the packets that fit,
+    whatever else you filter on.
+  - Name a sender, *my phone* or *neighbour's router*, and the name stands wherever the
+    address did. Names stay in this browser. Phones change their Bluetooth address every few
+    minutes, so a name helps with things that keep theirs.
+  - *Live ▾* opens a log file from an earlier day in the same tab, or a CSV or JSON from
+    this page that somebody sent you. Of a very large one it reads the newest part.
+
+  The log at the bottom stays, and makes room while this tab is open.
 
   **Repeats:** each packet shows how often it has been seen. *Repeats as one* lists each
   only once, *By sender* adds up what is known of each.

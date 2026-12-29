@@ -18,13 +18,16 @@ import { also, only } from './ui/packetfilter.js';
 import { initConsole } from './ui/console.js';
 import { initSidebar } from './ui/sidebar.js';
 import { initDock } from './ui/dock.js';
-import { createPanes } from './ui/panes.js';
+import { createPanes, stretchable } from './ui/panes.js';
 import { download, stamp, csvBlob, canvasPng } from './ui/export.js';
 import { createRecorder } from './ui/recorder.js';
 import { describeAutoGain, describeHealth } from './ui/health.js';
 import { sigmfArchive } from './ui/sigmf.js';
 import { showMenu } from './ui/menu.js';
-import { createPackets } from './ui/packets.js';
+import { createPackets, toPcap } from './ui/packets.js';
+import { createDb } from './ui/packetdb.js';
+import { createExplorer } from './ui/explorer.js';
+import { createFilters, createNames } from './ui/labels.js';
 import { createPicture } from './ui/picture.js';
 import { MONITORS, channelsOf, mustMove, usualFreq } from './ui/monitors.js';
 import { RANGES, scanWindows } from './ui/scanplan.js';
@@ -79,8 +82,11 @@ const con = initConsole({ log: $('log'), form: $('sendForm'), input: $('sendInpu
   () => { if (dock.open !== 'console') { state.conErrors++; refreshDock(); } });
 const bursts = createPackets({ table: $('burstsTable'), scroller: $('burstsPanel'), note: $('burstsNote') }, f => bandsAt(state.bands, settings.region, f)[0]?.name || '', f => addMarker(f), packetMenu);
 const picture = createPicture({ canvas: $('pictureCanvas'), passSel: $('picturePass'), viewSel: $('pictureView'), turn: $('pictureTurn'), note: $('pictureNote'), save: $('pictureSave') });
+const names = createNames(), db = createDb(names.get), explorer = createExplorer($('explorer'), db, { download, stamp, menuFor, toPcap, filters: createFilters(), names,
+  onName(kind, who, name) { db.label(kind, who, name); bursts.label(kind, who, name); },
+  logs: { async list() { if (!state.rf || state.demo) throw new Error('Log files are listed while the bridge is connected'); try { return (await state.rf.logs()).logs; } catch (e) { throw new Error(/unknown method/.test(e.message) ? OLD_BRIDGE : e.message); } }, read: (name, at, n) => { if (!state.rf) throw new Error('the bridge is not connected'); return state.rf.logRead(name, at, n); } } });
 const dock = initDock($('dock'), $('dockHandle'), tab => { if (tab === 'console') { state.conErrors = 0; con.focus(); } refreshDock(); });
-function refreshDock() { $('conErrors').hidden = !state.conErrors; $('conErrors').textContent = state.conErrors; $('markerCount').textContent = state.markers.length || ''; $('burstCount').textContent = bursts.count || ''; }
+function refreshDock() { $('conErrors').hidden = !state.conErrors; $('conErrors').textContent = state.conErrors; $('markerCount').textContent = state.markers.length || ''; $('burstCount').textContent = bursts.count || ''; $('packetsCount').textContent = db.total ? db.total.toLocaleString('en-US') : ''; }
 const recorder = createRecorder(), player = createPlayer();
 const about = initAbout($('about'), $('aboutLink'), { version: APP_VERSION, onToggle: on => { if (on) prefs.show(false); refreshScreens(); }, onDemo: async () => { if (state.demo) return; if (state.rf) await disconnect(); await connect(true); } });
 const prefs = createPage({ root: $('prefs'), link: $('prefsLink'), label: 'Settings', hash: '#settings', onToggle: on => { if (on) { about.show(false); listConfigs(); } refreshScreens(); } });
@@ -90,6 +96,20 @@ const replaying = () => state.hello?.replay || (state.session.state === 'iq' && 
 const TABS = [['modeSweep', 'sweep'], ['modeIq', 'iq'], ['tabListen', 'listen'], ['tabMonitor', 'monitor']];
 const VIEWS = { spectrum: 'Spectrum', waterfall: 'Waterfall', iqtime: 'IQ time', constellation: 'Constellation' };
 const panes = createPanes($('panes'), $('plotHandle'), $('viewSlot'), VIEWS, () => { wirePanes(); buildLegend(); chart.dirty = true; });
+
+// ---------------------------------------------------------------- Plots or Packets
+const HEIGHT = 'hackrf-web.explorerH', tall = stretchable($('explorer'), () => { try { return +localStorage.getItem(HEIGHT); } catch { return 0; } }, h => { try { localStorage.setItem(HEIGHT, h || ''); } catch {} });
+tall.by($('plotHandle')); tall.fit();
+let shrunk = false;                                       // the log at the bottom was closed to make room
+/** The upper part: the plots, or the Packets tab. The log below would show the same twice, so it makes room. */
+function lookAt(what) {
+  const packets = what === 'packets'; if (packets === explorer.visible) return;
+  $('plotsTab').setAttribute('aria-pressed', String(!packets)); $('packetsTab').setAttribute('aria-pressed', String(packets));
+  for (const id of ['viewSlot', 'traceTools', 'plotHead', 'panes']) $(id).hidden = packets;
+  if (packets && dock.open === 'bursts') { dock.show(null); shrunk = true; } else if (!packets && shrunk) { if (!dock.open) dock.show('bursts'); shrunk = false; }
+  explorer.visible = packets; $('plotArea').scrollTop = 0; chart.dirty = true;
+}
+$('plotsTab').addEventListener('click', () => lookAt('plots')); $('packetsTab').addEventListener('click', () => lookAt('packets'));
 
 // ---------------------------------------------------------------- status / enable
 /** Something went wrong: say so under the top bar, and leave it there until something works again. */
@@ -301,20 +321,21 @@ async function startMonitor() {
     const p = monitorParams();
     if (state.session.state !== 'iq' || (state.applied !== formKey() && !state.iqRec)) await run(true);
     if (state.session.state !== 'iq') return;
-    state.monitor = await rf.monitor(p); bursts.show(p.decode); showPacketTools(); dock.show(MONITORS[p.decode].picture ? 'picture' : 'bursts');
+    state.monitor = await rf.monitor(p); bursts.show(p.decode); showPacketTools(); if (MONITORS[p.decode].picture) dock.show('picture'); else if (explorer.visible) shrunk = true; else dock.show('bursts');
   } catch (e) { fault(e.message); }
   refreshSessionUi();
 }
-/** A right click on a value in the list: filter on it, as in Wireshark. */
-function packetMenu(e, p, field) {
-  const use = f => { $('packetFilter').value = f; filterPackets(); }, now = $('packetFilter').value, short = v => { v = String(v); return v.length > 40 ? v.slice(0, 40) + '…' : v; };
-  const choices = field === 'facts' ? Object.entries(p.facts || {}) : field === 'freq' ? [['freq', +(p.freq / 1e6).toFixed(3)]] : field === 'width' ? [['width', Math.round(p.width / 1e3)]] : field === 'level' || field === 'above' ? [] : p[field] ? [[field, p[field]]] : [];
-  const steps = field === 'level' || field === 'above' ? [[`${field} >= ${Math.floor(p[field])}`], [`${field} < ${Math.floor(p[field])}`]] : [];
-  const items = [...steps.map(([f]) => ({ text: `Only ${f}`, run: () => use(also(now, f)) })), ...choices.slice(0, 8).flatMap(([k, v]) => [{ text: `Only ${k}: ${short(v)}`, run: () => use(also(now, only(k, v))) }, ...(field === 'facts' ? [] : [{ text: `Hide ${k}: ${short(v)}`, run: () => use(also(now, only(k, v, true))) }])])];
-  if (field !== 'facts' && choices.length) items.push({ text: 'Copy', run: () => navigator.clipboard?.writeText(String(choices[0][1])).catch(() => {}) });
+/** What a right click on a value offers: filter on it, as in Wireshark. use(filter) takes the new one. */
+function menuFor(p, field, now, use) {
+  const short = v => { v = String(v); return v.length > 40 ? v.slice(0, 40) + '…' : v; };
+  const choices = field === 'facts' ? Object.entries(p.facts || {}) : field === 'freq' ? [['freq', +(p.freq / 1e6).toFixed(3)]] : field === 'width' ? [['width', Math.round(p.width / 1e3)]] : ['level', 'above', 'best', 'time', 'first', 'seconds'].includes(field) ? [] : field === 'name' && p.label ? [[field, p.label]] : p[field] ? [[field, p[field]]] : p.facts?.[field] != null ? [[field, p.facts[field]]] : [];
+  const limit = field === 'best' ? 'level' : field, at = Math.floor(p[limit]), steps = ['level', 'above'].includes(limit) ? [`${limit} >= ${at}`, `${limit} < ${at}`] : [];
+  const items = [...steps.map(f => ({ text: `Only ${f}`, run: () => use(also(now, f)) })), ...choices.slice(0, 12).flatMap(([k, v]) => [{ text: `Only ${k}: ${short(v)}`, run: () => use(also(now, only(k, v))) }, ...(choices.length > 1 ? [] : [{ text: `Hide ${k}: ${short(v)}`, run: () => use(also(now, only(k, v, true))) }])])];
+  if (choices.length === 1) items.push({ text: 'Copy', run: () => navigator.clipboard?.writeText(String(choices[0][1])).catch(() => {}) });
   if (now.trim()) items.push({ text: 'Remove the filter', run: () => use('') });
-  if (!items.length) return; e.preventDefault(); showMenu(e.clientX, e.clientY, items);
+  return items;
 }
+function packetMenu(e, p, field) { const items = menuFor(p, field, $('packetFilter').value, f => { $('packetFilter').value = f; filterPackets(); }); if (items.length) { e.preventDefault(); showMenu(e.clientX, e.clientY, items); } }
 async function stopMonitor() { try { await state.rf?.monitorStop(); } catch (e) { con.err(e.message); } }
 /** The button on the card. */
 function act() {
@@ -476,7 +497,7 @@ function onEvent(name, data) {
     scanMoved(data); refreshSessionUi(); chart.dirty = true;
   }
   else if (name === 'monitor') { state.monitor = data; if (data.on && data.decode && data.decode !== $('decodeSel').value) { $('decodeSel').value = data.decode; fillChannels(); if (data.freq) setMonitorFreq(data.freq); bursts.show(data.decode); showPacketTools(); } refreshSessionUi(); }
-  else if (name === 'bursts' || name === 'packets') { if (data.packets?.some(p => p.picture)) { picture.add(data.packets); for (const p of data.packets) delete p.picture; } bursts.add(data); refreshDock(); }
+  else if (name === 'bursts' || name === 'packets') { if (data.packets?.some(p => p.picture)) { picture.add(data.packets); for (const p of data.packets) delete p.picture; } for (const p of data.packets || []) p.label = names.get(data.decode, p.who); bursts.add(data); db.add(data.decode || 'bursts', data.packets || data.bursts); explorer.later(); refreshDock(); }
   else if (name === 'tx' && data.on) { $('txStatus').textContent = `ON AIR — ${fmtHzExact(data.freq)} · ${data.seconds_left} s left`; }
 }
 function onFrame(fr) {
@@ -844,7 +865,7 @@ $('setupSteps').addEventListener('click', () => about.show(true, 'about-setup'))
 $('copyClone').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('cloneCode').textContent + '\n'); $('copyClone').textContent = 'Copied'; } catch { $('copyClone').textContent = 'Select the text to copy it'; } setTimeout(() => $('copyClone').textContent = 'Copy', 1500); });
 $('faultClose').addEventListener('click', clearFault);
 function showTheme() { applyTheme(); const to = theme() === 'dark' ? 'Light' : 'Dark'; $('themeText').textContent = to; $('themeBtn').setAttribute('aria-label', `Switch to ${to.toLowerCase()} mode`); buildLegend(); chart.dirty = true; }
-$('themeBtn').addEventListener('click', () => { flipTheme(); showTheme(); }); onComputerTheme(showTheme);
+$('themeBtn').addEventListener('click', () => { flipTheme(); showTheme(); explorer.redraw(); }); onComputerTheme(() => { showTheme(); explorer.redraw(); });
 /** The two checks. They show up in the same place, with the time, so that it is clear they ran. */
 async function check(button, what, show) {
   if (!state.rf || state.checking) return;
@@ -899,19 +920,19 @@ function settingChanged(key) {
   if (key === 'look') showTheme();
   if (key === 'autoSnapshot') refreshSessionUi();
   if (key === 'region') { fillRanges(); retune(); if (MONITORS[$('decodeSel').value].rate) chooseDecode(); }
-  if (key === 'keepPackets') bursts.keep = settings.keepPackets;
+  if (key === 'keepPackets') { bursts.keep = settings.keepPackets; db.keep = settings.keepPackets; explorer.later(); }
   if (key === 'packetLog' && state.monitor.on) startMonitor();
   if (key === 'remember' && !settings.remember) configs.last.drop();
   $('bandsBtn').setAttribute('aria-pressed', String(settings.bands)); $('topSel').value = settings.refDbm; $('floorSel').value = settings.floorDbm; $('wfSel').value = settings.waterfallSecs;
-  buildLegend(); chart.dirty = true;
+  buildLegend(); chart.dirty = true; explorer.redraw();
 }
 const refreshPrefs = initSettingsPanel($('settingsForm'), settingChanged);
 fillOptions($('topSel'), TOPS); fillOptions($('floorSel'), FLOORS); fillOptions($('wfSel'), WATERFALLS);
 for (const [id, key] of [['topSel', 'refDbm'], ['floorSel', 'floorDbm'], ['wfSel', 'waterfallSecs']]) $(id).addEventListener('change', () => { settings[key] = +$(id).value; saveSettings(); refreshPrefs(); settingChanged(key); });
-bursts.keep = settings.keepPackets; settingChanged('');
+bursts.keep = settings.keepPackets; db.keep = settings.keepPackets; settingChanged('');
 
 // ---------------------------------------------------------------- saved setups
-const configNow = () => configs.make(settings, configs.readFields($), panes.state(), APP_VERSION);
+const configNow = () => configs.make(settings, configs.readFields($), { ...panes.state(), packets: explorer.state() }, APP_VERSION);
 /** Everything a setup says, as far as it makes sense here. What runs goes on; Apply changes appears. */
 function useConfig(c) {
   adopt(c.settings); refreshPrefs(); state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); fillRanges();
@@ -923,7 +944,7 @@ function useConfig(c) {
     if (id === 'decodeSel') { looked = true; fillChannels(); }
   }
   $('presetSel').value = ''; $('rangeSel').value = ''; tuningStep(); $('volume').dispatchEvent(new Event('input')); settings.squelch = +$('squelch').value; saveSettings();
-  bursts.view = $('packetView').value; if (looked) { bursts.show($('decodeSel').value); showPacketTools(); filterPackets(); } panes.restore(c.windows);
+  bursts.view = $('packetView').value; if (looked) { bursts.show($('decodeSel').value); showPacketTools(); filterPackets(); } panes.restore(c.windows); explorer.restore(c.windows.packets);
   showTheme(); settingChanged(''); updateRbw(); refreshSessionUi(); refreshDock(); if (state.monitor.on) startMonitor(); else retune();
   return odd;
 }
@@ -950,7 +971,7 @@ $('cfgFile').addEventListener('change', async () => {
   try { if (f.size > 1e6) throw new Error('That file is too large for a configuration.'); const odd = useConfig(configs.parse(await f.text())); $('cfgNote').textContent = `Using ${f.name}.${odd.length ? ` Left out, because it does not fit here: ${odd.join(', ')}.` : ''} Save it under a name to keep it.`; }
   catch (e) { $('cfgNote').textContent = e.message; }
 });
-$('cfgReset').addEventListener('click', () => { if (!confirm('Put every setting back to what it was at first? Saved setups stay.')) return; resetSettings(); refreshPrefs(); state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); fillRanges(); bursts.keep = settings.keepPackets; panes.restore({ layout: 1, heights: {} }); showTheme(); settingChanged(''); refreshSessionUi(); $('cfgNote').textContent = 'Back to the defaults.'; });
+$('cfgReset').addEventListener('click', () => { if (!confirm('Put every setting back to what it was at first? Saved setups stay.')) return; resetSettings(); refreshPrefs(); state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); fillRanges(); settingChanged('keepPackets'); panes.restore({ layout: 1, heights: {} }); showTheme(); settingChanged(''); refreshSessionUi(); $('cfgNote').textContent = 'Back to the defaults.'; });
 addEventListener('pagehide', () => { if (settings.remember) configs.last.put(configNow()); });
 window.addEventListener('beforeunload', e => { if (unsavedFrames()) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('hashchange', () => { if (readHash()) connect(false); else if (location.hash === '#about') about.show(true); else if (location.hash === '#settings') prefs.show(true); });

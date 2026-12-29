@@ -105,7 +105,7 @@ HackRF sends them:
   "tuned_offset": 0, "settings": { … } }
 ```
 
-**Part of a recording**, payload: the bytes as they are in the file:
+**Part of a recording or a log**, payload: the bytes as they are in the file:
 
 ```jsonc
 { "kind": "file", "offset": 4194304, "bytes": 4194304 }
@@ -202,7 +202,7 @@ means too little gain.
 
 ### iq and record
 
-These need a running IQ session, except `record.meta`, `record.read` and `record.list`.
+These need a running IQ session, except `record.meta`, `record.read`, `record.list`, `log.list` and `log.read`.
 
 | Method | Params | Notes |
 |---|---|---|
@@ -214,6 +214,8 @@ These need a running IQ session, except `record.meta`, `record.read` and `record
 | `record.list` | none | `{ folder, recordings: [{ name, t, bytes, center, sample_rate, seconds }] }`, newest first. One that can't be played has a `problem` instead. Always allowed |
 | `record.meta` | none | The last finished recording: `{ name, path, bytes, meta }`. `meta` is its SigMF sidecar |
 | `record.read` | `offset`, `length` (up to 4 MiB) | A `file` frame with that part of the same recording, then the reply `{ "binary": true }`. No other file can be read |
+| `log.list` | none | `{ folder, logs: [{ name, decode, t, bytes, writing }] }`: what the monitor wrote, see [the log](#monitor), newest first. `writing`: it is being written now |
+| `log.read` | `name` (one of `log.list`), `offset`, `length` (up to 4 MiB) | As `record.read`, from that log |
 
 Recordings hold the raw samples, before DC removal. The sidecar is written with
 the first samples and again at the end. Its `hackrf-web:session_overruns` says
@@ -274,7 +276,8 @@ all. `lost` counts blocks the computer was too slow for.
 
 The log is a CSV in the recordings folder, `monitor-<decode>-<date and time>.csv`, a new one
 for each `monitor.start`. It appears with the first packet, has also those that did not fit
-into an event, and ends when less than 1 GB is free on the disk (`problem` says so).
+into an event, and ends when less than 1 GB is free on the disk (`problem` says so). Its
+last column, `facts`, is the packet's `facts` as JSON.
 
 A packet also has `seen`: how often the same one has come since `monitor.start`, counting
 this one. The same means the same bytes from the same sender; for `wifi`, and where `raw` is

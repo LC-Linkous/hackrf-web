@@ -5,6 +5,21 @@
 
 const KEY = 'hackrf-web.panes';
 
+const height = h => Number.isFinite(h) && h >= 160 && h <= 3000 ? Math.round(h) : 0;
+/** Something whose height a person can choose. get() and set(h) keep it; 0 or undefined is what the window has to spare. */
+export function stretchable(el, get, set) {
+  const size = h => { h = height(h); el.classList.toggle('sized', !!h); el.style.height = h ? h + 'px' : ''; return h; }, now = () => el.getBoundingClientRect().height;
+  const by = handle => {
+    let from = null, last = 0; const here = () => el.offsetParent !== null;             // one handle can serve several: the one on screen
+    handle.addEventListener('pointerdown', e => { if (!here()) return; from = { y: e.clientY, h: now() }; last = 0; handle.setPointerCapture(e.pointerId); handle.classList.add('active'); });
+    handle.addEventListener('pointermove', e => { if (from) last = size(Math.max(160, Math.min(3000, from.h + e.clientY - from.y))); });
+    for (const over of ['pointerup', 'pointercancel']) handle.addEventListener(over, () => { if (from && last) set(last); from = null; handle.classList.remove('active'); });
+    handle.addEventListener('dblclick', () => { if (here()) set(size(0)); });
+    handle.addEventListener('keydown', e => { const step = { ArrowDown: 40, ArrowUp: -40 }[e.key]; if (!step || !here()) return; e.preventDefault(); set(size(Math.max(160, now() + step))); });
+  };
+  return { by, fit: () => size(get()) };
+}
+
 /**
  * views: { key: label } — what a pane can show.
  * onChange() — called after any layout or view change.
@@ -14,22 +29,16 @@ export function createPanes(container, handle, viewSlot, views, onChange) {
   // 1 window keeps its tabs in viewSlot, beside the other plot buttons, to leave the plot more room.
   const LAYOUTS = [1, 'sw', 2, 4], PAIR = ['spectrum', 'waterfall'];
   const st = { layout: 1, views: ['spectrum', 'waterfall', 'iqtime', 'constellation'], heights: {}, panes: [] };
-  const height = h => Number.isFinite(h) && h >= 160 && h <= 3000 ? Math.round(h) : 0;
   try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && LAYOUTS.includes(s.layout) && Array.isArray(s.views)) { st.layout = s.layout; st.views = st.views.map((d, i) => Object.hasOwn(views, s.views[i]) ? s.views[i] : d); for (const n of LAYOUTS) if (height(s.heights?.[n])) st.heights[n] = height(s.heights[n]); } } catch {}
   const state = () => ({ layout: st.layout, views: [...st.views], heights: { ...st.heights } });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state())); } catch {} };
 
   /** How tall the plots are, in this layout. Nothing chosen: what the window has to spare. */
-  function size(h) { st.heights[st.layout] = height(h); if (!st.heights[st.layout]) delete st.heights[st.layout]; container.classList.toggle('sized', !!height(h)); container.style.height = height(h) ? height(h) + 'px' : ''; }
-  let from = null;
-  handle.addEventListener('pointerdown', e => { from = { y: e.clientY, h: container.getBoundingClientRect().height }; handle.setPointerCapture(e.pointerId); handle.classList.add('active'); });
-  handle.addEventListener('pointermove', e => { if (from) size(Math.max(160, Math.min(3000, from.h + e.clientY - from.y))); });
-  for (const over of ['pointerup', 'pointercancel']) handle.addEventListener(over, () => { from = null; handle.classList.remove('active'); save(); });
-  handle.addEventListener('dblclick', () => { size(0); save(); });
-  handle.addEventListener('keydown', e => { const by = { ArrowDown: 40, ArrowUp: -40 }[e.key]; if (!by) return; e.preventDefault(); size(Math.max(160, container.getBoundingClientRect().height + by)); save(); });
+  const stretch = stretchable(container, () => st.heights[st.layout], h => { if (h) st.heights[st.layout] = h; else delete st.heights[st.layout]; save(); });
+  stretch.by(handle);
 
   function build(initial) {
-    container.replaceChildren(); viewSlot.replaceChildren(); container.dataset.layout = st.layout; st.panes = []; size(st.heights[st.layout]);
+    container.replaceChildren(); viewSlot.replaceChildren(); container.dataset.layout = st.layout; st.panes = []; stretch.fit();
     const pair = st.layout === 'sw';
     for (let i = 0; i < (pair ? 2 : st.layout); i++) {
       const viewOf = () => pair ? PAIR[i] : st.views[i];

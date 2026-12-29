@@ -2,6 +2,24 @@
 
 ## Unreleased — toward v0.3.0
 
+### Old logs, saved filters and names
+
+- **Added:** the Packets tab opens log files from the recordings folder, and files from disk.
+- **Added:** saved filters, with a colour for the packets that fit. They are part of a setup.
+- **Added:** your own names for addresses. They stay in this browser and are never in a setup.
+- **Added:** the log has a column `facts` with every detail, and the bridge has `log.list` and
+  `log.read`.
+- **Fixed:** a key press was missed when noise ran straight into it.
+- **Changed:** exports have the length, width and height above the noise of bursts.
+
+### The Packets tab
+
+- **Added:** a tab beside the plots with all packets and bursts in one list, whatever the
+  protocol: tick boxes with counts, a timeline to drag over, columns to choose and sort, and
+  a panel with everything about one packet and its sender.
+- **Added:** *Follow* a sender: its level and the numbers it sends, over time.
+- **Added:** `in { }`, `protocol` and `new` in filters. Export as JSON.
+
 ### Room for the plots, filters, a log and saved setups
 
 - **Added:** 15 more band presets, and 10 more sample rates.

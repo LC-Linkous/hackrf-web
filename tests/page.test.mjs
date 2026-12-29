@@ -268,3 +268,77 @@ test('presets fit what the board can do', async () => {
   for (const p of PRESETS) { assert.ok(p.f_min >= LIMITS.freqMin && p.f_max <= LIMITS.freqMax && p.f_min < p.f_max, p.key); assert.ok(LIMITS.sampleRates.includes(p.sample_rate), p.key); assert.ok(p.center >= p.f_min && p.center <= p.f_max, p.key); assert.ok(widths.includes(p.bin_width || 100e3), p.key); assert.ok((p.f_max - p.f_min) / (p.bin_width || 100e3) <= 10000, p.key); }
   for (const r of LIMITS.sampleRates) assert.equal(r % 250e3, 0);
 });
+
+test('tick boxes and typed filters are the same thing', async () => {
+  const { compileFilter, clauses, withValues, withLimit, also, only } = await js('ui/packetfilter.js');
+  let f = withValues('', 'type', ['beacon']); f = withValues(f, 'channel', ['1', '6']); f = withValues(f, 'who', ['my phone'], true); f = withLimit(f, 'level', '>=', -60);
+  assert.equal(f, 'type == beacon && channel in {1, 6} && !(who == "my phone") && level >= -60'); assert.equal(compileFilter(f).error, '');
+  assert.deepEqual(clauses(f).map(c => [c.field, c.values || c.number, !!c.not]), [['type', ['beacon'], false], ['channel', ['1', '6'], false], ['who', ['my phone'], true], ['level', -60, false]]);
+  assert.equal(withLimit(withValues(withValues(f, 'channel', []), 'who', [], true), 'level', '>=', null), 'type == beacon');
+  assert.deepEqual(clauses('(a == 1 || a == 2) && name contains x').map(c => c.values), [['1', '2'], undefined]);         // typed by hand
+  assert.deepEqual(clauses('a == 1 || b == 2').map(c => c.src), ['(a == 1 || b == 2)']);
+  const p = { kind: 'wifi', protocol: 'Wi-Fi', who: 'A', name: 'x y', info: '', facts: { kind: 'Wi-Fi 4', channel: 6 } }, yes = ['protocol == wifi', 'protocol in {BLE, Wi-Fi}', 'kind == "Wi-Fi 4"', 'channel in {1,6}', also('x y', only('channel', 6)), '!(who in {B, C})'];
+  for (const q of yes) assert.deepEqual([q, compileFilter(q).test(p), compileFilter(q).error], [q, true, '']);
+  for (const q of ['protocol == ble', 'channel in {}', '!(who == A)']) assert.equal(compileFilter(q).test(p), false, q);
+  for (const q of ['channel in {6', 'channel in {6, && x']) assert.ok(compileFilter(q).error, q);
+});
+
+const pkt = (i, x = {}) => ({ t: 1000 + i, type: i % 9 ? 'beacon' : 'data', who: `A${i % 40}`, name: `n${i % 3}`, info: `i${i % 50}`, raw: `0${i % 10}`, level: -30 - i % 60, freq: 2.412e9, facts: { channel: i % 13, temperature: `${(i / 7).toFixed(2)} °C`, security: i % 4 ? 'WPA2' : 'open' }, ...x });
+test('the Packets tab counts what it says it counts', async () => {
+  const { createDb, facetsOf, query, group, sortBy } = await js('ui/packetdb.js'), db = createDb(), list = Array.from({ length: 5000 }, (_, i) => pkt(i)); db.add('wifi', list);
+  const f = 'channel in {1, 6} && security == WPA2 && level >= -70', fields = ['type', ...facetsOf(db, f)]; assert.deepEqual(fields, ['type', 'channel', 'security']);           // a temperature is different every time
+  const q = query(db.all, f, { fields, bins: 50 }), fits = (p, any) => (any || [1, 6].includes(p.facts.channel)) && p.facts.security === 'WPA2' && p.level >= -70;
+  assert.equal(q.rows.length, list.filter(p => fits(p)).length); assert.equal(q.counts.get('type').get('data'), list.filter(p => fits(p) && p.type === 'data').length);
+  assert.equal(q.counts.get('channel').get('3'), list.filter(p => fits(p, true) && p.facts.channel === 3).length);         // not ticked: how many it would add
+  assert.equal(q.bins.all.reduce((a, b) => a + b), 5000); assert.equal(q.bins.fits.reduce((a, b) => a + b), q.rows.length);
+  assert.deepEqual(query(db.all, '', { range: [1010, 1019] }).rows.map(p => p.t), list.slice(10, 20).map(p => p.t));
+  const by = group(db.all, 'senders'); assert.equal(by.length, 40); assert.deepEqual([by[3].seen, by[3].first, by[3].t, by[3].best], [125, 1003, 5963, Math.max(...list.filter(p => p.who === 'A3').map(p => p.level))]);
+  assert.deepEqual(sortBy(db.all.slice(0, 30), 'temperature', true).map(p => p.t)[0], 1029); assert.equal(sortBy(db.all, 'level', false)[0].level, -89);
+});
+test('the store numbers, counts and forgets packets, and takes bursts, too', async () => {
+  const { createDb, history, exportCsv, hexLines, valueOf } = await js('ui/packetdb.js'), db = createDb(); db.keep = 1000;
+  for (let k = 0; k < 30; k++) db.add('ble', Array.from({ length: 100 }, (_, i) => pkt(k * 100 + i)));
+  assert.ok(db.all.length >= 1000 && db.all.length <= 1051); assert.equal(db.total, 3000); assert.equal(db.dropped, 3000 - db.all.length); assert.equal(db.all.filter(p => p.new === 'yes').length, 0);       // heard before, though those packets are gone
+  db.add('bursts', [0, 1].map(i => ({ t: 9000 + i, freq: 433.92e6 + 3e3 * i, width: 5e4, seconds: 0.02, level: -40, above: 20, steady: false }))); const b = db.all.at(-1);
+  assert.deepEqual([b.who, b.protocol, b.new, b.seen, b.info], ['433.925 MHz', 'Burst', 'no', 2, '20 ms, 50 kHz wide']);
+  const h = history(db.all, db.all.find(p => p.who === 'A7')); assert.equal(h.every, 40); assert.deepEqual([...h.series.keys()], ['level', 'channel', 'temperature']);
+  assert.match(exportCsv([{ ...pkt(0), name: '=1+1', protocol: 'BLE', seen: 1 }]), /channel,temperature,security,raw_hex\n1970-01-01T00:16:40.000Z,BLE,1,data,A0,'=1\+1,i0,2412000000,-30.0,0,0.00 °C,open,00/);
+  assert.deepEqual(hexLines('48690a', 2), [['0000', '48 69', 'Hi'], ['0002', '0a', '·']]); assert.equal(valueOf(pkt(7), 'channel'), 7);
+});
+
+const fileOf = (name, text, reads = []) => { const b = new TextEncoder().encode(text); return { name, bytes: b.length, read: async (o, n) => { reads.push(n); return b.slice(o, o + n).buffer; } }; };
+test('a log is read back as it was, also only its end', async () => {
+  const { readPackets, csvRows, kindOf } = await js('ui/packetfile.js'), { createDb, exportCsv, plain } = await js('ui/packetdb.js');
+  assert.deepEqual(csvRows('a,"b ""c"", d\r\ne",\r\n,x\n"y"'), [['a', 'b "c", d\r\ne', ''], ['', 'x'], ['y']]); assert.deepEqual(['monitor-ble-2026-01-02-03-04-05.csv', 'hackrf-wifi-x.csv', 'notes.csv'].map(kindOf), ['ble', 'wifi', 'other']);
+  const head = 'time_utc,seen,type,from,name,says,freq_hz,level_dbfs,raw_hex,facts\r\n', row = (i, name = 'n') => `${new Date(1.7e12 + i * 1000).toISOString().replace('Z', '+00:00')},${i + 1},ADV,AA:${i % 7},"${name}","says ""a, b""\n2020-01-01T not a row, ${i}",2402000000,-40.5,0a0b,"{""channel"": 37, ""temperature"": ""2${i % 10}.5 °C""}"\r\n`;
+  const small = await readPackets(fileOf('monitor-ble-x.csv', head + row(0, "'=1+1") + row(1) + '2026-01-01T00:00:00+00:00,3,AD'), 100);
+  assert.deepEqual([small.whole, small.odd, small.bare, small.packets.length], [true, 1, false, 2]);
+  assert.deepEqual(small.packets[0], ['ble', { t: 1.7e9, type: 'ADV', who: 'AA:0', name: '=1+1', info: 'says "a, b"\n2020-01-01T not a row, 0', facts: { channel: 37, temperature: '20.5 °C' }, freq: 2.402e9, level: -40.5, raw: '0a0b', seen: 1 }]);
+  const many = 60000, reads = [], big = await readPackets(fileOf('monitor-ble-x.csv', head + Array.from({ length: many }, (_, i) => row(i)).join(''), reads), 1000);
+  assert.deepEqual([big.whole, big.odd, big.packets.length, big.packets[0][1].seen, big.packets.at(-1)[1].seen], [false, 0, 1000, many - 999, many]); assert.equal(reads.length, 2);      // its end, and the names of the columns
+  const old = await readPackets(fileOf('monitor-ble-x.csv', head.replace(',facts', '') + '2026-01-01T00:00:00Z,1,ADV,AA,n,channel 37,2402000000,-40.5,0a\n'), 10); assert.equal(old.bare, true);
+  for (const bad of ['a,b\n1,2\n', '', '\x00\x01']) await assert.rejects(readPackets(fileOf('x.csv', bad), 10), /list of packets/); await assert.rejects(readPackets(fileOf('x.json', '{"a":1}'), 10), /list of packets/);
+  // what this page exports, of several protocols, comes back
+  const db = createDb((k, w) => w === 'AA:1' ? 'my phone' : undefined); db.add('ble', small.packets.map(x => x[1])); db.add('bursts', [{ t: 1.8e9, freq: 433.92e6, width: 5e4, seconds: 0.02, level: -40, above: 20, steady: true }]);
+  for (const [name, text] of [['e.csv', exportCsv(db.all)], ['e.json', JSON.stringify(db.all.map(plain))]]) {
+    const back = createDb(); for (const [k, p] of (await readPackets(fileOf(name, text), 100)).packets) back.add(k, [p]);
+    assert.deepEqual(back.all.map(p => [p.protocol, p.who, p.name, p.label, p.info, p.type, p.level, String(p.facts.channel)]), db.all.map(p => [p.protocol, p.who, p.name, p.label, p.info, p.type, p.level, String(p.facts.channel)]), name);
+  }
+});
+test('rows of a file that make no sense are left out', async () => {
+  const { toPacket } = await js('ui/packetfile.js'), r = { time_utc: '2026-01-01T00:00:00.000Z', type: 'x', from: 'A', freq_hz: '1e8', level_dbfs: '-3' };
+  assert.equal(toPacket({ ...r, level_dbfs: 'loud' }, 'ble'), null); assert.equal(toPacket({ ...r, time_utc: 'today' }, 'ble'), null); assert.equal(toPacket(r, 'ble')[1].seen, undefined);
+  const odd = toPacket({ ...r, raw_hex: '<b>', seen: '-1', facts: '{"a": {"b": 1}, "c": true, "__proto__": 5, "d": 4}' }, 'ble')[1]; assert.deepEqual([odd.raw, odd.seen, odd.facts], ['', undefined, { c: 'true', d: 4 }]);
+});
+test('saved filters, their colours and names for addresses', async () => {
+  const kept = new Map(), was = globalThis.localStorage; Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) } });
+  try {
+    const { createFilters, createNames } = await js('ui/labels.js'), { compileFilter } = await js('ui/packetfilter.js'), f = createFilters(), p = { who: 'AA', name: 'x', level: -30, facts: {} };
+    assert.match(f.put('', 'a'), /name/); assert.match(f.put('a', ' '), /filter first/); assert.match(f.put('a', 'level >'), /not finished/);
+    f.put('strong', 'level > -50', 'red'); f.put('mine', 'who == AA', 'blue'); f.put('plain', 'x', 'pink'); assert.equal(f.rule(p).name, 'strong'); f.up('mine'); assert.equal(f.rule(p).name, 'mine'); assert.equal(f.rule({ ...p, who: 'B', level: -90 }), undefined);
+    f.merge([{ name: 'mine', filter: 'who == B', color: 'green' }, { name: 'new', filter: 'y' }, { name: 'bad', filter: 'level >' }, null]); assert.deepEqual(createFilters().plain().map(x => [x.name, x.filter, x.color]), [['mine', 'who == B', 'green'], ['strong', 'level > -50', 'red'], ['plain', 'x', ''], ['new', 'y', '']]);
+    const n = createNames(); n.set('ble', 'AA', ' my phone '); assert.deepEqual([createNames().get('ble', 'AA'), n.get('wifi', 'AA'), n.of('AA')], ['my phone', undefined, 'my phone']); p.label = n.get('ble', 'AA');
+    for (const q of ['phone', 'name == "my phone"', 'x']) assert.equal(compileFilter(q).test({ ...p }), true, q); n.set('ble', 'AA', ''); assert.equal(createNames().all().length, 0);
+    kept.set('hackrf-web.names', '{"x":1}'); kept.set('hackrf-web.filters', '7'); assert.deepEqual([createNames().all(), createFilters().plain()], [[], []]);
+  } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: was }); }
+});

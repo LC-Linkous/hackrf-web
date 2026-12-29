@@ -112,6 +112,18 @@ noise, and joins neighbours in time and frequency into bursts.
 out for the page. What counts as the same packet is written twice, there and in
 `ui/packets.js`: change both.
 
+**The Packets tab** is in two parts. `ui/packetdb.js` holds the packets of all protocols and
+answers questions about them in one pass, about 40 ms for 50,000; it knows nothing of the
+screen and is tested without one. `ui/explorer.js` draws. Only the rows in view are on the
+page. The text of the filter is the only state of the tick boxes: they read it with
+`clauses()` and write it with `withValues()`, so that typing and ticking cannot disagree.
+
+**Files of packets** (`ui/packetfile.js`) are read from the end, 4 MiB at a time, until there
+are as many packets as the page holds, so a log of any size opens. A log and a file from disk
+go through the same reader, into a store of their own: what is live goes on collecting. The
+bridge hands out only files that are named like its logs and lie in the recordings folder.
+`ui/labels.js` has the saved filters and the names for addresses.
+
 **Setups** (`ui/configs.js`) are a list of field ids. A new field on a tab belongs in it, unless
 it transmits, can damage something or uncovers what is private.
 

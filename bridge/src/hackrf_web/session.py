@@ -26,6 +26,7 @@ from hackrfpy import encode_iq
 from sdr_dsp.core import power_dbfs
 from sdr_dsp.stream import Pipeline
 
+from . import packetlog
 from .decode import DECODERS
 from .device import Board, DeviceThread, Job
 from .frames import clean, pack_frame, spectrum_frame
@@ -441,6 +442,26 @@ class SessionManager:
                     "recordings": recordings(self.record_dir)}
         except OSError as e:
             raise BridgeError("environment", f"can't read the recordings folder: {e}") from e
+
+    def logs(self) -> dict[str, Any]:
+        """What the monitor wrote. The one it is writing now has `writing`."""
+        mon = self._monitor
+        now = os.path.basename(mon.log.path) if mon is not None and mon.log is not None else ""
+        try:
+            found = packetlog.logs(self.record_dir)
+        except OSError as e:
+            raise BridgeError("environment", f"can't read the recordings folder: {e}") from e
+        return {"folder": os.path.abspath(self.record_dir),
+                "logs": [{**a, "writing": a["name"] == now} for a in found]}
+
+    def log_read(self, name: str, offset: int, length: int) -> bytes:
+        try:
+            data = packetlog.read(self.record_dir, name, offset, length)
+        except ValueError as e:
+            raise BridgeError("bad_request", str(e)) from e
+        except OSError as e:
+            raise BridgeError("environment", f"can't read the log: {e}") from e
+        return pack_frame({"kind": "file", "offset": offset, "bytes": len(data)}, data)
 
     @staticmethod
     def _open_receiver(dev: Any, job: Job, center: float, rate: float,

@@ -18,6 +18,7 @@ from sdr_dsp import fm_modulate
 from sdr_dsp.core import conv_encode
 from test_decode_more import RATE, decoded, in_span, on_air
 
+from hackrf_web.decode.fobs import FobDecoder
 from hackrf_web.decode import DECODERS, lrpt, pager, viterbi, wifi
 from hackrf_web.params import BridgeError
 from hackrf_web.pipeline import BLOCK
@@ -268,6 +269,19 @@ def test_a_fixed_code() -> None:
                                                                  {"button": 4})]
     assert got[0]["raw"] == "a5c314"
     assert pressed(row) == []                       # once is not enough: no checksum
+
+
+def test_noise_that_runs_into_a_signal_does_not_hide_it() -> None:
+    sent = f"{0x5EED:032b}" + f"{0x1234567:028b}"[::-1] + "010000"
+    row = ([(400, 400)] * 11 + [(400, 4000)]
+           + [(400, 800) if b == "1" else (800, 400) for b in sent[:-1]] + [(800, 15600)])
+    rng = np.random.default_rng(3)
+    crackle = keyed([(float(a), float(b)) for a, b in rng.uniform(60, 180, (900, 2))]) * 0.05
+    x = np.r_[np.full(30000, 0.001), crackle, keyed(row * 3) * 0.6, crackle, np.zeros(9000)]
+    fob = FobDecoder(2e6, 433.92e6, {"freq": None})
+    got = [p for i in range(0, len(x), 8192) for p in fob.feed(x[i:i + 8192].astype(np.complex64))]
+    assert [p["who"] for p in got] == ["1234567"]
+    assert abs(got[0]["level"] - 20 * np.log10(0.6)) < 1
 
 
 def test_of_a_rolling_code_the_rolling_part_is_left_out() -> None:

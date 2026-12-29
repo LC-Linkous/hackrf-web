@@ -100,8 +100,8 @@ export function createPackets({ table, scroller, note }, nameOf, onPick, onMenu)
     while (body.rows.length > shown.length) body.deleteRow(-1);
     while (body.rows.length < shown.length) { const tr = body.insertRow(); for (let i = 0; i < HEADS[v].length; i++) tr.insertCell(); }
     shown.forEach((p, i) => (v === 'bursts' ? [time(p.t), fmtHzTo(p.freq, 1e3), fmtHzTo(p.width, 1e3), p.steady ? 'steady' : fmtLength(p.seconds), p.level.toFixed(0), p.above.toFixed(0), nameOf(p.freq)]
-      : v === 'senders' ? [p.who || '—', p.name, String(p.seen), time(p.t), p.level.toFixed(0), says(p.facts)]
-      : [time(p.t), `${p.seen}×`, p.type, p.who, p.name, p.info, p.level.toFixed(0)])
+      : v === 'senders' ? [p.who || '—', p.label || p.name, String(p.seen), time(p.t), p.level.toFixed(0), says(p.facts)]
+      : [time(p.t), `${p.seen}×`, p.type, p.who, p.label || p.name, p.info, p.level.toFixed(0)])
       .forEach((t, c) => { const cell = body.rows[i].cells[c]; if (cell.textContent !== t) cell.textContent = t; }));
   }
   function render() {
@@ -130,6 +130,8 @@ export function createPackets({ table, scroller, note }, nameOf, onPick, onMenu)
     /** The fields packets of this kind have, for suggestions. */
     fields() { const names = new Set(kind === 'bursts' ? ['freq', 'width', 'length', 'level', 'above'] : ['who', 'name', 'type', 'says', 'seen', 'level', 'freq']); for (const p of store().list.slice(0, 200)) for (const f of Object.keys(p.facts || {})) names.add(f.replaceAll(' ', '_')); return [...names]; },
     clear() { stores[kind] = { ...empty(), last: store().last }; top(); },
+    /** Your name for an address, wherever it is in the lists. */
+    label(k, who, label) { const s = stores[k]; if (!s) return; const put = p => { if (p?.who === who) { p.label = label; p._text = undefined; } }; s.list.forEach(put); for (const p of s.unique.values()) put(p); put(s.senders.get(who)); drawn = ''; if (k === kind) top(); },
     get count() { return store().total; }, get kind() { return kind; },
     csv: () => new Blob([toCsv(rows(), kind === 'bursts')], { type: 'text/csv' }),
     pcap: () => new Blob([toPcap(store().kept, kind)], { type: 'application/vnd.tcpdump.pcap' }),

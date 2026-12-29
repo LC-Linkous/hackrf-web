@@ -7,7 +7,9 @@ too fast for a page, and it is still there tomorrow.
 from __future__ import annotations
 
 import csv
+import json
 import os
+import re
 import shutil
 import time
 from datetime import datetime, timezone
@@ -17,8 +19,32 @@ MOST_KEYS = 200_000             # different packets that are counted at a time
 KEEP_FREE = 1_000_000_000       # bytes left on the disk
 NEW_TIME = ("wifi",)            # each copy has the time in it, so the bytes never repeat
 
-PACKETS = ("time_utc", "seen", "type", "from", "name", "says", "freq_hz", "level_dbfs", "raw_hex")
+PACKETS = ("time_utc", "seen", "type", "from", "name", "says", "freq_hz", "level_dbfs", "raw_hex",
+           "facts")
 BURSTS = ("time_utc", "freq_hz", "width_hz", "seconds", "level_dbfs", "above_noise_db", "steady")
+NAME = re.compile(r"monitor-([a-z0-9]+)-\d{4}(?:-\d\d){5}(?:-\d+)?\.csv")
+
+
+def logs(folder: str) -> list[dict[str, Any]]:
+    """Every log in the folder, the last written first."""
+    out = []
+    for entry in os.scandir(folder) if os.path.isdir(folder) else ():
+        m = NAME.fullmatch(entry.name)
+        if m and entry.is_file(follow_symlinks=False):
+            stat = entry.stat()
+            out.append({"name": entry.name, "decode": m[1], "bytes": stat.st_size,
+                        "t": stat.st_mtime})
+    return sorted(out, key=lambda a: -a["t"])
+
+
+def read(folder: str, name: str, offset: int, length: int) -> bytes:
+    """Part of one of logs(). Never any other file."""
+    path = os.path.join(folder, name)
+    if not NAME.fullmatch(name) or os.path.islink(path) or not os.path.isfile(path):
+        raise ValueError(f"there is no log called {name}")
+    with open(path, "rb") as f:
+        f.seek(offset)
+        return f.read(length)
 
 
 class Seen:
@@ -87,7 +113,7 @@ class PacketLog:
         who, name, says = ("'" + x if x[:1] in ("=", "+", "-", "@") else x
                            for x in (p["who"], p["name"], p["info"]))
         return [when, p["seen"], p["type"], who, name, says, round(p["freq"]),
-                f"{p['level']:.1f}", p["raw"]]
+                f"{p['level']:.1f}", p["raw"], json.dumps(p["facts"], ensure_ascii=False)]
 
     def close(self) -> None:
         self._over = True

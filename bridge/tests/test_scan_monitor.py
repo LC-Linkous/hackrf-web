@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -182,7 +183,8 @@ def test_the_log_has_every_burst(client: Client) -> None:
 
 def found(**more: Any) -> dict[str, Any]:
     return {"t": 1.5, "type": "x", "who": "AA", "name": "", "info": "i", "freq": 1e8,
-            "level": -40.0, "raw": "01", "seen": 1, **more}
+            "level": -40.0, "raw": "01", "seen": 1, "facts": {"channel": 6, "says": "a, \"b\""},
+            **more}
 
 
 def test_repeats_are_counted() -> None:
@@ -208,6 +210,31 @@ def test_the_log_is_made_late_never_overwritten_and_safe_to_open(tmp_path: Path)
         row = list(csv.DictReader(f))[0]
     assert row["time_utc"] == "1970-01-01T00:00:01.500+00:00"
     assert row["name"].startswith("'=") and row["says"] == 'says "a, b"\nand more'
+    assert json.loads(row["facts"]) == {"channel": 6, "says": 'a, "b"'}
+
+
+def test_logs_can_be_listed_and_read_and_nothing_else(client: Client) -> None:
+    client.result("session.start", {**SPAN, "center": 914e6})
+    path = Path(client.result("monitor.start", {"log": True})["log"]["path"])
+    while client.wait_event(lambda e: e["event"] == "bursts")["data"]["total"] < 5:
+        pass
+    (now,) = client.result("log.list")["logs"]
+    assert (now["name"], now["decode"], now["writing"]) == (path.name, "bursts", True)
+    client.result("monitor.stop")
+    client.result("session.stop")
+    (path.parent / "monitor-secret.csv").write_text("no")
+    (path.parent / "other.txt").write_text("no")
+    found = client.result("log.list")
+    assert [a["name"] for a in found["logs"]] == [path.name] and not found["logs"][0]["writing"]
+    client.frames.clear()
+    client.result("log.read", {"name": path.name, "offset": 5, "length": 9})
+    f = client.frames[-1]
+    assert (f.header["kind"], f.header["offset"]) == ("file", 5)
+    assert bytes(f.payload) == path.read_bytes()[5:14]
+    for name in ("other.txt", "monitor-secret.csv", "../" + path.name, str(path), path.name + "\n",
+                 "monitor-ble-2026-01-01-00-00-00.csv", None):
+        e = client.error("log.read", {"name": name, "offset": 0, "length": 9})
+        assert e["code"] == "bad_request", name
 
 
 def test_a_log_that_cannot_be_written_says_so(tmp_path: Path) -> None:

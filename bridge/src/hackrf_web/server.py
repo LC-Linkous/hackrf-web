@@ -392,6 +392,14 @@ class Bridge:
         if method == "record.read":
             offset, length = integer(p, "offset", 0, 2 ** 53), integer(p, "length", 1, MAX_READ)
             return lambda: sm.record_read(offset, length)
+        if method == "log.list":
+            return sm.logs
+        if method == "log.read":
+            name = p.get("name")
+            if not isinstance(name, str):
+                raise BridgeError("bad_request", "name must be one of log.list")
+            start, most = integer(p, "offset", 0, 2 ** 53), integer(p, "length", 1, MAX_READ)
+            return lambda: sm.log_read(name, start, most)
         if method == "record.status":
             return sm.record_status
         if method == "bridge.describe":

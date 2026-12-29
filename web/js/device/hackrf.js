@@ -69,15 +69,27 @@ export class HackRF {
   recordStart(max_seconds) { return this.link.call('record.start', { max_seconds }); }
   recordStop() { return this.link.call('record.stop'); }
   recordings() { return this.link.call('record.list', {}, { quiet: true }); }
+  /** What the monitor wrote to files: { folder, logs }. */
+  logs() { return this.link.call('log.list', {}, { quiet: true }); }
+  async logRead(name, offset, length) {
+    const parts = [];
+    for (let at = offset; at < offset + length;) { const f = await this.piece('log.read', { name, offset: at, length: Math.min(READ, offset + length - at) }); parts.push(f.payload); at += f.bytes; }
+    return new Blob(parts).arrayBuffer();
+  }
+  /** One frame with a part of a file. */
+  async piece(method, params) {
+    await this.link.call(method, params, { quiet: true });
+    const f = this.link.file; this.link.file = null;
+    if (!f || f.offset !== params.offset || !f.bytes) throw new Error('the file changed while it was being read');
+    return f;
+  }
   recordStatus() { return this.link.call('record.status'); }
   recordMeta() { return this.link.call('record.meta'); }
   /** The samples of the last finished recording, in Blobs: the browser can keep those on disk. */
   async recordData(bytes, onProgress) {
     const parts = [];
     for (let at = 0; at < bytes;) {
-      await this.link.call('record.read', { offset: at, length: Math.min(READ, bytes - at) }, { quiet: true });
-      const f = this.link.file; this.link.file = null;
-      if (!f || f.offset !== at || !f.bytes) throw new Error('the recording changed while it was being read');
+      const f = await this.piece('record.read', { offset: at, length: Math.min(READ, bytes - at) });
       parts.push(new Blob([f.payload])); at += f.bytes; onProgress?.(at / bytes);
     }
     return parts;

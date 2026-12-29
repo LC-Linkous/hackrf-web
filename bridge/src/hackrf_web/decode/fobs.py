@@ -22,6 +22,7 @@ REST = 0.02                 # seconds of silence that end a transmission
 MOST = 1.5                  # seconds of one that are looked at together
 SMOOTH = 8                  # samples: 32 microseconds
 DEAF = 40e-6                # seconds: a shorter pulse is noise
+FAINT = 0.25                # of the strongest pulse: anything below is noise, or somebody else
 
 Rows = list[tuple[np.ndarray, np.ndarray]]
 
@@ -39,7 +40,7 @@ class Pulses:
         return self._from / SLICE
 
     def __call__(self, x: np.ndarray) -> list[tuple[float, np.ndarray, np.ndarray, float]]:
-        """-> start (s), pulses (s), gaps (s, the last one is REST), mean level."""
+        """-> start (s), pulses (s), gaps (s, the last one is REST), level of the first."""
         size = np.concatenate([self._left, np.abs(x).astype(np.float32)])
         smooth = np.convolve(size, np.ones(SMOOTH, np.float32) / SMOOTH, "same")
         quiet = float(np.percentile(smooth, 20)) + 3e-4
@@ -64,12 +65,17 @@ class Pulses:
                 if len(size) - end <= rest and len(size) - begin < MOST * SLICE:
                     keep = max(0, int(begin) - rest)        # it may go on
                     break
-                high = (stop[a:b] - start[a:b]) / SLICE
-                if b - a < 12:
-                    continue
-                low = np.r_[start[a + 1:b] - stop[a:b - 1], rest] / SLICE
-                loud = float(np.mean(size[begin:stop[a]] ** 2))
-                out.append(((self._from + int(begin)) / SLICE, high, low, loud))
+                # Noise that runs into a signal is no part of it, nor is one further away
+                first, last = start[a:b], stop[a:b]
+                peak = np.maximum.reduceat(np.r_[smooth, 0], np.c_[first, last].ravel())[::2]
+                while len(first) >= 12:
+                    mine = peak > FAINT * peak.max()
+                    s, e = first[mine], last[mine]
+                    if len(s) >= 12:
+                        low = np.r_[s[1:] - e[:-1], rest] / SLICE
+                        loud = float(np.mean(size[s[0]:e[0]] ** 2))
+                        out.append(((self._from + int(s[0])) / SLICE, (e - s) / SLICE, low, loud))
+                    first, last, peak = first[~mine], last[~mine], peak[~mine]
         self._left = size[keep:]
         self._from += keep
         return out

@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/components.css">
 <link rel="stylesheet" href="css/panes.css">
+<link rel="stylesheet" href="css/explorer.css">
 </head>
 <body>
 
@@ -62,7 +63,7 @@
       <div class="tools" style="margin-top:12px"><button type="button" class="btn small" id="cfgExport" title="The setup as it is now">Export as JSON</button><button type="button" class="btn small" id="cfgImport">Import JSON…</button><button type="button" class="btn small" id="cfgReset">Back to defaults</button></div>
       <input type="file" id="cfgFile" accept=".json,application/json" hidden>
       <p class="hint" id="cfgNote" role="status"></p>
-      <p class="hint">Never in a setup: the bridge's address and token, transmitting, the RF amplifier, and showing what pagers say.</p>
+      <p class="hint">Never in a setup: the bridge's address and token, transmitting, the RF amplifier, showing what pagers say, and the names you gave to addresses. Filters are in it, and some of those hold an address.</p>
       <label class="row check"><input type="checkbox" name="remember"> <span>Start with the fields as I left them</span></label>
     </section>
     <section class="card">
@@ -87,7 +88,7 @@
     <section class="card">
       <h3>Monitor</h3>
       <label class="row check"><input type="checkbox" name="packetLog"> <span>Write everything the Monitor finds to a file on this computer</span></label>
-      <p class="hint">A CSV in the recordings folder, a new one each time the Monitor starts. It has no limit, and says how often each packet has been seen. It holds addresses of devices around you, so think before you share one.</p>
+      <p class="hint">A CSV in the recordings folder, a new one each time the Monitor starts. It has no limit, and says how often each packet has been seen. It holds addresses of devices around you, so think before you share one. The Packets tab opens them again: <b>Live ▾</b>.</p>
       <div class="field"><label for="keepPackets">Packets this page holds at a time</label><select id="keepPackets" name="keepPackets" style="width:100%"><option value="20000">20,000</option><option value="50000">50,000</option><option value="100000">100,000</option><option value="200000">200,000 (needs about 200 MB)</option></select></div>
     </section>
     <section class="card">
@@ -230,8 +231,12 @@ uv run hackrf-web</pre>
 
     <div class="plot-area" id="plotArea" hidden>
       <div class="chart-head">
+        <div class="maintabs" role="group" aria-label="What to look at">
+          <button type="button" class="btn" id="plotsTab" aria-pressed="true">Plots</button>
+          <button type="button" class="btn" id="packetsTab" aria-pressed="false">Packets <span class="n" id="packetsCount"></span></button>
+        </div>
         <div class="views" id="viewSlot"></div>
-        <div class="tools" role="group" aria-label="Trace math">
+        <div class="tools" id="traceTools" role="group" aria-label="Trace math">
           <button class="btn small" id="maxBtn" aria-pressed="false" title="Keep the highest level seen at each bin">Max hold</button>
           <button class="btn small" id="minBtn" aria-pressed="false" title="Keep the lowest level seen at each bin">Min hold</button>
           <button class="btn small" id="avgBtn" aria-pressed="false" title="Power average over the last frames; Settings has how many">Average</button>
@@ -240,7 +245,7 @@ uv run hackrf-web</pre>
           <button class="btn small" id="clearBtn" disabled title="Clear traces, holds and markers">Clear</button>
         </div>
       </div>
-      <div class="chart-head">
+      <div class="chart-head" id="plotHead">
         <div class="legend" id="legend"></div>
         <div class="scale" style="margin-left:auto">
           <label title="The top and bottom of the level axis"><span>Level</span> <select id="topSel" aria-label="Top of the level axis"></select> <span>to</span> <select id="floorSel" aria-label="Bottom of the level axis"></select></label>
@@ -255,6 +260,32 @@ uv run hackrf-web</pre>
         </div>
       </div>
       <div class="panes" id="panes"></div>
+      <!-- the Packets tab: ui/explorer.js -->
+      <section class="explorer" id="explorer" aria-label="Packets" hidden>
+        <div class="xbar">
+          <button type="button" class="btn small" data-x="narrow" aria-pressed="true" title="Lists of what there is, to tick">Narrow down</button>
+          <input type="search" data-x="filter" list="xHelp" placeholder="Filter: level &gt; -50 &amp;&amp; name contains &quot;x&quot;" aria-label="Filter" spellcheck="false" autocomplete="off" title="Plain words search everything. Or compare fields: channel in {1, 6}, level &gt; -50, name contains &quot;guest&quot;, says matches &quot;^WPA&quot;. Join with &amp;&amp;, ||, ! and ( ). The tick boxes write here, too.">
+          <datalist id="xHelp" data-x="help"></datalist>
+          <button type="button" class="btn small" data-x="saved" aria-expanded="false" title="Filters to keep, colours for what fits them, and names for addresses">Saved ▾</button>
+          <button type="button" class="btn small" data-x="isNew" aria-pressed="false" title="Only the first packet of each sender">New senders</button>
+          <button type="button" class="btn small" data-x="again" aria-pressed="false" title="Only packets that have come before">Repeats</button>
+          <select data-x="view" aria-label="How to list them"><option value="packets">Every packet</option><option value="unique">Repeats as one</option><option value="senders">By sender</option></select>
+        </div>
+        <p class="hint err" data-x="wrong" role="status" hidden></p>
+        <div class="xsaved" data-x="savedList" hidden></div>
+        <div class="xtime"><canvas data-x="time" role="img" aria-label="Packets over time. Drag to choose a stretch." title="Packets over time. Drag to choose a stretch, click to have all of them again."></canvas></div>
+        <div class="xnote"><button type="button" class="btn small" data-x="source" title="What is heard now, or a log file from before">Live ▾</button><button type="button" class="btn small" data-x="back" hidden>Back to live</button><input type="file" data-x="file" accept=".csv,.json" hidden><span class="hint" data-x="note" role="status"></span> <button type="button" class="mini" data-x="chip" title="All times again" hidden></button><span class="spacer"></span>
+          <button type="button" class="btn small" data-x="pause" aria-pressed="false" title="Hold the list still. Packets are still collected.">Pause</button>
+          <button type="button" class="btn small" data-x="columns">Columns ▾</button>
+          <button type="button" class="btn small" data-x="export">Export ▾</button>
+          <button type="button" class="btn small" data-x="clear">Clear</button>
+        </div>
+        <div class="xmain">
+          <div class="xfacets" data-x="facets"></div>
+          <div class="xscroll" data-x="scroll" tabindex="0" role="table" aria-label="Packets"><div class="xhead" data-x="head" role="row"></div><div class="xbody" data-x="body" role="rowgroup"></div><p class="xempty hint" data-x="empty"></p></div>
+          <aside class="xdetail" data-x="detail" aria-label="The chosen packet" hidden></aside>
+        </div>
+      </section>
       <div class="plot-handle" id="plotHandle" role="separator" aria-orientation="horizontal" aria-label="Height of the plots" tabindex="0" title="Drag to make the plots taller or shorter. Double-click to fit the window."></div>
       <!-- while a recording is played in place of the board -->
       <div class="player" id="player" hidden>
