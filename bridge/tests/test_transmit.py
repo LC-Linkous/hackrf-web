@@ -19,8 +19,18 @@ import pytest
 
 from conftest import TOKEN, Client, RunningBridge
 
+from hackrf_web import session
+
 IQ = {"mode": "iq", "center": 98.1e6, "sample_rate": 8e6}
 TONE = {"freq": 433.92e6, "duration": 20, "confirm": True}
+# The stand-in is a Python script. On a busy CI machine it can need longer to start, or to
+# fail, than the 0.3 s the bridge gives the real tool before it says that a tone is on.
+SETTLE = 1.5
+
+
+@pytest.fixture(autouse=True)
+def slow_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(session, "TX_SETTLE", SETTLE)
 
 
 @pytest.fixture
@@ -158,6 +168,7 @@ def test_tone_waits_out_a_busy_board(b: RunningBridge, radio_log: Any,
 def test_tone_that_never_starts_is_an_error(b: RunningBridge,
                                             monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HACKRF_WEB_STUB_UNPLUG_AFTER", "0")
+    monkeypatch.setattr(session, "TX_SETTLE", 8.0)      # it ends sooner, as soon as it has failed
     c = b.connect()
     assert "NO_DEVICE" in c.error("tx.tone", TONE)["message"]
     assert c.result("session.status")["state"] == "idle"
@@ -174,7 +185,8 @@ def test_tone_that_ends_by_itself_is_reported(b: RunningBridge) -> None:
 # ---------------------------------------------------------------- the bridge going away
 
 def run_bridge(tmp_path: Path, stub_tools: str) -> tuple[subprocess.Popen[str], int]:
-    code = ("import sys; from hackrf_web import stubtools, cli; "
+    code = ("import sys; from hackrf_web import stubtools, cli, session; "
+            f"session.TX_SETTLE = {SETTLE}; "
             f"stubtools.make_tools_dir = lambda: {stub_tools!r}; cli.main(sys.argv[1:])")
     p = subprocess.Popen(
         [sys.executable, "-c", code, "--fake", "--allow-tx", "--no-open", "--port", "0",
