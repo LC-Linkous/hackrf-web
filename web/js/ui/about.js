@@ -1,6 +1,7 @@
 // about.js — the About page: what this is, how to set it up, how to use it, and
 // where the documentation is. Opened from the top bar, or #about in the address.
 // SPDX-License-Identifier: GPL-2.0-only
+import { createPage } from './pages.js';
 
 const REPO = 'https://github.com/LC-Linkous/hackrf-web';
 
@@ -21,20 +22,10 @@ export const docUrl = (name, host = location.hostname) => !host.endsWith('.githu
 
 /** onToggle(open): show or hide the rest. onDemo(): "Try without hardware". */
 export function initAbout(root, link, { version, onToggle, onDemo }) {
-  let open = false;
   render(root, version);
-  function show(on, part) {
-    if (on !== open) {
-      open = on; root.hidden = !on; link.setAttribute('aria-expanded', String(on)); link.textContent = on ? 'Back to the plots' : 'About';
-      // The address holds the bridge's token when the bridge opened the page: leave that alone.
-      if (!/bridge=|token=/.test(location.hash)) history.replaceState(null, '', on ? '#about' : location.pathname + location.search);
-      onToggle(on);
-    }
-    if (on) { root.scrollTop = 0; if (part) root.querySelector('#' + part)?.scrollIntoView({ block: 'start' }); }
-  }
-  link.addEventListener('click', () => show(!open));
-  root.querySelector('#aboutDemo').addEventListener('click', () => { show(false); onDemo(); });
-  return { show, get open() { return open; } };
+  const page = createPage({ root, link, label: 'About', hash: '#about', onToggle });
+  root.querySelector('#aboutDemo').addEventListener('click', () => { page.show(false); onDemo(); });
+  return page;
 }
 
 function render(root, version) {
@@ -59,8 +50,9 @@ function render(root, version) {
         step('Set the gains', soft('On the left. 32 and 28 dB are a good start. Leave the RF amplifier off unless you know what is on the antenna port. In IQ mode the page says whether the level is right, and ', b('Auto gain'), ' looks for good settings by itself. It never touches the amplifier.')),
         step('Pick a job under the plot', soft(b('Scan'), ' shows any span from 1 MHz to 6 GHz. ', b('IQ'), ' stays on one centre frequency, up to 20 MHz wide, and gives you every sample. ', b('Listen'), ' plays a channel, or scans a range for one. ', b('Monitor'), ' lists every burst in the span, or decodes Bluetooth, Wi-Fi beacons, LoRa, Zigbee, key fobs, pagers, satellite pictures, aircraft, ships, weather balloons, weather alerts and amateur radio.')),
         step('Press the button on the card', soft('Or Enter in any field. If you change something while it runs, ', b('Apply changes'), ' appears: the HackRF tools have to restart, which takes about a second.')),
-        step('Look closer', soft('Click a plot to place a marker, or right-click it to listen there. The names along the top say who usually uses a frequency; point at the plot to read more, and choose your region under Settings. ', b('Windows'), ' shows one plot, spectrum over waterfall, two or four.')),
+        step('Look closer', soft('Click a plot to place a marker, or right-click it to listen there. The names along the top say who usually uses a frequency; point at the plot to read more, and choose your region under Settings. ', b('Windows'), ' shows one plot, spectrum over waterfall, two or four. Drag the bar under the plots to make them taller.')),
         step('Listen', soft('FM radio, narrow FM (weather radio, handhelds) and AM (aircraft). ', b('Start scanning'), ' stops at each channel where something is sent; ', b('Next'), ' moves on, ', b('Stay here'), ' keeps it. ', b('Save as WAV'), ' keeps the last seconds you heard.')),
+        step('Sort what the Monitor finds', soft('Type into ', b('Filter'), ': plain words search everything, and ', code('channel == 6 && level > -50'), ' compares. Or right-click a value in the list. Everything is also written to a file on your computer; its name is above the list.')),
         step('Record', soft(b('Record'), ' and ', b('Download'), ' are in the top bar. Everything you recorded is listed under ', b('Recording and export'), ': press ', b('Play'), ' to look at it, listen to it or decode it again, without the board. IQ mode gives raw samples as a ', code('.sigmf'), ' file; a scan gives the frames as a ', code('.csv'), '.'))),
 
       h('h3', { id: 'about-console' }, 'The console'),

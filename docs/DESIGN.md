@@ -94,7 +94,9 @@ So a slow computer costs sound or bursts, never samples of a recording.
 
 **Listening** (`listen.py`): the channel is cut out in two
 steps, because only the first sees every sample and it can be a short filter. At
-20 Msps it needs about half of one processor core. To check that it really
+20 Msps it needs about a quarter of one processor core. `Thin` in `channel.py` gives the
+same numbers as sdr_dsp's filter and decimator, without working out the samples that are
+thrown away; a test compares the two. To check that it really
 demodulates, replay hackrfpy's 98.1 MHz recording: two of its stations show the
 19 kHz stereo pilot more than 40 dB above the noise.
 
@@ -105,6 +107,13 @@ gone through a part.
 
 **The monitor** (`monitor.py`) finds the cells of a spectrogram that stand out of the
 noise, and joins neighbours in time and frequency into bursts.
+
+**The log** (`packetlog.py`) is written by the monitor's own thread, before anything is left
+out for the page. What counts as the same packet is written twice, there and in
+`ui/packets.js`: change both.
+
+**Setups** (`ui/configs.js`) are a list of field ids. A new field on a tab belongs in it, unless
+it transmits, can damage something or uncovers what is private.
 
 **Decoders** (`decode/`) turn samples into packets. A new one is a class with
 `block(number, iq)` and a line in `DECODERS`; the protocol, the list on the page and

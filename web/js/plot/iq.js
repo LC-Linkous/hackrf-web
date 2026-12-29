@@ -26,22 +26,30 @@ export function renderIqTime(ctx, W, H, snap, window = 2048) {
   ctx.fillText(`${n} samples · ${(n / snap.sample_rate * 1e6).toFixed(0)} µs${snap.mean_dbfs == null ? '' : ` · mean power ${snap.mean_dbfs.toFixed(1)} dBFS`}${clip ? ` · ${clip} clipped` : ''}`, pad.l + pw - 6, pad.t + 4);
 }
 
-/** Constellation: 2-D histogram of (I, Q) over the whole snapshot, log-scaled. */
-export function renderConstellation(ctx, W, H, snap, lut) {
-  const pad = { l: 58, r: 16, t: 14, b: 40 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+/** How much to enlarge so that nearly all samples still fit: 1, 2, 4, 8 or 16. */
+export function zoomFor(snap) {
+  const seen = new Uint32Array(129); for (let i = 0; i < 2 * snap.count; i++) seen[Math.abs(snap.iq[i])]++;
+  let out = 0, top = 128; while (top > 1 && (out += seen[top]) <= snap.count * 0.002) top--;
+  return [16, 8, 4, 2].find(z => top * z <= 120) || 1;
+}
+/** Constellation: 2-D histogram of (I, Q) over the whole snapshot, log-scaled. zoom: enlarge weak signals. */
+export function renderConstellation(ctx, W, H, snap, lut, zoom = false) {
+  const pad = { l: 10, r: 10, t: 8, b: 26 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
   ctx.font = '12px ' + cssVar('--font'); ctx.lineWidth = 1;
   if (!snap) { empty(ctx, W, H, 'No IQ snapshot yet.'); return; }
-  const size = Math.min(pw, ph), ox = pad.l + (pw - size) / 2, oy = pad.t + (ph - size) / 2, cells = 128;
+  const z = zoom ? zoomFor(snap) : 1, full = 128 / z, size = Math.max(20, Math.min(pw, ph)), ox = pad.l + (pw - size) / 2, oy = pad.t + (ph - size) / 2;
+  const cells = Math.min(128, 2 * full), step = 2 * full / cells;                  // no finer than the converter's own steps
   const hist = new Uint32Array(cells * cells); let mx = 0;
-  for (let i = 0; i < snap.count; i++) { const a = (snap.iq[2 * i] + 128) >> 1, b = (127 - snap.iq[2 * i + 1]) >> 1; const k = b * cells + a; if (++hist[k] > mx) mx = hist[k]; }
-  const cs = size / cells, lmx = Math.log1p(mx);
+  for (let i = 0; i < snap.count; i++) { const a = Math.floor((snap.iq[2 * i] + full) / step), b = Math.floor((full - 1 - snap.iq[2 * i + 1]) / step); if (a < 0 || b < 0 || a >= cells || b >= cells) continue; const k = b * cells + a; if (++hist[k] > mx) mx = hist[k]; }
+  const cs = size / cells, lmx = Math.log1p(mx) || 1;
   ctx.fillStyle = lut[0]; ctx.fillRect(ox, oy, size, size);
   for (let k = 0; k < hist.length; k++) { if (!hist[k]) continue; const t = Math.log1p(hist[k]) / lmx; ctx.fillStyle = lut[Math.min(255, Math.round(t * 255))]; ctx.fillRect(ox + (k % cells) * cs, oy + Math.floor(k / cells) * cs, cs + 0.5, cs + 0.5); }
   ctx.strokeStyle = cssVar('--axis'); ctx.strokeRect(ox, oy, size, size);
   ctx.strokeStyle = cssVar('--ink-3'); ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(ox + size / 2, oy); ctx.lineTo(ox + size / 2, oy + size); ctx.moveTo(ox, oy + size / 2); ctx.lineTo(ox + size, oy + size / 2); ctx.stroke(); ctx.setLineDash([]);
-  for (const r of [32, 64, 96, 127]) { ctx.beginPath(); ctx.arc(ox + size / 2, oy + size / 2, r / 128 * size / 2, 0, 2 * Math.PI); ctx.stroke(); }
-  ctx.fillStyle = cssVar('--ink-2'); ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('I', ox + size - 8, oy + size / 2 + 4); ctx.fillText('Q', ox + size / 2 + 8, oy + 2);
-  ctx.textAlign = 'center'; ctx.fillStyle = cssVar('--ink-2'); ctx.fillText(`${snap.count} samples · rings at |x| = 32, 64, 96, 127 · colour = log density`, pad.l + pw / 2, pad.t + ph + 6);
+  const rings = [0.25, 0.5, 0.75, 1].map(r => Math.round(r * full));
+  for (const r of rings) { ctx.beginPath(); ctx.arc(ox + size / 2, oy + size / 2, r / full * size / 2, 0, 2 * Math.PI); ctx.stroke(); }
+  ctx.fillStyle = cssVar('--ink-2'); ctx.textAlign = 'center'; ctx.textBaseline = 'top'; if (size > 80) { ctx.fillText('I', ox + size - 8, oy + size / 2 + 4); ctx.fillText('Q', ox + size / 2 + 8, oy + 2); }
+  ctx.fillText(`${snap.count} samples · rings at |x| = ${rings.join(', ')}${z > 1 ? ` · enlarged ${z}×` : ''}`, W / 2, H - 19);
 }
 
 function empty(ctx, W, H, text) { ctx.font = '13px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-3'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, W / 2, H / 2); }

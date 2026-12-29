@@ -2,6 +2,25 @@
 
 ## Unreleased — toward v0.3.0
 
+### Room for the plots, filters, a log and saved setups
+
+- **Added:** 15 more band presets, and 10 more sample rates.
+- **Added:** drag the bar under the plots to make them taller. Two windows are side by side
+  on a wide screen, and no layout is squeezed flat any more.
+- **Added:** the waterfall has a time axis and goes back 15 seconds to an hour. A short burst
+  stays visible however much time a line stands for.
+- **Added:** the constellation enlarges weak signals.
+- **Added:** filters for packets and bursts, written like Wireshark's, also by right-click.
+- **Added:** how often each packet has been seen, and a list with repeats as one.
+- **Added:** the bridge writes everything the Monitor finds to a CSV file.
+- **Added:** *From* and *To* for bursts, and the IQ settings on the *Monitor* tab.
+- **Added:** Settings is a page, with saved setups that can be exported as JSON.
+- **Changed:** the page holds 50,000 packets instead of 20,000, or up to 200,000.
+- **Fixed:** listening needs about a quarter of the processor time it did, and the decoders
+  need less too. "This computer can't keep up" stayed for good after one short
+  hiccup. It now says how much of the sound was lost in the last five seconds.
+- **Protocol:** `f_min`, `f_max` and `log` in `monitor.start`, `seen` in packets.
+
 ### Wi-Fi, pagers, key fobs and pictures from satellites
 
 - **Added:** the Monitor decodes Wi-Fi beacons, pagers (POCSAG, FLEX), key fobs, four

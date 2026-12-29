@@ -680,18 +680,25 @@ class SessionManager:
                 "gap_ms": number(p, "gap_ms", 0.5, 500, 5),
                 "freq": None if p.get("freq") is None else number(p, "freq", *FREQ),
                 "width": number(p, "width", 125e3, 500e3, 250e3), "sf": integer(p, "sf", 0, 12, 0),
-                "text": switch(p, "text")}
+                "text": switch(p, "text"), "log": switch(p, "log"),
+                "f_min": None if p.get("f_min") is None else number(p, "f_min", *FREQ),
+                "f_max": None if p.get("f_max") is None else number(p, "f_max", *FREQ)}
+        if (want["f_min"] or 0) >= (want["f_max"] or 1e12):
+            raise BridgeError("bad_request", "f_min must be below f_max")
         if want["width"] not in (125e3, 250e3, 500e3) or 0 < want["sf"] < 7:
             raise BridgeError("bad_request", "LoRa: width is 125, 250 or 500 kHz, sf is 7 to 12 "
                                              "or 0 for any")
         with self._listen_lock:
             if not self._recordable:
                 raise BridgeError("busy", "the IQ session just ended")
-            new = Monitor(self.settings["sample_rate"], self.settings["center"], want,
+            center, half = self.settings["center"], self.settings["sample_rate"] / 2
+            if (want["f_min"] or 0) > center + half or (want["f_max"] or 1e12) < center - half:
+                raise BridgeError("bad_request", "nothing between f_min and f_max is in the span")
+            new = Monitor(self.settings["sample_rate"], center, want, folder=self.record_dir,
                           tell=lambda kind, d: self.emit(kind, clean(d)),
                           fail=self._monitor_failed)
             if self._monitor is not None:
-                self._monitor.worker.stop()
+                self._monitor.stop()
             self._monitor = new
         d = self.monitor_status()
         self.emit("monitor", d)
@@ -699,13 +706,15 @@ class SessionManager:
 
     def monitor_status(self) -> dict[str, Any]:
         mon = self._monitor
-        return {"on": True, **mon.want} if mon is not None else {"on": False}
+        if mon is None:
+            return {"on": False}
+        return {"on": True, **mon.want, "log": mon.log.status() if mon.log is not None else None}
 
     def monitor_stop(self) -> dict[str, Any]:
         with self._listen_lock:
             was, self._monitor = self._monitor, None
             if was is not None:
-                was.worker.stop()
+                was.stop()
         if was is not None:
             self.emit("monitor", {"on": False})
         return {"on": False}

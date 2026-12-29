@@ -2,7 +2,11 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 
 .panes { display: grid; gap: 8px; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
-.panes[data-layout="sw"] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
+.panes[data-layout="sw"] { grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); gap: 4px; }
+/* two windows go side by side where there is room: that leaves each its full height */
+@media (min-width: 1200px) { .panes[data-layout="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.plot-handle { flex: none; height: 12px; margin: 0 0 -6px; cursor: ns-resize; touch-action: none; background: linear-gradient(var(--ink-3), var(--ink-3)) center / 64px 3px no-repeat; border-radius: 4px; }
+.plot-handle:hover, .plot-handle.active, .plot-handle:focus-visible { background-color: color-mix(in srgb, var(--accent) 22%, transparent); }
 .panes[data-layout="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .pane-head { margin-bottom: 4px; }
@@ -13,6 +17,7 @@
   .panes { grid-auto-rows: auto; }
   .panes[data-layout="sw"] { grid-template-rows: auto; }
   .panes[data-layout="4"] { grid-template-columns: minmax(0, 1fr); }
+  .panes.sized { height: auto !important; } .plot-handle { display: none; }
   .pane .chart-wrap { flex: none; height: 46vh; min-height: 220px; }
 }
 .chart-wrap[data-view="iqtime"] canvas, .chart-wrap[data-view="constellation"] canvas { cursor: default; }

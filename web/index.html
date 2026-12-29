@@ -38,6 +38,7 @@
     <button class="btn small" id="recDownload" disabled>Download</button>
   </div>
   <nav>
+    <button type="button" class="link" id="prefsLink" aria-expanded="false">Settings</button>
     <button type="button" class="link" id="aboutLink" aria-expanded="false">About</button>
     <a href="https://github.com/LC-Linkous/hackrf-web">Source</a>
   </nav>
@@ -47,6 +48,60 @@
 
 <!-- ================================================================ about -->
 <section class="about" id="about" aria-label="About hackrf-web" hidden></section>
+
+<!-- ================================================================ settings -->
+<section class="about prefs" id="prefs" aria-label="Settings" hidden>
+  <h2>Settings</h2>
+  <p class="soft">They are kept in this browser and take effect at once.</p>
+  <form id="settingsForm" class="cards">
+    <section class="card">
+      <h3>Saved setups</h3>
+      <p>A setup is everything on this page, and what is typed into Scan, IQ, Listen and Monitor.</p>
+      <div class="name"><input type="text" id="cfgName" maxlength="60" placeholder="Name, e.g. Pagers at home" aria-label="Name of the setup"><button type="button" class="btn" id="cfgSave">Save</button></div>
+      <ul class="saved" id="cfgList"></ul>
+      <div class="tools" style="margin-top:12px"><button type="button" class="btn small" id="cfgExport" title="The setup as it is now">Export as JSON</button><button type="button" class="btn small" id="cfgImport">Import JSON…</button><button type="button" class="btn small" id="cfgReset">Back to defaults</button></div>
+      <input type="file" id="cfgFile" accept=".json,application/json" hidden>
+      <p class="hint" id="cfgNote" role="status"></p>
+      <p class="hint">Never in a setup: the bridge's address and token, transmitting, the RF amplifier, and showing what pagers say.</p>
+      <label class="row check"><input type="checkbox" name="remember"> <span>Start with the fields as I left them</span></label>
+    </section>
+    <section class="card">
+      <h3>Look</h3>
+      <div class="field"><span class="label">Page</span><div class="radios stack"><label><input type="radio" name="look" value=""> <span>Like this computer</span></label><label><input type="radio" name="look" value="light"> <span>Light</span></label><label><input type="radio" name="look" value="dark"> <span>Dark</span></label></div></div>
+      <div class="field"><span class="label">Trace colours</span><div class="radios stack"><label><input type="radio" name="traces" value="instrument"> <span>Instrument (yellow, magenta max, cyan min / Q)</span></label><label><input type="radio" name="traces" value="blueamber"> <span>Blue / amber / green</span></label></div></div>
+      <div class="field"><label for="paletteSel">Waterfall and constellation colours</label><select id="paletteSel" name="palette" style="width:100%"></select><span class="palette-swatch"></span></div>
+    </section>
+    <section class="card">
+      <h3>Plots</h3>
+      <p>The level range and the waterfall's time are beside the plots, too.</p>
+      <div class="two-col">
+        <div class="field"><label for="refDbm">Top level</label><select id="refDbm" name="refDbm" style="width:100%"></select></div>
+        <div class="field"><label for="floorDbm">Bottom level</label><select id="floorDbm" name="floorDbm" style="width:100%"></select></div>
+        <div class="field"><label for="waterfallSecs">Waterfall shows</label><select id="waterfallSecs" name="waterfallSecs" style="width:100%"></select></div>
+        <div class="field"><label for="avgCount">Average over (frames)</label><input type="number" id="avgCount" name="avgCount" value="8" min="2" max="64" step="1"></div>
+      </div>
+      <div class="field"><label for="regionSel">Region, for bands, channels and FM</label><select id="regionSel" name="region" style="width:100%"><option value="us">United States</option><option value="eu">Europe</option></select></div>
+      <label class="row check"><input type="checkbox" name="bands"> <span>Name the bands over the spectrum</span></label>
+      <label class="row check"><input type="checkbox" name="zoomIq"> <span>Enlarge weak signals in the constellation</span></label>
+    </section>
+    <section class="card">
+      <h3>Monitor</h3>
+      <label class="row check"><input type="checkbox" name="packetLog"> <span>Write everything the Monitor finds to a file on this computer</span></label>
+      <p class="hint">A CSV in the recordings folder, a new one each time the Monitor starts. It has no limit, and says how often each packet has been seen. It holds addresses of devices around you, so think before you share one.</p>
+      <div class="field"><label for="keepPackets">Packets this page holds at a time</label><select id="keepPackets" name="keepPackets" style="width:100%"><option value="20000">20,000</option><option value="50000">50,000</option><option value="100000">100,000</option><option value="200000">200,000 (needs about 200 MB)</option></select></div>
+    </section>
+    <section class="card">
+      <h3>IQ snapshots</h3>
+      <p>For the IQ time and constellation views.</p>
+      <label class="row check"><input type="checkbox" name="autoSnapshot"> <span>Take one every second while IQ runs</span></label>
+      <div class="field"><label for="snapshotCount">Length</label><select id="snapshotCount" name="snapshotCount" style="width:100%"><option value="4096">4096 samples</option><option value="16384">16384 samples</option><option value="65536">65536 samples</option></select></div>
+    </section>
+    <section class="card">
+      <h3>Debugging</h3>
+      <label class="row check"><input type="checkbox" name="rawFrames"> <span>Log every frame header in the console</span></label>
+    </section>
+  </form>
+</section>
 
 <div class="app" id="app">
   <!-- ================================================================ controls, in the order they are used -->
@@ -133,32 +188,6 @@
       </div>
     </section>
 
-    <section data-section="settings">
-      <h2><button type="button" aria-expanded="false">Settings</button></h2>
-      <div class="body">
-        <form id="settingsForm">
-          <div class="field"><span class="label">Trace colours</span>
-            <div class="radios stack"><label><input type="radio" name="traces" value="instrument"> <span>Instrument (yellow, magenta max, cyan min / Q)</span></label><label><input type="radio" name="traces" value="blueamber"> <span>Blue / amber / green</span></label></div></div>
-          <div class="two-col">
-            <div class="field"><label for="refDbm">Reference level</label>
-              <select id="refDbm" name="refDbm" style="width:100%"><option value="10">+10 dB</option><option value="0">0 dB</option><option value="-10">−10 dB</option><option value="-20">−20 dB</option><option value="-30">−30 dB</option></select></div>
-            <div class="field"><label for="floorDbm">Floor</label>
-              <select id="floorDbm" name="floorDbm" style="width:100%"><option value="-60">−60 dB</option><option value="-80">−80 dB</option><option value="-100">−100 dB</option><option value="-120">−120 dB</option></select></div>
-          </div>
-          <div class="field"><label for="paletteSel">Waterfall / constellation palette</label><select id="paletteSel" name="palette" style="width:100%"></select><span class="palette-swatch"></span></div>
-          <div class="field"><label for="avgCount">Page-side average depth</label><div class="row"><input type="number" id="avgCount" name="avgCount" value="8" min="2" max="64" step="1"><span class="suffix">frames</span></div></div>
-          <div class="field"><label for="regionSel">Bands shown over the spectrum</label><select id="regionSel" name="region" style="width:100%"><option value="us">United States</option><option value="eu">Europe</option></select></div>
-          <span class="label group">IQ snapshots</span>
-          <div class="stack">
-            <label class="row check"><input type="checkbox" name="autoSnapshot"> <span>Ask for a snapshot every second while an IQ session runs</span></label>
-          </div>
-          <div class="field" style="margin-top:8px"><label for="snapshotCount">Snapshot length</label>
-            <select id="snapshotCount" name="snapshotCount" style="width:100%"><option value="4096">4096 samples</option><option value="16384">16384 samples</option><option value="65536">65536 samples</option></select></div>
-          <span class="label group">Debugging</span>
-          <label class="row check"><input type="checkbox" name="rawFrames"> <span>Log every frame header in the console</span></label>
-        </form>
-      </div>
-    </section>
   </aside>
   <div class="sidebar-handle" id="sidebarHandle" title="Drag to resize"></div>
 
@@ -213,7 +242,11 @@ uv run hackrf-web</pre>
       </div>
       <div class="chart-head">
         <div class="legend" id="legend"></div>
-        <div class="views layouts" role="group" aria-label="Windows">
+        <div class="scale" style="margin-left:auto">
+          <label title="The top and bottom of the level axis"><span>Level</span> <select id="topSel" aria-label="Top of the level axis"></select> <span>to</span> <select id="floorSel" aria-label="Bottom of the level axis"></select></label>
+          <label id="wfScale" title="How far back the waterfall goes"><span>Waterfall</span> <select id="wfSel" aria-label="How far back the waterfall goes"></select></label>
+        </div>
+        <div class="views layouts" style="margin-left:0" role="group" aria-label="Windows">
           <span class="suffix">Windows</span>
           <button class="btn small" data-layout="1">1</button>
           <button class="btn small" data-layout="sw" title="One above the other, on the same frequency axis">Spectrum + waterfall</button>
@@ -222,6 +255,7 @@ uv run hackrf-web</pre>
         </div>
       </div>
       <div class="panes" id="panes"></div>
+      <div class="plot-handle" id="plotHandle" role="separator" aria-orientation="horizontal" aria-label="Height of the plots" tabindex="0" title="Drag to make the plots taller or shorter. Double-click to fit the window."></div>
       <!-- while a recording is played in place of the board -->
       <div class="player" id="player" hidden>
         <b id="playName"></b>
@@ -246,12 +280,12 @@ uv run hackrf-web</pre>
         <div class="deck-body">
           <div class="group" id="bandField"><div class="field"><label for="presetSel">Band</label><select id="presetSel"></select></div></div>
           <div class="group" id="sweepFields">
-            <div class="field num"><label for="fMin">Start (MHz)</label><input type="number" id="fMin" value="88" min="1" step="any"></div>
-            <div class="field num"><label for="fMax">Stop (MHz)</label><input type="number" id="fMax" value="108" min="1" step="any"></div>
+            <div class="field num"><label for="fMin">Start (MHz)</label><input type="number" id="fMin" value="88" min="1" max="6000" step="any"></div>
+            <div class="field num"><label for="fMax">Stop (MHz)</label><input type="number" id="fMax" value="108" min="1" max="6000" step="any"></div>
             <div class="field"><label for="binWidth">Bin width</label><select id="binWidth"><option value="">tool default</option><option value="20000">20 kHz</option><option value="50000">50 kHz</option><option value="100000" selected>100 kHz</option><option value="250000">250 kHz</option><option value="500000">500 kHz</option><option value="1000000">1 MHz</option></select></div>
           </div>
           <div class="group" id="iqFields" hidden>
-            <div class="field num"><label for="center">Centre (MHz)</label><input type="number" id="center" value="98.1" min="1" step="any"></div>
+            <div class="field num"><label for="center">Centre (MHz)</label><input type="number" id="center" value="98.1" min="1" max="6000" step="any"></div>
             <div class="field"><label for="sampleRate">Sample rate</label><select id="sampleRate"></select></div>
           </div>
           <div class="group" id="iqMore" hidden>
@@ -267,15 +301,17 @@ uv run hackrf-web</pre>
               <optgroup label="Weather and amateur radio"><option value="same">NOAA weather alerts (SAME)</option><option value="meteor">satellite pictures (Meteor-M)</option><option value="sonde">weather balloons (RS41)</option><option value="aprs">amateur positions (APRS)</option></optgroup>
               <option value="pager">pagers (POCSAG, FLEX)</option></select></div>
             <div class="field" id="chanField" hidden><label for="monChannel">Channel</label><select id="monChannel"></select></div>
-            <div class="field num" id="freqField" hidden><label for="monFreq">Frequency (MHz)</label><input type="number" id="monFreq" value="403" min="1" step="any"></div>
+            <div class="field num" id="freqField" hidden><label for="monFreq">Frequency (MHz)</label><input type="number" id="monFreq" value="403" min="1" max="6000" step="any"></div>
             <div class="field" id="widthField" hidden><label for="loraWidth">Bandwidth</label><select id="loraWidth"><option value="125000">125 kHz</option><option value="250000" selected>250 kHz</option><option value="500000">500 kHz</option></select></div>
             <label class="check" id="textField" title="Messages on pagers are private. In the US, reading other people's is generally against federal law." hidden><input type="checkbox" id="pagerText"> Show what they say (only if you may read it)</label>
+            <div class="field num" data-bursts><label for="monMin" title="Leave both empty for the whole span">From (MHz)</label><input type="number" id="monMin" value="" placeholder="all" min="1" max="6000" step="any"></div>
+            <div class="field num" data-bursts><label for="monMax">To (MHz)</label><input type="number" id="monMax" value="" placeholder="all" min="1" max="6000" step="any"></div>
             <div class="field num" data-bursts><label for="above">Above the noise (dB)</label><input type="number" id="above" value="12" min="6" max="60" step="1"></div>
             <div class="field num" data-bursts><label for="gapMs" title="Pauses shorter than this belong to the same burst">Join pauses up to (ms)</label><input type="number" id="gapMs" value="5" min="0.5" max="500" step="1"></div>
             <p class="hint" id="monitorText"></p>
           </div>
           <div class="group" id="listenFields" hidden>
-            <div class="field num"><label for="listenFreq">Frequency (MHz)</label><input type="number" id="listenFreq" value="98.1" min="1" step="0.1"></div>
+            <div class="field num"><label for="listenFreq">Frequency (MHz)</label><input type="number" id="listenFreq" value="98.1" min="1" max="6000" step="0.1"></div>
             <div class="field"><label for="listenMode">Kind</label><select id="listenMode"><option value="wfm">FM radio</option><option value="nfm">Narrow FM</option><option value="am">AM</option></select></div>
             <div class="field slide"><label for="volume">Volume</label><input type="range" id="volume" min="0" max="100" step="1" value="80"></div>
             <div class="field slide"><label for="squelch">Squelch <span id="squelchOut">off</span></label><input type="range" id="squelch" min="-100" max="0" step="1" value="-100" title="Silence below this level. All the way left is off."></div>
@@ -285,8 +321,8 @@ uv run hackrf-web</pre>
           </div>
           <div class="group" id="scanFields" hidden>
             <div class="field"><label for="rangeSel">Scan a range</label><select id="rangeSel"></select></div>
-            <div class="field num"><label for="scanMin">From (MHz)</label><input type="number" id="scanMin" value="88.1" min="1" step="0.1"></div>
-            <div class="field num"><label for="scanMax">To (MHz)</label><input type="number" id="scanMax" value="107.9" min="1" step="0.1"></div>
+            <div class="field num"><label for="scanMin">From (MHz)</label><input type="number" id="scanMin" value="88.1" min="1" max="6000" step="0.1"></div>
+            <div class="field num"><label for="scanMax">To (MHz)</label><input type="number" id="scanMax" value="107.9" min="1" max="6000" step="0.1"></div>
             <div class="field"><label for="scanStep">Step</label><select id="scanStep"><option value="5000">5 kHz</option><option value="6250">6.25 kHz</option><option value="8333.333333333334">8.33 kHz</option><option value="10000">10 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option><option value="50000">50 kHz</option><option value="100000">100 kHz</option><option value="200000" selected>200 kHz</option></select></div>
             <div class="field"><label for="stay">Stay</label><select id="stay"><option value="3">3 s</option><option value="5" selected>5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="0">until it is quiet</option></select></div>
             <div class="tools"><button type="button" class="btn" id="scanBtn" disabled>Start scanning</button><button type="button" class="btn" id="nextBtn" disabled>Next</button><button type="button" class="btn" id="stayBtn" disabled>Stay here</button></div>
@@ -316,9 +352,10 @@ uv run hackrf-web</pre>
           <button class="btn small" id="clearMarkersBtn" disabled>Clear markers</button>
         </div>
         <div class="tools" data-for="bursts" hidden>
+          <input type="search" id="packetFilter" list="filterHelp" placeholder="Filter: level &gt; -50 &amp;&amp; name contains &quot;x&quot;" aria-label="Show only what fits this filter" spellcheck="false" autocomplete="off" title="Plain words search everything. Or compare fields: channel == 6, level &gt; -50, name contains &quot;guest&quot;, says matches &quot;^WPA&quot;. Join with &amp;&amp;, ||, ! and ( ). Right-click a value in the list to filter on it.">
+          <datalist id="filterHelp"></datalist>
           <span class="tools" id="packetTools" hidden>
-            <input type="search" id="packetFilter" placeholder="Filter: name, address…" aria-label="Show only packets with this text" spellcheck="false">
-            <button class="btn small" id="bySender" type="button" aria-pressed="false" title="One row for each sender, with everything it has said">By sender</button>
+            <select id="packetView" aria-label="How to list them"><option value="packets">Every packet</option><option value="unique">Repeats as one</option><option value="senders">By sender</option></select>
           </span>
           <button class="btn small" id="burstsCsv" type="button" title="What is in the list, after the filter">Save CSV</button>
           <button class="btn small" id="packetsPcap" type="button" title="For Wireshark, after the filter" hidden>Save PCAP</button>
@@ -346,7 +383,8 @@ uv run hackrf-web</pre>
         <p class="hint" id="bandPower"></p>
       </div>
       <div class="dock-body" id="burstsPanel" hidden>
-        <p class="hint" id="burstsNote">Start the Monitor to list every burst in the span.</p>
+        <p class="hint err" id="filterNote" role="status" hidden></p>
+        <p class="hint" id="burstsNote">No bursts yet. The Monitor lists every one in the span.</p>
         <table class="markers bursts" id="burstsTable">
           <thead><tr></tr></thead>
           <tbody id="burstsBody"></tbody>

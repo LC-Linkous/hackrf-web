@@ -11,6 +11,8 @@ import numpy as np
 from sdr_dsp.core import design_lowpass
 from sdr_dsp.stream import StreamingFIR, StreamingMixer, StreamingResampler
 
+from ..channel import down
+
 CARRIER = 57_000.0
 BITS = 1187.5
 PER_BIT = 16                                # samples
@@ -113,7 +115,9 @@ class Rds:
 
     def __init__(self, rate: int = 250_000) -> None:
         self._shift = StreamingMixer(rate, -CARRIER)
-        self._rate = StreamingResampler(round(BITS * PER_BIT), rate)
+        # a tenth of the samples first: the odd ratio that is left is a lot of work
+        self._thin = down(rate, 10, 2.4e3, rate / 10 - 2.4e3)[0]
+        self._rate = StreamingResampler(round(BITS * PER_BIT), rate // 10)
         self._filter = StreamingFIR(design_lowpass(BITS * PER_BIT, 2400, num_taps=61))
         half = PER_BIT // 2                         # a bit is one way up, then the other
         self._shape = StreamingFIR(np.concatenate([np.ones(half), -np.ones(half)]) / PER_BIT)
@@ -129,7 +133,7 @@ class Rds:
         return self._groups.facts
 
     def feed(self, x: np.ndarray) -> None:
-        z = self._shape(self._filter(self._rate(self._shift(x))))
+        z = self._shape(self._filter(self._rate(self._thin(self._shift(x)))))
         if not len(z):
             return
         # Two phases are left, for the carrier is suppressed: the square shows which line

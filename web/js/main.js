@@ -6,12 +6,15 @@ import { DemoLink } from './device/demo-link.js';
 import { LIMITS, PRESETS, snapGain } from './device/models.js';
 import { fmtHz, fmtHzTo, fmtHzExact, nearestIndex, peakIndex, findPeaks, holdMax, holdMin, averageInto, noiseFloor, interpolatePeak, bandwidth3dB, bandPower, peakColumns } from './sa.js';
 import { renderSpectrum } from './plot/spectrum.js';
-import { renderWaterfall, WATERFALL_ROWS, WATERFALL_COLS } from './plot/waterfall.js';
+import { renderWaterfall, addRow, WATERFALL_COLS } from './plot/waterfall.js';
 import { drawBands, bandsAt, bandsIn } from './plot/bands.js';
 import { renderIqTime, renderConstellation } from './plot/iq.js';
 import { buildLut, buildPixels, cssGradient } from './plot/palettes.js';
 import { cssVar } from './plot/common.js';
-import { settings, applyTheme, theme, flipTheme, onComputerTheme, initSettingsPanel, save as saveSettings, levelRange } from './ui/settings.js';
+import { settings, applyTheme, theme, flipTheme, onComputerTheme, initSettingsPanel, fillOptions, adopt, resetSettings, TOPS, FLOORS, WATERFALLS, save as saveSettings, levelRange } from './ui/settings.js';
+import { createPage } from './ui/pages.js';
+import * as configs from './ui/configs.js';
+import { also, only } from './ui/packetfilter.js';
 import { initConsole } from './ui/console.js';
 import { initSidebar } from './ui/sidebar.js';
 import { initDock } from './ui/dock.js';
@@ -48,6 +51,7 @@ const state = {
   gainTry: null,         // while it looks for a good gain
   gainNote: '',          // what that came to
   audio: { on: false },  // the bridge's audio.status
+  lossWin: [], loss: 0,  // blocks of sound that were lost lately
   hearing: null,         // the last piece of sound, if this page is the one listening
   listening: false,      // this page asked for the sound
   lastIq: null,          // settings, health and auto gain of the last IQ session, for the report
@@ -73,18 +77,19 @@ applyTheme();
 const sidebar = initSidebar($('sidebar'));
 const con = initConsole({ log: $('log'), form: $('sendForm'), input: $('sendInput'), clearBtn: $('conClear'), copyBtn: $('conCopy'), dlBtn: $('conDl'), dlMode: $('conDlMode') }, sendManual,
   () => { if (dock.open !== 'console') { state.conErrors++; refreshDock(); } });
-const bursts = createPackets({ table: $('burstsTable'), scroller: $('burstsPanel'), note: $('burstsNote') }, f => bandsAt(state.bands, settings.region, f)[0]?.name || '', f => addMarker(f));
+const bursts = createPackets({ table: $('burstsTable'), scroller: $('burstsPanel'), note: $('burstsNote') }, f => bandsAt(state.bands, settings.region, f)[0]?.name || '', f => addMarker(f), packetMenu);
 const picture = createPicture({ canvas: $('pictureCanvas'), passSel: $('picturePass'), viewSel: $('pictureView'), turn: $('pictureTurn'), note: $('pictureNote'), save: $('pictureSave') });
 const dock = initDock($('dock'), $('dockHandle'), tab => { if (tab === 'console') { state.conErrors = 0; con.focus(); } refreshDock(); });
 function refreshDock() { $('conErrors').hidden = !state.conErrors; $('conErrors').textContent = state.conErrors; $('markerCount').textContent = state.markers.length || ''; $('burstCount').textContent = bursts.count || ''; }
 const recorder = createRecorder(), player = createPlayer();
-const about = initAbout($('about'), $('aboutLink'), { version: APP_VERSION, onToggle: () => refreshScreens(), onDemo: async () => { if (state.demo) return; if (state.rf) await disconnect(); await connect(true); } });
+const about = initAbout($('about'), $('aboutLink'), { version: APP_VERSION, onToggle: on => { if (on) prefs.show(false); refreshScreens(); }, onDemo: async () => { if (state.demo) return; if (state.rf) await disconnect(); await connect(true); } });
+const prefs = createPage({ root: $('prefs'), link: $('prefsLink'), label: 'Settings', hash: '#settings', onToggle: on => { if (on) { about.show(false); listConfigs(); } refreshScreens(); } });
 const OLD_BRIDGE = 'This bridge is older than the page: git pull, then uv sync in bridge/.';
 /** The recording that is being played in place of the board, if one is: { name, seconds, … }. */
 const replaying = () => state.hello?.replay || (state.session.state === 'iq' && state.session.settings.replay) || null;
 const TABS = [['modeSweep', 'sweep'], ['modeIq', 'iq'], ['tabListen', 'listen'], ['tabMonitor', 'monitor']];
 const VIEWS = { spectrum: 'Spectrum', waterfall: 'Waterfall', iqtime: 'IQ time', constellation: 'Constellation' };
-const panes = createPanes($('panes'), $('viewSlot'), VIEWS, () => { wirePanes(); buildLegend(); chart.dirty = true; });
+const panes = createPanes($('panes'), $('plotHandle'), $('viewSlot'), VIEWS, () => { wirePanes(); buildLegend(); chart.dirty = true; });
 
 // ---------------------------------------------------------------- status / enable
 /** Something went wrong: say so under the top bar, and leave it there until something works again. */
@@ -100,7 +105,7 @@ function refreshStatus() {
 /** Which of the three screens: About, get started, or the plots. */
 function refreshScreens() {
   const welcome = state.welcome && !state.rf;
-  $('app').hidden = about.open; $('welcome').hidden = !welcome; $('plotArea').hidden = welcome; $('footer').hidden = !(about.open || welcome);
+  $('app').hidden = about.open || prefs.open; $('welcome').hidden = !welcome; $('plotArea').hidden = welcome; $('footer').hidden = !(about.open || prefs.open || welcome);
   $('opening').hidden = !state.connecting || state.demo; $('choices').hidden = !!state.connecting; $('backToTrace').hidden = !state.sweep || !!state.connecting;
   chart.dirty = true;
 }
@@ -115,7 +120,7 @@ function refreshSessionUi() {
   const recording = !!state.iqRec || recorder.on, name = { sweep: 'scan', iq: 'IQ' }, tab = state.tab, mine = state.listening || !!state.scan;
   for (const [id, t] of TABS) $(id).setAttribute('aria-pressed', String(tab === t));
   $('modeSweep').classList.toggle('on', s.state === 'sweep'); $('modeIq').classList.toggle('on', iqRun); $('tabListen').classList.toggle('on', state.audio.on); $('tabMonitor').classList.toggle('on', state.monitor.on);
-  for (const [id, where] of [['bandField', 'sweep iq monitor'], ['sweepFields', 'sweep'], ['iqFields', 'iq monitor'], ['iqMore', 'iq'], ['monitorFields', 'monitor'], ['listenFields', 'listen'], ['scanFields', 'listen'], ['saveFields', 'listen'], ['listenText', 'listen'], ['savedText', 'listen']]) $(id).hidden = !where.split(' ').includes(tab);
+  for (const [id, where] of [['bandField', 'sweep iq monitor'], ['sweepFields', 'sweep'], ['iqFields', 'iq monitor'], ['iqMore', 'iq monitor'], ['monitorFields', 'monitor'], ['listenFields', 'listen'], ['scanFields', 'listen'], ['saveFields', 'listen'], ['listenText', 'listen'], ['savedText', 'listen']]) $(id).hidden = !where.split(' ').includes(tab);
   // One button for the whole job: it always says what pressing it will do.
   const here = tab === 'listen' ? mine : tab === 'monitor' ? state.monitor.on : same, can = on && state.rf.has({ listen: 'audio', monitor: 'monitor' }[tab] || state.form);
   $('runBtn').textContent = !on ? 'Connect first' : state.busy ? (state.busy === 'starting' ? 'Starting…' : 'Stopping…') : s.state === 'tx' ? 'Stop transmitting'
@@ -162,6 +167,13 @@ function refreshHealth() {
   const can = rf?.has('auto_gain') && !replaying(), recording = !!state.iqRec || recorder.on;
   $('autoGainBtn').disabled = !can || busy || state.busy === 'stopping' || recording || state.session.state === 'tx';
   $('autoGainBtn').title = !rf ? '' : !can ? (state.demo || replaying() ? 'A recording\'s gain can\'t be changed.' : OLD_BRIDGE) : recording ? 'Stop the recording first.' : 'Tries LNA and VGA settings and keeps the best. It never touches the RF amplifier.';
+}
+/** The part of the sound that went missing in the last seconds. The bridge counts blocks since the start. */
+function lossOf(h) {
+  const now = performance.now(), w = state.lossWin; if (w.length && h.lost < w.at(-1)[1]) w.length = 0;
+  w.push([now, h.lost]); while (w.length > 1 && now - w[1][0] > 5000) w.shift();
+  const secs = (now - w[0][0]) / 1000, blocks = (state.session.settings.sample_rate || 8e6) / 65536;
+  return secs < 2 ? 0 : (h.lost - w[0][1]) / (blocks * secs);
 }
 const WIDTH = { wfm: 200e3, nfm: 15e3, am: 10e3 };       // as in the bridge's listen.py
 /** What the Listen fields say, checked. */
@@ -243,10 +255,11 @@ const STEPS = { wfm: 0.1, nfm: 0.0125, am: 0.025 };                  // MHz, for
 function tuningStep() { $('listenFreq').step = STEPS[$('listenMode').value]; }
 
 // ---------------------------------------------------------------- monitor
+function fillChannels() { const kind = $('decodeSel').value, chans = channelsOf(kind, settings.region); $('monChannel').replaceChildren(...chans.map(([name], i) => new Option(name, i)), ...(MONITORS[kind].free && chans.length ? [new Option('another frequency', '')] : [])); }
 /** Another thing to look for: go to where it is, and show its list. */
 async function chooseDecode() {
   const kind = $('decodeSel').value, chans = channelsOf(kind, settings.region);
-  $('monChannel').replaceChildren(...chans.map(([name], i) => new Option(name, i)), ...(MONITORS[kind].free && chans.length ? [new Option('another frequency', '')] : []));
+  fillChannels();
   setMonitorFreq(usualFreq(kind, settings.region)); if (chans[0]?.[2]) $('loraWidth').value = chans[0][2];
   bursts.show(kind); showPacketTools(); refreshDock(); await moveMonitor();
 }
@@ -264,16 +277,43 @@ async function moveMonitor() {
   } catch (e) { fault(e.message); }
 }
 function showPacketTools() { const k = bursts.kind; $('packetTools').hidden = k === 'bursts'; $('packetsPcap').hidden = !['ble', 'wifi'].includes(k); $('pictureTab').hidden = !MONITORS[k].picture && !picture.lines; if ($('pictureTab').hidden && dock.open === 'picture') dock.show('bursts'); }
-function monitorParams() { const above = +$('above').value, gap_ms = +$('gapMs').value; if (!(above >= 6 && above <= 60)) throw new Error('Monitor: 6 to 60 dB above the noise.'); if (!(gap_ms >= 0.5 && gap_ms <= 500)) throw new Error('Monitor: join pauses of 0.5 to 500 ms.'); const decode = $('decodeSel').value; return { decode, above, gap_ms, ...(MONITORS[decode].rate && { freq: monitorFreq() }), ...(MONITORS[decode].width && { width: +$('loraWidth').value }), ...(MONITORS[decode].text && { text: $('pagerText').checked }) }; }
+function monitorParams() { const above = +$('above').value, gap_ms = +$('gapMs').value; if (!(above >= 6 && above <= 60)) throw new Error('Monitor: 6 to 60 dB above the noise.'); if (!(gap_ms >= 0.5 && gap_ms <= 500)) throw new Error('Monitor: join pauses of 0.5 to 500 ms.'); const decode = $('decodeSel').value; return { decode, above, gap_ms, log: settings.packetLog, ...(decode === 'bursts' && monitorRange()), ...(MONITORS[decode].rate && { freq: monitorFreq() }), ...(MONITORS[decode].width && { width: +$('loraWidth').value }), ...(MONITORS[decode].text && { text: $('pagerText').checked }) }; }
+/** Where to look for bursts: {} for the whole span. */
+function monitorRange() {
+  const [lo, hi] = ['monMin', 'monMax'].map(id => $(id).value.trim() === '' ? null : Math.round(parseFloat($(id).value) * 1e6));
+  for (const f of [lo, hi]) if (f != null && !(f >= LIMITS.freqMin && f <= LIMITS.freqMax)) throw new Error('Monitor: From and To must be 1 MHz to 6 GHz.');
+  if (lo != null && hi != null && lo >= hi) throw new Error('Monitor: From must be below To.');
+  return { ...(lo != null && { f_min: lo }), ...(hi != null && { f_max: hi }) };
+}
+/** Bring the range into the span, with the lowest sample rate that holds it. */
+function coverRange() {
+  const { f_min, f_max } = monitorRange(); if (replaying() || f_min == null || f_max == null) return;
+  const c = parseFloat($('center').value) * 1e6, rate = +$('sampleRate').value;
+  if (Math.abs(f_min - c) <= 0.45 * rate && Math.abs(f_max - c) <= 0.45 * rate) return;
+  const wide = f_max - f_min, fits = LIMITS.sampleRates.find(r => r >= 8e6 && r * 0.9 >= wide);
+  if (!fits) throw new Error('Monitor: the HackRF receives 20 MHz at a time, 18 of them well. Choose a range of 18 MHz or less, or use Scan for more.');
+  $('center').value = +((f_min + f_max) / 2e6).toFixed(5); setSelect('sampleRate', Math.max(fits, rate * 0.9 >= wide ? rate : 0)); $('presetSel').value = ''; updateRbw();
+}
 async function startMonitor() {
   const rf = state.rf; if (!rf || state.busy) return;
   try {
+    if ($('decodeSel').value === 'bursts') coverRange();
     const p = monitorParams();
     if (state.session.state !== 'iq' || (state.applied !== formKey() && !state.iqRec)) await run(true);
     if (state.session.state !== 'iq') return;
     state.monitor = await rf.monitor(p); bursts.show(p.decode); showPacketTools(); dock.show(MONITORS[p.decode].picture ? 'picture' : 'bursts');
   } catch (e) { fault(e.message); }
   refreshSessionUi();
+}
+/** A right click on a value in the list: filter on it, as in Wireshark. */
+function packetMenu(e, p, field) {
+  const use = f => { $('packetFilter').value = f; filterPackets(); }, now = $('packetFilter').value, short = v => { v = String(v); return v.length > 40 ? v.slice(0, 40) + '…' : v; };
+  const choices = field === 'facts' ? Object.entries(p.facts || {}) : field === 'freq' ? [['freq', +(p.freq / 1e6).toFixed(3)]] : field === 'width' ? [['width', Math.round(p.width / 1e3)]] : field === 'level' || field === 'above' ? [] : p[field] ? [[field, p[field]]] : [];
+  const steps = field === 'level' || field === 'above' ? [[`${field} >= ${Math.floor(p[field])}`], [`${field} < ${Math.floor(p[field])}`]] : [];
+  const items = [...steps.map(([f]) => ({ text: `Only ${f}`, run: () => use(also(now, f)) })), ...choices.slice(0, 8).flatMap(([k, v]) => [{ text: `Only ${k}: ${short(v)}`, run: () => use(also(now, only(k, v))) }, ...(field === 'facts' ? [] : [{ text: `Hide ${k}: ${short(v)}`, run: () => use(also(now, only(k, v, true))) }])])];
+  if (field !== 'facts' && choices.length) items.push({ text: 'Copy', run: () => navigator.clipboard?.writeText(String(choices[0][1])).catch(() => {}) });
+  if (now.trim()) items.push({ text: 'Remove the filter', run: () => use('') });
+  if (!items.length) return; e.preventDefault(); showMenu(e.clientX, e.clientY, items);
 }
 async function stopMonitor() { try { await state.rf?.monitorStop(); } catch (e) { con.err(e.message); } }
 /** The button on the card. */
@@ -294,7 +334,7 @@ function refreshListen() {
   $('listenText').textContent = !rf ? 'Connect first.' : !can ? (state.demo ? 'The demo has no sound.' : OLD_BRIDGE) : a.on && !mine ? 'Another page is listening.'
     : state.scan ? (mine && a.freq ? `Stopped at ${at}` : `Scanning${w > 1 ? `, part ${state.scan.i + 1} of ${w}` : ''}…`)
     : !mine ? `Plays one channel, or scans a range and stops where something is sent. Right-click the spectrum to listen there.${plan}`
-    : !h ? 'Waiting for sound…' : h.lost > 20 ? 'This computer can\'t keep up. Choose a lower sample rate under IQ.' : `${h.open ? 'Playing' : 'Silent: below the squelch'} · ${at} · channel ${h.level?.toFixed(0) ?? '—'} dBFS`;
+    : !h ? 'Waiting for sound…' : state.loss > 0.02 ? `${Math.round(100 * state.loss)}% of the sound is missing: this computer is too busy. ${state.session.settings.sample_rate > 8e6 ? 'A sample rate of 8 MHz is easier for it.' : 'Close other programs, or stop the Monitor.'}` : `${h.open ? 'Playing' : 'Silent: below the squelch'} · ${at} · channel ${h.level?.toFixed(0) ?? '—'} dBFS`;
   const st = mine && h?.station || {}, name = [settings.region === 'us' && st.callsign, st.name].filter(Boolean).join(' · ');
   $('station').hidden = state.tab !== 'listen' || !(name || st.text); const more = document.createElement('span'); more.textContent = st.text ? `${name ? ' — ' : ''}${st.text}` : ''; $('station').replaceChildren(name, more);
   $('squelchOut').textContent = +$('squelch').value <= -100 ? 'off' : `${$('squelch').value} dBFS`;
@@ -431,11 +471,11 @@ function onEvent(name, data) {
   else if (name === 'record') { refreshIqRec(data); }
   else if (name === 'device') { fault(data.status === 'lost' ? 'Lost the board. Check its USB cable, then press Start.' : 'The board stopped sending. Unplug it, plug it in again and press Start.', `${data.status}: ${data.stderr || 'no reason given'}`); }
   else if (name === 'audio') {
-    state.audio = data; state.hearing = null;
+    state.audio = data; state.hearing = null; state.lossWin = []; state.loss = 0;
     if (!data.on) { state.listening = false; if (!state.scan?.hopping) { player.stop(); state.scan = null; } }
     scanMoved(data); refreshSessionUi(); chart.dirty = true;
   }
-  else if (name === 'monitor') { state.monitor = data; if (data.on && data.decode && data.decode !== $('decodeSel').value) { $('decodeSel').value = data.decode; $('monChannel').replaceChildren(...channelsOf(data.decode, settings.region).map(([name], i) => new Option(name, i))); if (data.freq) setMonitorFreq(data.freq); bursts.show(data.decode); showPacketTools(); } refreshSessionUi(); }
+  else if (name === 'monitor') { state.monitor = data; if (data.on && data.decode && data.decode !== $('decodeSel').value) { $('decodeSel').value = data.decode; fillChannels(); if (data.freq) setMonitorFreq(data.freq); bursts.show(data.decode); showPacketTools(); } refreshSessionUi(); }
   else if (name === 'bursts' || name === 'packets') { if (data.packets?.some(p => p.picture)) { picture.add(data.packets); for (const p of data.packets) delete p.picture; } bursts.add(data); refreshDock(); }
   else if (name === 'tx' && data.on) { $('txStatus').textContent = `ON AIR — ${fmtHzExact(data.freq)} · ${data.seconds_left} s left`; }
 }
@@ -443,7 +483,7 @@ function onFrame(fr) {
   if (settings.rawFrames) con.dim(`frame ${fr.kind} #${fr.seq} ${fr.kind === 'spectrum' ? `${fr.points} pts ${fmtHz(fr.start)}–${fmtHz(fr.stop)}` : `${fr.count} samples`}`);
   if (fr.kind !== 'audio') { state.lastHeaders.push({ ...fr, level: undefined, iq: undefined, settings: undefined }); if (state.lastHeaders.length > 20) state.lastHeaders.shift(); }
   if (fr.kind === 'iq') { state.snap = fr; $('snapStat').textContent = `${fr.count} samples @ ${fmtHz(fr.sample_rate)} · ${new Date(fr.t * 1000).toLocaleTimeString()}`; $('iqCsvBtn').disabled = false; chart.dirty = true; return; }
-  if (fr.kind === 'audio') { if (state.listening) { player.play(fr); state.hearing = fr; refreshListen(); } return; }
+  if (fr.kind === 'audio') { if (state.listening) { player.play(fr); state.loss = lossOf(fr); state.hearing = fr; refreshListen(); } return; }
   if (fr.kind !== 'spectrum') return;
   if (fr.mode === 'iq' && !state.settingDc && !state.demo) $('dcBox').checked = !!fr.dc_removed;      // another tab may have changed it
   acceptSweep(frameToSweep(fr));
@@ -499,7 +539,7 @@ async function run(restart, auto_gain = false, play = null) {
   // The sound stopped with the old session. Go on, if the channel is still there.
   try { if (again && inSpan(listenParams())) await listen(); if (watch && state.session.state === 'iq') state.monitor = await rf.monitor(monitorParams()); } catch {}
 }
-function setSelect(id, v) { const el = $(id); if (![...el.options].some(o => o.value === String(v))) el.add(new Option(fmtHz(v), v)); el.value = String(v); }
+function setSelect(id, v) { const el = $(id); if (![...el.options].some(o => o.value === String(v))) el.add(new Option(id === 'sampleRate' ? `${v / 1e6} MHz` : fmtHz(v), v)); el.value = String(v); }
 async function switchDc() {
   const rf = state.rf, on = $('dcBox').checked; settings.removeDc = on; saveSettings();
   if (!rf || state.session.state !== 'iq') return;
@@ -635,7 +675,7 @@ function acceptSweep(sw) {
   if (state.maxOn) L.max = L.max ? holdMax(L.max, sw.dbm) : sw.dbm.slice();
   if (state.minOn) L.min = L.min ? holdMin(L.min, sw.dbm) : sw.dbm.slice();
   if (state.avgOn) { state.avgN = Math.min(state.avgN + 1, settings.avgCount); L.avg = L.avg ? averageInto(L.avg, sw.dbm, state.avgN) : sw.dbm.slice(); }
-  state.history.unshift(peakColumns(sw.dbm, WATERFALL_COLS)); if (state.history.length > WATERFALL_ROWS) state.history.pop();
+  addRow(state.history, Float32Array.from(peakColumns(sw.dbm, WATERFALL_COLS)), sw.t, settings.waterfallSecs);
   ['csvBtn', 'pngBtn', 'clearBtn', 'peakBtn', 'peaksBtn'].forEach(id => $(id).disabled = false);
   if (!state.sweepShown) { state.sweepShown = true; buildLegend(); }
   chart.dirty = true; renderMarkers();
@@ -650,10 +690,10 @@ function renderPane(pane) {
   const v = pane.view, sw = state.sweep;
   if ((v === 'iqtime' || v === 'constellation') && !state.snap) { ctx.font = '13px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-2'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(state.session.state === 'iq' ? 'Waiting for a snapshot…' : 'This view needs IQ mode.', W / 2, H / 2); return null; }
   if (v === 'iqtime') { renderIqTime(ctx, W, H, state.snap, Math.min(2048, state.snap?.count || 2048)); return null; }
-  if (v === 'constellation') { renderConstellation(ctx, W, H, state.snap, state.lut); return null; }
+  if (v === 'constellation') { renderConstellation(ctx, W, H, state.snap, state.lut, settings.zoomIq); return null; }
   if (!sw) { ctx.font = '13px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-3'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(state.session.state === 'idle' ? 'Press Start on the left.' : 'Waiting for the first frame…', W / 2, H / 2); return null; }
   let g;
-  if (v === 'waterfall') g = renderWaterfall(ctx, W, H, sw, state.history, state.markers, chart.hover, state.pixels, levelRange(), sw.unit);
+  if (v === 'waterfall') g = renderWaterfall(ctx, W, H, sw, state.history, state.markers, chart.hover, state.pixels, levelRange(), sw.unit, settings.waterfallSecs, panes.layout !== 'sw');
   else { g = renderSpectrum(ctx, W, H, sw, state.layers, state.held, state.markers, chart.hover, null, levelRange(), sw.unit, listenChannel()); drawExtras(ctx, g, sw); }
   if (!isLive(sw)) drawStopped(ctx, H, g, sw);
   return g;
@@ -746,6 +786,7 @@ function buildLegend() {
   if (v === 'waterfall') { const [a, b] = levelRange(); items.push([cssGradient(settings.palette), `${a} → ${b} ${state.sweep?.unit || 'dB'}`]); }
   else { if (state.layers.max) items.push(['--maxhold', 'max hold']); if (state.layers.min) items.push(['--minhold', 'min hold']); if (state.layers.avg) items.push(['--avg', `average (${settings.avgCount})`]); if (state.held) items.push(['--held', 'held trace']); }
   if (panes.panes.some(p => p.view === 'iqtime')) items.push(['--trace', 'I'], ['--minhold', 'Q']);
+  $('wfScale').hidden = !panes.panes.some(p => p.view === 'waterfall');
   $('legend').replaceChildren(...items.map(([c, l]) => { const s = document.createElement('span'), i = document.createElement('i'); i.style.background = c.startsWith('--') ? cssVar(c) : c; s.append(i, l); return s; }));
 }
 async function tuneTo(f) {
@@ -774,10 +815,10 @@ const FULL = 'This page holds as many recorded frames as it can. Recording stopp
 recorder.onFull = () => { framesSaved(); fault(FULL); };
 
 // ---------------------------------------------------------------- wiring
-$('presetSel').innerHTML = '<option value="">—</option>' + PRESETS.map(p => `<option value="${p.key}">${p.name}</option>`).join('');
+$('presetSel').innerHTML = '<option value="">—</option>' + [...new Set(PRESETS.map(p => p.group))].map(g => `<optgroup label="${g}">${PRESETS.filter(p => p.group === g).map(p => `<option value="${p.key}">${p.name}</option>`).join('')}</optgroup>`).join('');
 $('presetSel').value = 'fm';                                  // what the fields start with
-$('presetSel').addEventListener('change', () => { const p = PRESETS.find(x => x.key === $('presetSel').value); if (!p) return; $('fMin').value = p.f_min / 1e6; $('fMax').value = p.f_max / 1e6; $('center').value = p.center / 1e6; $('sampleRate').value = String(p.sample_rate); updateRbw(); refreshSessionUi(); });
-$('sampleRate').innerHTML = LIMITS.sampleRates.map(r => `<option value="${r}"${r === 8e6 ? ' selected' : ''}>${fmtHz(r)}${r < LIMITS.srWarnBelow ? ' (library warns)' : ''}</option>`).join('');
+$('presetSel').addEventListener('change', () => { const p = PRESETS.find(x => x.key === $('presetSel').value); if (!p) return; $('fMin').value = p.f_min / 1e6; $('fMax').value = p.f_max / 1e6; $('center').value = p.center / 1e6; $('sampleRate').value = String(p.sample_rate); $('binWidth').value = String(p.bin_width || 100e3); updateRbw(); refreshSessionUi(); });
+$('sampleRate').innerHTML = [['Recommended', r => r >= LIMITS.srWarnBelow && r <= 10e6], ['More at once, for fast computers', r => r > 10e6], ['Less work, but weaker filters', r => r < LIMITS.srWarnBelow]].map(([g, fits]) => `<optgroup label="${g}">${LIMITS.sampleRates.filter(fits).map(r => `<option value="${r}"${r === 8e6 ? ' selected' : ''}>${r / 1e6} MHz</option>`).join('')}</optgroup>`).join('');
 $('fftSize').innerHTML = LIMITS.fftSizes.map(n => `<option value="${n}"${n === 2048 ? ' selected' : ''}>${n}</option>`).join('');
 function updateRbw() { const sr = +$('sampleRate').value, n = +$('fftSize').value; $('rbwHint').textContent = `${sr > 10e6 ? 'Above 10 Msps many computers lose samples. ' : ''}RBW ≈ ${fmtHz(sr / n * 1.5)} (Hann) · span ${fmtHz(sr)} · ${fmtHz(sr / n)} per bin`; refreshRecBar(); }
 ['sampleRate', 'fftSize', 'recMax'].forEach(id => $(id).addEventListener('change', updateRbw)); updateRbw();
@@ -794,7 +835,8 @@ $('applyBtn').addEventListener('click', () => run(true)); $('autoGainBtn').addEv
 $('dcBox').checked = settings.removeDc; $('dcBox').addEventListener('change', switchDc); $('boardSel').addEventListener('change', chooseBoard);
 $('bandsBtn').setAttribute('aria-pressed', String(settings.bands)); $('bandsBtn').addEventListener('click', () => { settings.bands = !settings.bands; saveSettings(); $('bandsBtn').setAttribute('aria-pressed', String(settings.bands)); chart.dirty = true; });
 fetch('bands.json').then(r => r.json()).then(d => { state.bands = d.bands; chart.dirty = true; }).catch(() => con.err('bands.json could not be read, so no bands are shown'));
-for (const [id, t] of TABS) $(id).addEventListener('click', () => setTab(t));
+for (const [id, t] of TABS) $(id).addEventListener('click', () => { setTab(t); $('plotArea').scrollTop = $('plotArea').scrollHeight; });       // its fields may be below the edge
+new ResizeObserver(() => { const d = $('setupForm'); d.style.setProperty('--deck-body', `${Math.max(0, d.offsetHeight - d.firstElementChild.offsetHeight)}px`); }).observe($('setupForm'));
 $('txvga').addEventListener('input', () => $('txvgaOut').textContent = $('txvga').value); $('txAmpl').addEventListener('input', () => $('txAmplOut').textContent = $('txAmpl').value);
 $('connectBtn').addEventListener('click', () => state.connecting ? state.connecting.close() : state.rf ? disconnect() : connect(false));
 $('demoBtn').addEventListener('click', () => connect(true)); $('tokenForm').addEventListener('submit', e => { e.preventDefault(); connect(false); });
@@ -828,9 +870,11 @@ $('stayBtn').addEventListener('click', () => listen());                 // the f
 function fillRanges() { $('rangeSel').replaceChildren(new Option('your own', ''), ...RANGES[settings.region].map((r, i) => new Option(r.name, i))); $('rangeSel').value = '0'; chooseRange(false); }
 function chooseRange(kind = true) { const r = RANGES[settings.region][$('rangeSel').value]; if (!r) return; $('scanMin').value = r.f_min / 1e6; $('scanMax').value = r.f_max / 1e6; $('scanStep').value = String(r.step); if (kind) { $('listenMode').value = r.mode; tuningStep(); } refreshListen(); }
 $('rangeSel').addEventListener('change', () => chooseRange()); ['scanMin', 'scanMax', 'scanStep'].forEach(id => $(id).addEventListener('change', () => { $('rangeSel').value = ''; refreshListen(); })); fillRanges();
-['above', 'gapMs'].forEach(id => $(id).addEventListener('change', () => { if (state.monitor.on) startMonitor(); }));
+['above', 'gapMs', 'monMin', 'monMax'].forEach(id => $(id).addEventListener('change', () => { if (state.monitor.on) startMonitor(); }));
 $('burstsClear').addEventListener('click', () => { bursts.clear(); refreshDock(); }); $('burstsCsv').addEventListener('click', () => download(`hackrf-${bursts.kind}-${stamp()}.csv`, bursts.csv())); $('packetsPcap').addEventListener('click', () => download(`hackrf-${bursts.kind}-${stamp()}.pcap`, bursts.pcap()));
-$('packetFilter').addEventListener('input', () => { bursts.filter = $('packetFilter').value; }); $('bySender').addEventListener('click', () => { const on = $('bySender').getAttribute('aria-pressed') !== 'true'; $('bySender').setAttribute('aria-pressed', String(on)); bursts.bySender = on; });
+$('packetFilter').addEventListener('input', filterPackets); $('packetFilter').addEventListener('focus', suggestFilters); $('packetView').addEventListener('change', () => { bursts.view = $('packetView').value; suggestFilters(); });
+function filterPackets() { const box = $('packetFilter'), wrong = bursts.setFilter(box.value); box.classList.toggle('bad', !!wrong); box.classList.toggle('good', !wrong && !!box.value.trim()); $('filterNote').textContent = wrong; $('filterNote').hidden = !wrong; }
+function suggestFilters() { $('filterHelp').replaceChildren(...bursts.fields().map(f => new Option('', `${f} ${['level', 'seen', 'freq', 'width', 'length', 'above'].includes(f) ? '>' : ['name', 'says'].includes(f) ? 'contains' : '=='} `))); }
 $('decodeSel').addEventListener('change', chooseDecode); $('monFreq').addEventListener('change', moveMonitor); $('pagerText').addEventListener('change', moveMonitor); $('pictureSave').addEventListener('click', async () => download(`meteor-${stamp()}.png`, await picture.png())); $('loraWidth').addEventListener('change', moveMonitor);
 $('monChannel').addEventListener('change', () => { const c = channelsOf($('decodeSel').value, settings.region)[$('monChannel').value]; if ($('monChannel').value !== '' && c) { setMonitorFreq(c[1]); if (c[2]) $('loraWidth').value = c[2]; } moveMonitor(); }); bursts.show('bursts');
 $('recRefresh').addEventListener('click', loadRecordings); $('playStop').addEventListener('click', () => state.rf?.stop().catch(e => con.err(e.message)));
@@ -850,11 +894,69 @@ $('recWfBtn').addEventListener('click', () => download(`hackrf-waterfall-${stamp
 $('recSweepsBtn').addEventListener('click', () => download(`hackrf-frames-${stamp()}.csv`, recorder.sweepsCsv()));
 $('recJsonBtn').addEventListener('click', () => download(`hackrf-recording-${stamp()}.json`, recorder.jsonBlob({ version: APP_VERSION, hello: state.hello, settings: state.session.settings })));
 $('recClearBtn').addEventListener('click', () => { if (confirm('Discard the recorded frames?')) { recorder.clear(); if (state.saved?.kind === 'frames') state.saved = null; refreshRec(); } });
-initSettingsPanel($('settingsForm'), key => { if (key === 'palette') { state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); } if (key === 'autoSnapshot') refreshSessionUi(); if (key === 'region') { fillRanges(); retune(); if (MONITORS[$('decodeSel').value].rate) chooseDecode(); } buildLegend(); chart.dirty = true; });
+function settingChanged(key) {
+  if (key === 'palette') { state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); }
+  if (key === 'look') showTheme();
+  if (key === 'autoSnapshot') refreshSessionUi();
+  if (key === 'region') { fillRanges(); retune(); if (MONITORS[$('decodeSel').value].rate) chooseDecode(); }
+  if (key === 'keepPackets') bursts.keep = settings.keepPackets;
+  if (key === 'packetLog' && state.monitor.on) startMonitor();
+  if (key === 'remember' && !settings.remember) configs.last.drop();
+  $('bandsBtn').setAttribute('aria-pressed', String(settings.bands)); $('topSel').value = settings.refDbm; $('floorSel').value = settings.floorDbm; $('wfSel').value = settings.waterfallSecs;
+  buildLegend(); chart.dirty = true;
+}
+const refreshPrefs = initSettingsPanel($('settingsForm'), settingChanged);
+fillOptions($('topSel'), TOPS); fillOptions($('floorSel'), FLOORS); fillOptions($('wfSel'), WATERFALLS);
+for (const [id, key] of [['topSel', 'refDbm'], ['floorSel', 'floorDbm'], ['wfSel', 'waterfallSecs']]) $(id).addEventListener('change', () => { settings[key] = +$(id).value; saveSettings(); refreshPrefs(); settingChanged(key); });
+bursts.keep = settings.keepPackets; settingChanged('');
+
+// ---------------------------------------------------------------- saved setups
+const configNow = () => configs.make(settings, configs.readFields($), panes.state(), APP_VERSION);
+/** Everything a setup says, as far as it makes sense here. What runs goes on; Apply changes appears. */
+function useConfig(c) {
+  adopt(c.settings); refreshPrefs(); state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); fillRanges();
+  const odd = []; let looked = false;
+  for (const id of configs.FIELDS) {
+    if (!Object.hasOwn(c.fields, id) || (replaying() && ['center', 'sampleRate'].includes(id))) continue;
+    if (id === 'sampleRate' && c.fields[id] >= LIMITS.srMin && c.fields[id] <= LIMITS.srMax) setSelect(id, c.fields[id]);
+    if (!configs.putField($(id), c.fields[id])) odd.push(id);
+    if (id === 'decodeSel') { looked = true; fillChannels(); }
+  }
+  $('presetSel').value = ''; $('rangeSel').value = ''; tuningStep(); $('volume').dispatchEvent(new Event('input')); settings.squelch = +$('squelch').value; saveSettings();
+  bursts.view = $('packetView').value; if (looked) { bursts.show($('decodeSel').value); showPacketTools(); filterPackets(); } panes.restore(c.windows);
+  showTheme(); settingChanged(''); updateRbw(); refreshSessionUi(); refreshDock(); if (state.monitor.on) startMonitor(); else retune();
+  return odd;
+}
+function listConfigs() {
+  const names = Object.keys(configs.kept.all()).sort((a, b) => a.localeCompare(b));
+  $('cfgList').replaceChildren(...names.map(name => {
+    const li = document.createElement('li'), b = document.createElement('b'), button = (text, run) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'btn small'; x.textContent = text; x.addEventListener('click', run); return x; };
+    b.textContent = b.title = name;
+    const get = () => configs.parse(JSON.stringify(configs.kept.all()[name] ?? null));
+    li.append(b, button('Use', () => { try { useConfig(get()); $('cfgNote').textContent = `Using “${name}”.`; } catch (e) { $('cfgNote').textContent = e.message; } }), button('Export', () => exportConfig(configs.kept.all()[name], name)), button('Delete', () => { if (confirm(`Delete the setup “${name}”?`)) { configs.kept.drop(name); listConfigs(); } }));
+    return li;
+  }));
+}
+function exportConfig(c, name = '') { download(`hackrf-web-${name ? name.replace(/[^\w.-]+/g, '-') : 'config'}-${stamp()}.json`, new Blob([JSON.stringify(c, null, 2)], { type: 'application/json' })); }
+$('cfgSave').addEventListener('click', () => {
+  const name = $('cfgName').value.trim(); if (!name) { $('cfgNote').textContent = 'Give it a name first.'; $('cfgName').focus(); return; }
+  if (Object.hasOwn(configs.kept.all(), name) && !confirm(`Replace the setup “${name}”?`)) return;
+  $('cfgNote').textContent = configs.kept.put(name, configNow()) ? `Saved “${name}”.` : 'This browser has no room for another one. Delete one, or export it.'; $('cfgName').value = ''; listConfigs();
+});
+$('cfgName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('cfgSave').click(); } });
+$('cfgExport').addEventListener('click', () => exportConfig(configNow())); $('cfgImport').addEventListener('click', () => $('cfgFile').click());
+$('cfgFile').addEventListener('change', async () => {
+  const f = $('cfgFile').files[0]; $('cfgFile').value = ''; if (!f) return;
+  try { if (f.size > 1e6) throw new Error('That file is too large for a configuration.'); const odd = useConfig(configs.parse(await f.text())); $('cfgNote').textContent = `Using ${f.name}.${odd.length ? ` Left out, because it does not fit here: ${odd.join(', ')}.` : ''} Save it under a name to keep it.`; }
+  catch (e) { $('cfgNote').textContent = e.message; }
+});
+$('cfgReset').addEventListener('click', () => { if (!confirm('Put every setting back to what it was at first? Saved setups stay.')) return; resetSettings(); refreshPrefs(); state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); fillRanges(); bursts.keep = settings.keepPackets; panes.restore({ layout: 1, heights: {} }); showTheme(); settingChanged(''); refreshSessionUi(); $('cfgNote').textContent = 'Back to the defaults.'; });
+addEventListener('pagehide', () => { if (settings.remember) configs.last.put(configNow()); });
 window.addEventListener('beforeunload', e => { if (unsavedFrames()) { e.preventDefault(); e.returnValue = ''; } });
-window.addEventListener('hashchange', () => { if (readHash()) connect(false); else if (location.hash === '#about') about.show(true); });
+window.addEventListener('hashchange', () => { if (readHash()) connect(false); else if (location.hash === '#about') about.show(true); else if (location.hash === '#settings') prefs.show(true); });
 
 $('appVersion').textContent = 'v' + APP_VERSION;
 $('bridgeAddr').value = isLoopback(location.host) ? location.host : settings.bridgeAddr;    // a bridge serves its own page
+if (settings.remember && configs.last.get()) try { useConfig(configs.parse(JSON.stringify(configs.last.get()))); } catch {}
 wirePanes(); renderMarkers(); showTheme(); refreshRec(); setEnabled(false); tick();
-if (readHash()) connect(false); else if (location.hash === '#about') about.show(true);
+if (readHash()) connect(false); else if (location.hash === '#about') about.show(true); else if (location.hash === '#settings') prefs.show(true);

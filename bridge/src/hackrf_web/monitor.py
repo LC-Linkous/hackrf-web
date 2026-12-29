@@ -14,6 +14,7 @@ import numpy as np
 from sdr_dsp.core import remove_dc, spectrogram
 
 from .decode import DECODERS, Decoder
+from .packetlog import PacketLog, Seen
 from .pipeline import BLOCK
 from .worker import BlockWorker
 
@@ -39,11 +40,14 @@ class Burst:
 class BurstFinder:
     """Blocks in, finished bursts out. Times are seconds since the first block."""
 
-    def __init__(self, rate: float, center: float, above: float, gap: float) -> None:
+    def __init__(self, rate: float, center: float, above: float, gap: float,
+                 f_min: float | None = None, f_max: float | None = None) -> None:
         self.rate, self.center, self.above, self.gap = rate, center, above, gap
         self.bin_width = rate / NFFT
         self.cell = ROWS * NFFT / rate              # seconds
         self._join = max(3, round(JOIN_HZ / self.bin_width))
+        freqs = center + (np.arange(NFFT) - NFFT // 2) * self.bin_width
+        self._outside = ((freqs < (f_min or 0)) | (freqs > (f_max or 1e12)))
         self._floor: float | None = None
         self._open: list[Burst] = []
         self.bad = 0
@@ -56,6 +60,7 @@ class BurstFinder:
         floor = float(np.median(power)) + 1e-20
         self._floor = floor if self._floor is None else min(floor, 0.9 * self._floor + 0.1 * floor)
         hit = power > self._floor * 10 ** (self.above / 10)
+        hit[:, self._outside] = False
         hit[:, NFFT // 2 - 2:NFFT // 2 + 3] = False         # what is left of the DC spike
         t0 = number * BLOCK / self.rate
         for row in np.flatnonzero(hit.any(axis=1)):
@@ -108,14 +113,19 @@ class Monitor:
     """Either lists bursts, or decodes one protocol. Tells what it finds in bundles."""
 
     def __init__(self, rate: float, center: float, want: dict[str, Any], *,
-                 tell: Callable[[str, dict[str, Any]], None], fail: Callable[[Exception], None],
+                 folder: str, tell: Callable[[str, dict[str, Any]], None],
+                 fail: Callable[[Exception], None],
                  clock: Callable[[], float] = time.time) -> None:
         self.want, self.total = want, 0
         self._tell, self._t0 = tell, clock()
         self._finder: Decoder = (
-            BurstFinder(rate, center, want["above"], want["gap_ms"] / 1000)
+            BurstFinder(rate, center, want["above"], want["gap_ms"] / 1000,
+                        want["f_min"], want["f_max"])
             if want["decode"] == "bursts" else DECODERS[want["decode"]](rate, center, want))
         self._waiting: list[dict[str, Any]] = []
+        self._seen = Seen(want["decode"])
+        self.log = PacketLog(folder, want["decode"]) if want["log"] else None
+        self._to_log: list[dict[str, Any]] = []
         self._told = time.monotonic()
         self.worker = BlockWorker("monitor", rate, self._block, fail)
         self.worker.start()
@@ -123,15 +133,35 @@ class Monitor:
     def _block(self, number: int, iq: np.ndarray) -> None:
         for b in self._finder.block(number, iq):
             self.total += 1
+            b["t"] = self._t0 + b.pop("at")
+            if self.want["decode"] != "bursts":
+                b["seen"] = self._seen(b)
+            if self.log is not None:
+                self._to_log.append(b)
             if len(self._waiting) < MOST:
-                b["t"] = self._t0 + b.pop("at")
                 self._waiting.append(b)
         now = time.monotonic()
         if self._waiting and now - self._told >= TELL_EVERY:
             self._told = now
+            self._write()
             kind = "bursts" if self.want["decode"] == "bursts" else "packets"
             d = {kind: self._waiting, "total": self.total, "lost": self.worker.lost}
+            if self.log is not None:
+                d["log"] = self.log.status()
             if kind == "packets":
                 d |= {"decode": self.want["decode"], "bad": self._finder.bad}
             self._tell(kind, d)
             self._waiting = []
+
+    def _write(self) -> None:
+        if self.log is not None:
+            waiting, self._to_log = self._to_log, []
+            self.log.write(waiting)
+
+    def stop(self) -> None:
+        """No more blocks; what was found is in the file before this returns."""
+        self.worker.stop()
+        self.worker.join(2.0)
+        self._write()
+        if self.log is not None:
+            self.log.close()

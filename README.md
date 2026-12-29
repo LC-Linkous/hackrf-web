@@ -211,15 +211,15 @@ carries both versions, and the page says if they disagree.
 ```
 ┌────────────────────────────────────────────────────────────────────┐
 │ hackrf-web [Disconnect] ● HackRF One   ● Record  Stop  Download    │
-│                                               About Source ☀ Light │
+│                                      Settings About Source ☀ Light │
 ├───────────────┬────────────────────────────────────────────────────┤
 │ LNA, VGA, amp │ Spectrum Waterfall …   Max  Min  Average Hold Clear │
-│ ● Good level  │ live       Windows [1][Spectrum + waterfall][2][4]  │
+│ ● Good level  │ live  Level  Waterfall   Windows [1][S+W][2][4]     │
 │ ───────────── │ ┌────────────────────────────────────────────────┐ │
 │ Transmit    + │ │            the plot gets the rest              │ │
 │ Recording   + │ └────────────────────────────────────────────────┘ │
 │ Bridge      + │ ┌ Scan │ IQ │ Listen │ Monitor ───── [Start scan] ┐ │
-│ Settings    + │ │ Band   Start   Stop   Bin width                │ │
+│               │ │ Band   Start   Stop   Bin width                │ │
 │               │ └────────────────────────────────────────────────┘ │
 │               ├────────────────────────────────────────────────────┤
 │               │ [Markers] [Packets] [Console]   Mark peak  Top 4   │
@@ -234,10 +234,14 @@ Markers, packets and console share the panel at the bottom, which is one row hig
 until you open it. Right-click the spectrum to listen there, to centre IQ there or
 to place a marker. Before you connect, the plot area shows how to get started.
 
+Drag the bar under the plots to make them taller, for each choice of windows.
+If they no longer fit, they scroll, and the tabs, the button and the bottom panel stay in
+view. Double-click the bar to fit the window again.
+
 ## What it does
 
-- **Scan** — `hackrf_sweep` over any span (band presets from the library: FM,
-  airband, ISM 433/868, 2.4 GHz, 1 MHz–1 GHz) and bin width. Edges snap outward
+- **Scan** — `hackrf_sweep` over any span with 21 band presets, from
+  shortwave to 6 GHz, and bin width. Edges snap outward
   to whole MHz.
 - **IQ** — `hackrf_transfer -r -` at a centre frequency and sample rate
   (2–20 Msps), with the FFT size and averaging done in the bridge.
@@ -279,7 +283,23 @@ to place a marker. Before you connect, the plot area shows how to get started.
   Pick what to look for and the page tunes to where it is. For LoRa, ACARS, balloons,
   APRS, pagers and fobs you can also right-click a signal and choose *Decode here*.
 
-  Decoded packets can be filtered by name or address, and grouped by sender. Save them
+  For bursts, *From* and *To* keep it to a part of the spectrum, up to 18 MHz wide. The
+  sample rate, FFT and the rest of IQ mode can be set on the same tab.
+
+  **Filter** the list the way Wireshark does. Plain words search everything. To compare
+  fields: `channel == 6`, `level > -50`, `name contains "guest"`, `says matches "^WPA"`,
+  joined by `&&`, `||`, `!` and brackets. Every value in the *Says* column is a field, with
+  `_` for spaces; `freq` is in MHz, `width` in kHz, `length` in ms. Or right-click a value.
+
+  **Repeats:** each packet shows how often it has been seen. *Repeats as one* lists each
+  only once, *By sender* adds up what is known of each.
+
+  **The log:** everything found is also written to `monitor-….csv` in the recordings
+  folder, with those counts. The page holds the newest 50,000 (more in *Settings*); the
+  file has no such limit. It holds addresses of devices around you, so look through it before
+  you share it. *Settings* turns it off.
+
+  Save what is listed
   as CSV, or for BLE and Wi-Fi as a PCAP file for Wireshark.
 - **Station names** — in *Listen*, FM stations that send them (RDS) show their name
   and often what is playing. It takes a few seconds and a clear signal.
@@ -332,8 +352,11 @@ to place a marker. Before you connect, the plot area shows how to get started.
 - **Console** — every call and reply, and what the bridge reports. Type
   `method.name {json}` to call the bridge directly. Minimized until you open it;
   a red number means something went wrong. The About page has examples.
-- **Settings** — trace colours, level axis (reference and floor), palette,
-  average depth, auto-snapshot and length, raw frame logging.
+- **Settings** — a page of its own, from the top bar: colours, levels, how far back the
+  waterfall goes, region, snapshots, the packet log.
+- **Setups** — save the settings and everything typed into the tabs under a name, or as a
+  JSON file for another computer. The bridge's token, transmitting, the RF amplifier and
+  what pagers say are never part of it.
 - **Light and dark** — follows your computer until you press the button at the
   top right.
 - **About** — quick start, how to use the page and the console, and links to the
@@ -376,6 +399,7 @@ bridge/                    the Python package (uv sync; not on PyPI)
     listen.py              one channel as live sound, and WAV files
     scan.py                which channel to listen to next
     monitor.py             the list of bursts, or of decoded packets
+    packetlog.py           counts repeats, and writes the log file
     decode/                one file for each kind, and rds.py for station names
     channel.py             cuts one channel out of the span
     worker.py              threads for work that must not hold up the board

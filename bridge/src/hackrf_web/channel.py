@@ -6,7 +6,7 @@ from typing import Callable
 
 import numpy as np
 from sdr_dsp.core import design_lowpass, frequency_shift
-from sdr_dsp.stream import StreamingDecimator, StreamingFIR
+from sdr_dsp.stream import StreamingFIR
 
 from .pipeline import BLOCK
 
@@ -24,11 +24,50 @@ def oscillator(rate: float, offset: float) -> np.ndarray:
     return frequency_shift(np.ones(BLOCK), rate, -round(offset / step) * step)
 
 
+class Thin:
+    """StreamingFIR and then StreamingDecimator, without working out what is thrown away.
+
+    The same numbers come out. It exists for its speed: at 20 Msps the first filter
+    is most of the work of listening.
+    """
+
+    def __init__(self, taps: np.ndarray, factor: int) -> None:
+        self._taps = np.asarray(taps, np.float32)[::-1].copy()
+        self._factor = factor
+        self._skip = 0                              # samples until the next one to keep
+        self._tail: np.ndarray | None = None
+
+    def __call__(self, block: np.ndarray) -> np.ndarray:
+        n = len(self._taps)
+        kind = np.complex64 if np.iscomplexobj(block) else np.float32
+        if self._tail is None:
+            self._tail = np.zeros(n - 1, kind)
+        x = np.concatenate([self._tail, block.astype(kind)])
+        self._tail = x[len(x) - n + 1:]
+        many = max(0, -(-(len(block) - self._skip) // self._factor))
+        first = self._skip
+        self._skip += many * self._factor - len(block)
+        if not many:
+            return np.empty(0, kind)
+        parts = 2 if kind is np.complex64 else 1    # I and Q side by side, as plain numbers
+        flat = x.view(np.float32).reshape(-1, parts)
+        rows = np.lib.stride_tricks.as_strided(
+            flat[first:], (many, n * parts),
+            (self._factor * flat.strides[0], flat.itemsize), writeable=False)
+        if parts == 1:
+            out: np.ndarray = rows @ self._taps
+            return out
+        pair = np.zeros((n * 2, 2), np.float32)
+        pair[0::2, 0] = pair[1::2, 1] = self._taps
+        out = (np.ascontiguousarray(rows) @ pair).view(np.complex64)[:, 0]
+        return out
+
+
 def down(rate: float, factor: int, passband: float, stop: float) -> list[Step]:
     """Lowpass and keep every factor-th sample. The taps follow from passband to stop."""
-    taps = int(np.ceil(3.3 * rate / (stop - passband))) | 1         # a Hamming window's rule
-    return [StreamingFIR(design_lowpass(rate, (passband + stop) / 2, num_taps=taps)),
-            StreamingDecimator(factor)]
+    count = int(np.ceil(3.3 * rate / (stop - passband))) | 1        # a Hamming window's rule
+    taps = design_lowpass(rate, (passband + stop) / 2, num_taps=count)
+    return [Thin(taps, factor)] if factor > 1 else [StreamingFIR(taps)]
 
 
 class Channel:

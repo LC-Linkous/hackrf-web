@@ -48,6 +48,11 @@ class BlockWorker:
         except queue.Full:
             pass
 
+    def join(self, timeout: float) -> None:
+        """Wait for the block it is at. Never from its own thread."""
+        if self._thread is not threading.current_thread() and self._thread.is_alive():
+            self._thread.join(timeout)
+
     def _work(self) -> None:
         try:
             while not self.ended.is_set():

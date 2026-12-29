@@ -245,7 +245,7 @@ one protocol, for every page.
 
 | Method | Params | Notes |
 |---|---|---|
-| `monitor.start` | `decode` (`"bursts"` or one of the table below; `"bursts"`), `freq` (Hz, or `null` for the usual one), `width` (125, 250 or 500 kHz, in Hz; 250000) and `sf` (7 to 12, or 0 for any; 0) for LoRa, `text` (switch, off) for pagers: tell what messages say, `above` (dB over the noise, 6 to 60; 12), `gap_ms` (0.5 to 500; 5) | `{ on: true, decode, above, gap_ms, freq, width, sf, text }`. `above` and `gap_ms` are for bursts: pauses shorter than `gap_ms` belong to the burst. Calling it again changes the settings. `bad_request` if what it decodes is not in the span, `unsupported` if the sample rate doesn't suit it |
+| `monitor.start` | `decode` (`"bursts"` or one of the table below; `"bursts"`), `freq` (Hz, or `null` for the usual one), `width` (125, 250 or 500 kHz, in Hz; 250000) and `sf` (7 to 12, or 0 for any; 0) for LoRa, `text` (switch, off) for pagers: tell what messages say, `f_min` and `f_max` (Hz, or `null`) for bursts: only between them, `log` (switch, off): write everything to a file, `above` (dB over the noise, 6 to 60; 12), `gap_ms` (0.5 to 500; 5) | `{ on: true, decode, above, gap_ms, freq, width, sf, text, f_min, f_max, log }`. `log` is `null` or `{ path, packets, problem }`. `above` and `gap_ms` are for bursts: pauses shorter than `gap_ms` belong to the burst. Calling it again changes the settings. `bad_request` if what it decodes is not in the span, `unsupported` if the sample rate doesn't suit it |
 | `monitor.stop` | none | `{ on: false }` |
 
 A burst is `{ t, freq, width, seconds, level, above, steady }`: when it began, its
@@ -272,7 +272,13 @@ all. `lost` counts blocks the computer was too slow for.
 | `pager` | POCSAG and FLEX at `freq` (the centre). `facts.length` in place of `facts.says` unless `text` is on | a multiple of 250 kHz |
 | `meteor` | pictures from Meteor-M satellites at `freq` (the centre) | a multiple of 250 kHz |
 
-A packet is `{ t, type, who, name, info, facts, freq, level, raw }`: when, what the
+The log is a CSV in the recordings folder, `monitor-<decode>-<date and time>.csv`, a new one
+for each `monitor.start`. It appears with the first packet, has also those that did not fit
+into an event, and ends when less than 1 GB is free on the disk (`problem` says so).
+
+A packet also has `seen`: how often the same one has come since `monitor.start`, counting
+this one. The same means the same bytes from the same sender; for `wifi`, and where `raw` is
+empty, the same words. It is `{ t, type, who, name, info, facts, freq, level, raw }`: when, what the
 protocol calls it, the sender's address and name (`""` if unknown), one line of what
 it says, the same as an object, the frequency, dBFS, and the bytes in hex
 (BLE: from the access address to the checksum, with the whitening undone, plus its
@@ -328,8 +334,8 @@ were killed.
 | `gain` | `{ try, lna, vga }` | before each try of the gain search |
 | `audio` | `{ on: true, freq, mode, squelch, deemphasis_us, scan }` or `{ on: false }` | listening started, changed or ended, or a scan has moved; for every page. `scan` is `null` or `{ f_min, f_max, step, stay, passes }`; `freq` is `null` while it is between channels. `passes` counts how often it has gone through them all |
 | `monitor` | `{ on: true, … }` as `monitor.start` replies, or `{ on: false }` | the monitor started, changed or ended |
-| `bursts` | `{ bursts, total, lost }` | at most four times a second, with the bursts that ended since |
-| `packets` | `{ packets, total, bad, lost, decode }` | the same, for decoded packets. At most 200 in one event |
+| `bursts` | `{ bursts, total, lost }`, with `log` if there is one | at most four times a second, with the bursts that ended since |
+| `packets` | `{ packets, total, bad, lost, decode }`, with `log` if there is one | the same, for decoded packets. At most 200 in one event |
 | `board` | `{ serial }` | another board was chosen |
 | `log` | `{ level, text }` | a line for the page's console |
 | `tx` | `{ on, freq, seconds_left }`, then `{ on: false }` | every second while transmitting |

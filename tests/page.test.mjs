@@ -191,12 +191,13 @@ test('BLE packets are saved the way Wireshark reads them', async () => {
   const second = 24 + 16 + 25; assert.equal(v.getUint32(second + 4, true), 250000); assert.equal(v.getUint8(second + 16), 12); assert.equal(v.byteLength, 24 + 2 * 41);
 });
 
-test('packets add up to senders, can be filtered, and survive a comma', async () => {
-  const { matches, senders, toCsv } = await js('ui/packets.js');
-  const list = [blePacket({ t: 3 }), blePacket({ t: 2, who: 'AA', name: 'x' }), blePacket({ t: 1, name: 'tag', facts: { battery: '90' } })], [a, b] = senders(list);
-  assert.deepEqual([a.count, a.name, a.t, a.facts, b.who], [2, 'tag', 3, { maker: 'Ruuvi', battery: '90' }, 'AA']);
-  assert.deepEqual(['ruuvi', 'c0:de', 'TAG', 'nope', ''].map(f => list.filter(p => matches(p, f)).length), [3, 2, 1, 0, 3]);
-  assert.match(toCsv(list), /1970-01-01T00:00:01.000Z,ADV_IND,C0:DE:C0:FF:EE:01,tag,"maker Ruuvi, data 05",2426000000,-40.0,d6be/);
+test('packets add up to senders, and survive a comma', async () => {
+  const { tally, toCsv, sameKey } = await js('ui/packets.js'), by = new Map();
+  const list = [blePacket({ t: 1, name: 'tag', facts: { battery: '90' } }), blePacket({ t: 2, who: 'AA', name: 'x' }), blePacket({ t: 3 })]; for (const p of list) tally(by, p.who, p, true);
+  const [b, a] = [...by.values()]; assert.deepEqual([a.name, a.seen, a.t, a.facts.battery, b.who], ['tag', 2, 3, '90', 'AA']);
+  assert.match(toCsv([blePacket({ t: 1, name: 'tag', seen: 7 })]), /1970-01-01T00:00:01.000Z,7,ADV_IND,C0:DE:C0:FF:EE:01,tag,"maker Ruuvi, data 05",2426000000,-40.0,d6be/);
+  assert.equal(sameKey({ who: 'a', raw: '01', type: 'x', name: '', info: 'i' }, 'wifi'), sameKey({ who: 'a', raw: '02', type: 'x', name: '', info: 'i' }, 'wifi'));
+  assert.notEqual(sameKey({ who: 'a', raw: '01' }, 'ble'), sameKey({ who: 'a', raw: '02' }, 'ble'));
 });
 
 test('every monitor can be tuned to, with the DC spike out of the way', async () => {
@@ -224,4 +225,46 @@ test('the strips of a satellite pass find their places', async () => {
 test('Wi-Fi packets are saved without the BLE header', async () => {
   const { toPcap } = await js('ui/packets.js'), v = new DataView(toPcap([{ t: 1798490000, freq: 2412e6, raw: '80000000' }], 'wifi'));
   assert.deepEqual([v.getUint32(20, true), v.getUint32(32, true), v.getUint8(40), v.byteLength], [105, 4, 0x80, 44]);
+});
+
+test('packet filters read like Wireshark\'s', async () => {
+  const { compileFilter, also, only } = await js('ui/packetfilter.js');
+  const p = { who: '1A:3C:06:54:7A:C8', name: 'Xiaomi 13', type: 'beacon', info: 'channel 6, security WPA2', facts: { channel: 6, security: 'WPA2', temperature: '24.4 °C', 'hops left': 3 }, freq: 2412000003, level: -38, seen: 4, raw: '80ff' };
+  const yes = ['', 'xiaomi', '1a:3c:06', '"Xiaomi 13"', 'channel == 6', 'channel==6&&level>-40', 'name contains "mi 1" or channel == 11', 'temperature >= 24.4', 'hops_left == 3', 'freq == 2412', 'freq > 2.4 GHz', 'seen > 3', 'says matches "wpa[23]"', 'temperature', '(channel == 1 || channel == 6) && type == beacon'];
+  const no = ['nope', 'Rock and Roll', 'channel == 6 and level > -30', '!(who == 1A:3C:06:54:7A:C8)', 'not beacon', 'temperature<20', 'freq > 2.5GHz', 'security != WPA2', 'altitude > 3'];
+  for (const f of yes) assert.deepEqual([f, compileFilter(f).test(p), compileFilter(f).error], [f, true, '']);
+  for (const f of no) assert.deepEqual([f, compileFilter(f).test(p), compileFilter(f).error], [f, false, '']);
+  for (const f of ['level >', 'level > loud', '(channel == 6', 'channel == 6 level > 3', 'name ~ "("']) { assert.ok(compileFilter(f).error, f); assert.ok(compileFilter(f).test(p), f); }
+  assert.ok(compileFilter(also('a == 1 || name contains Xi', only('hops left', 3))).test(p));
+  assert.ok(compileFilter(only('width', 50)).test({ width: 50000, freq: 1e8 })); assert.ok(compileFilter('length < 2').test({ seconds: 0.001 }));
+});
+
+test('the waterfall keeps the time it is asked for, and every burst in it', async () => {
+  const { addRow, squeeze, WATERFALL_ROWS } = await js('plot/waterfall.js'), rows = [];
+  for (let i = 0; i < 12 * 120; i++) addRow(rows, Float32Array.of(-90, i === 1000 ? -10 : -90), i * 1000 / 12, 60);
+  assert.ok(rows.length <= WATERFALL_ROWS && rows.length > 500); const span = (rows[0].end - rows.at(-1).t) / 1000; assert.ok(span > 58 && span <= 61, span);
+  assert.equal(Math.max(...rows.map(r => r[1])), -10); const few = squeeze(rows, 50); assert.equal(few.length, 50); assert.equal(Math.max(...few.map(r => r[1])), -10);
+});
+
+test('the constellation is enlarged only as far as the signal fits', async () => {
+  const { zoomFor } = await js('plot/iq.js'), snap = v => ({ count: 1000, iq: Int8Array.from({ length: 2000 }, (_, i) => i % 2 ? v : -v) });
+  assert.deepEqual([3, 7, 14, 40, 127].map(v => zoomFor(snap(v))), [16, 16, 8, 2, 1]);
+});
+
+test('setups are saved without what must not travel, and odd ones are refused', async () => {
+  const { make, parse, putField, FIELDS } = await js('ui/configs.js'), html = root('web/index.html');
+  for (const id of FIELDS) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ['amp', 'txEnable', 'txAmp', 'txFreq', 'pagerText', 'bridgeToken', 'bridgeAddr']) assert.ok(!FIELDS.includes(id), id);
+  const c = make({ palette: 'x', bridgeAddr: '127.0.0.1:1' }, { fMin: '88' }, {}, '1'); assert.ok(!JSON.stringify(c).includes('127.0.0.1')); assert.equal(parse(JSON.stringify(c)).fields.fMin, '88');
+  for (const bad of ['nope', '{}', '[]', 'null', '{"format":"hackrf-web-config","version":9}']) assert.throws(() => parse(bad), Error, bad);
+  assert.deepEqual(parse('{"format":"hackrf-web-config","version":1,"fields":[1],"settings":"x"}').fields, {});
+  const el = { type: 'number', min: '1', max: '10', value: '5' }; assert.deepEqual([putField(el, '7'), putField(el, 99), putField(el, 'x'), putField(el, { a: 1 }), el.value], [true, false, false, false, '7']);
+  assert.equal(putField({ type: 'select-one', options: [{ value: 'a' }], value: 'a' }, 'b'), false);
+});
+
+test('presets fit what the board can do', async () => {
+  const { PRESETS, LIMITS } = await js('device/models.js'); assert.ok(PRESETS.length >= 16); assert.equal(new Set(PRESETS.map(p => p.key)).size, PRESETS.length);
+  const widths = [...root('web/index.html').match(/<select id="binWidth">.*?<\/select>/s)[0].matchAll(/value="(\d+)"/g)].map(m => +m[1]);
+  for (const p of PRESETS) { assert.ok(p.f_min >= LIMITS.freqMin && p.f_max <= LIMITS.freqMax && p.f_min < p.f_max, p.key); assert.ok(LIMITS.sampleRates.includes(p.sample_rate), p.key); assert.ok(p.center >= p.f_min && p.center <= p.f_max, p.key); assert.ok(widths.includes(p.bin_width || 100e3), p.key); assert.ok((p.f_max - p.f_min) / (p.bin_width || 100e3) <= 10000, p.key); }
+  for (const r of LIMITS.sampleRates) assert.equal(r % 250e3, 0);
 });

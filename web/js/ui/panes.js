@@ -10,15 +10,26 @@ const KEY = 'hackrf-web.panes';
  * onChange() — called after any layout or view change.
  * Returns { panes, setLayout(n), layout }.
  */
-export function createPanes(container, viewSlot, views, onChange) {
+export function createPanes(container, handle, viewSlot, views, onChange) {
   // 1 window keeps its tabs in viewSlot, beside the other plot buttons, to leave the plot more room.
   const LAYOUTS = [1, 'sw', 2, 4], PAIR = ['spectrum', 'waterfall'];
-  const st = { layout: 1, views: ['spectrum', 'waterfall', 'iqtime', 'constellation'], panes: [] };
-  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && LAYOUTS.includes(s.layout) && Array.isArray(s.views)) { st.layout = s.layout; st.views = st.views.map((d, i) => Object.hasOwn(views, s.views[i]) ? s.views[i] : d); } } catch {}
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ layout: st.layout, views: st.views })); } catch {} };
+  const st = { layout: 1, views: ['spectrum', 'waterfall', 'iqtime', 'constellation'], heights: {}, panes: [] };
+  const height = h => Number.isFinite(h) && h >= 160 && h <= 3000 ? Math.round(h) : 0;
+  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && LAYOUTS.includes(s.layout) && Array.isArray(s.views)) { st.layout = s.layout; st.views = st.views.map((d, i) => Object.hasOwn(views, s.views[i]) ? s.views[i] : d); for (const n of LAYOUTS) if (height(s.heights?.[n])) st.heights[n] = height(s.heights[n]); } } catch {}
+  const state = () => ({ layout: st.layout, views: [...st.views], heights: { ...st.heights } });
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state())); } catch {} };
+
+  /** How tall the plots are, in this layout. Nothing chosen: what the window has to spare. */
+  function size(h) { st.heights[st.layout] = height(h); if (!st.heights[st.layout]) delete st.heights[st.layout]; container.classList.toggle('sized', !!height(h)); container.style.height = height(h) ? height(h) + 'px' : ''; }
+  let from = null;
+  handle.addEventListener('pointerdown', e => { from = { y: e.clientY, h: container.getBoundingClientRect().height }; handle.setPointerCapture(e.pointerId); handle.classList.add('active'); });
+  handle.addEventListener('pointermove', e => { if (from) size(Math.max(160, Math.min(3000, from.h + e.clientY - from.y))); });
+  for (const over of ['pointerup', 'pointercancel']) handle.addEventListener(over, () => { from = null; handle.classList.remove('active'); save(); });
+  handle.addEventListener('dblclick', () => { size(0); save(); });
+  handle.addEventListener('keydown', e => { const by = { ArrowDown: 40, ArrowUp: -40 }[e.key]; if (!by) return; e.preventDefault(); size(Math.max(160, container.getBoundingClientRect().height + by)); save(); });
 
   function build(initial) {
-    container.replaceChildren(); viewSlot.replaceChildren(); container.dataset.layout = st.layout; st.panes = [];
+    container.replaceChildren(); viewSlot.replaceChildren(); container.dataset.layout = st.layout; st.panes = []; size(st.heights[st.layout]);
     const pair = st.layout === 'sw';
     for (let i = 0; i < (pair ? 2 : st.layout); i++) {
       const viewOf = () => pair ? PAIR[i] : st.views[i];
@@ -38,5 +49,7 @@ export function createPanes(container, viewSlot, views, onChange) {
   }
   function setLayout(n) { if (!LAYOUTS.includes(n)) return; st.layout = n; save(); build(); }
   build(true);
-  return { get panes() { return st.panes; }, get layout() { return st.layout; }, setLayout };
+  return { get panes() { return st.panes; }, get layout() { return st.layout; }, setLayout, state,
+    /** From a saved setup. What it doesn't have, or has wrong, stays as it is. */
+    restore(s) { if (Array.isArray(s.views)) st.views = st.views.map((d, i) => Object.hasOwn(views, s.views[i]) ? s.views[i] : d); st.heights = {}; for (const n of LAYOUTS) if (height(s.heights?.[n])) st.heights[n] = height(s.heights[n]); if (LAYOUTS.includes(s.layout)) st.layout = s.layout; save(); build(); } };
 }

@@ -2,14 +2,20 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
+import csv
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 from conftest import Client
+from sdr_dsp.core import design_lowpass
+from sdr_dsp.stream import StreamingDecimator, StreamingFIR
 
+from hackrf_web.channel import Thin
 from hackrf_web.monitor import BurstFinder
+from hackrf_web.packetlog import PacketLog, Seen
 from hackrf_web.pipeline import BLOCK
 from hackrf_web.scan import ChannelScan
 
@@ -128,7 +134,7 @@ def test_monitor_lists_the_simulated_packets(client: Client) -> None:
     t0 = time.time()
     assert client.result("monitor.start") == {
         "on": True, "decode": "bursts", "above": 12, "gap_ms": 5, "freq": None,
-        "width": 250e3, "sf": 0, "text": False}
+        "width": 250e3, "sf": 0, "text": False, "log": None, "f_min": None, "f_max": None}
     got: list[Any] = []
     while len(got) < 30:
         d = client.wait_event(lambda e: e["event"] == "bursts")["data"]
@@ -144,3 +150,83 @@ def test_monitor_lists_the_simulated_packets(client: Client) -> None:
     assert client.result("session.status")["monitor"]["on"]
     client.result("session.stop")
     client.wait_event(lambda e: e["event"] == "monitor" and not e["data"]["on"])
+
+
+def test_monitor_keeps_to_its_range(client: Client) -> None:
+    client.result("session.start", {**SPAN, "center": 914e6})
+    for bad in ({"f_min": 915e6, "f_max": 914e6}, {"f_min": 930e6}, {"f_max": 900e6},
+                {"f_min": "x"}):
+        assert client.error("monitor.start", bad)["code"] == "bad_request"
+    assert client.result("monitor.start", {"f_min": 912e6, "f_max": 916e6})["f_max"] == 916e6
+    f = BurstFinder(8e6, 915e6, 12, 0.005, f_min=916e6)
+    iq = noise(20 * BLOCK, 0.01)
+    t = np.arange(BLOCK)
+    for offset in (2e6, -2e6):
+        iq[3 * BLOCK:4 * BLOCK] += (0.1 * np.exp(2j * np.pi * offset * t / 8e6)).astype(
+            np.complex64)
+    got = [b for k, x in enumerate(iq.reshape(-1, BLOCK)) for b in f.block(k, x)]
+    assert [round(b["freq"] / 1e6) for b in got] == [917]
+
+
+def test_the_log_has_every_burst(client: Client) -> None:
+    client.result("session.start", {**SPAN, "center": 914e6})
+    path = client.result("monitor.start", {"log": True})["log"]["path"]
+    while client.wait_event(lambda e: e["event"] == "bursts")["data"]["total"] < 20:
+        pass
+    client.result("monitor.stop")
+    with open(path, encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) >= 20 and 910e6 < float(rows[0]["freq_hz"]) < 918e6
+    assert client.result("monitor.start")["log"] is None
+
+
+def found(**more: Any) -> dict[str, Any]:
+    return {"t": 1.5, "type": "x", "who": "AA", "name": "", "info": "i", "freq": 1e8,
+            "level": -40.0, "raw": "01", "seen": 1, **more}
+
+
+def test_repeats_are_counted() -> None:
+    seen = Seen("ble")
+    assert [seen(found()), seen(found()), seen(found(raw="02")), seen(found(who="BB")),
+            seen(found())] == [1, 2, 1, 1, 3]
+    seen = Seen("wifi")                             # the time is in the bytes: go by the words
+    assert [seen(found(raw="01")), seen(found(raw="02")), seen(found(info="j"))] == [1, 2, 1]
+
+
+def test_the_log_is_made_late_never_overwritten_and_safe_to_open(tmp_path: Path) -> None:
+    folder = tmp_path / "new"
+    a, b = PacketLog(str(folder), "ble"), PacketLog(str(folder), "ble")
+    a.write([])
+    assert not folder.exists()
+    a.write([found(name='=HYPERLINK("http://x")', info='says "a, b"\nand more')])
+    b.write([found()])
+    a.close()
+    a.write([found()])                              # too late: no new file for it
+    b.close()
+    assert a.path != b.path and len(list(folder.iterdir())) == 2 and a.count == 1
+    with open(a.path, encoding="utf-8", newline="") as f:
+        row = list(csv.DictReader(f))[0]
+    assert row["time_utc"] == "1970-01-01T00:00:01.500+00:00"
+    assert row["name"].startswith("'=") and row["says"] == 'says "a, b"\nand more'
+
+
+def test_a_log_that_cannot_be_written_says_so(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("in the way")
+    log = PacketLog(str(tmp_path / "file" / "sub"), "ble")
+    log.write([found()])
+    assert log.status()["problem"] and log.count == 0
+
+
+# ---------------------------------------------------------------- cutting out a channel
+@pytest.mark.parametrize(("factor", "count"), [(3, 41), (10, 37), (9, 101)])
+@pytest.mark.parametrize("real", [False, True])
+def test_thin_is_the_librarys_filter_and_decimator(factor: int, count: int, real: bool) -> None:
+    rng = np.random.default_rng(1)
+    x = noise(20_011, 1.0)
+    x = x.real.copy() if real else x
+    taps = design_lowpass(1.0, 0.1, num_taps=count)
+    thin, fir, every = Thin(taps, factor), StreamingFIR(taps), StreamingDecimator(factor)
+    parts = np.split(x, np.sort(rng.integers(0, len(x), 9)))    # blocks of any length
+    got = np.concatenate([thin(p) for p in parts])
+    want = np.concatenate([every(fir(p)) for p in parts])
+    assert len(got) == len(want) and np.allclose(got, want, atol=1e-5)
