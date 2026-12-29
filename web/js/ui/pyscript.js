@@ -143,6 +143,78 @@ def main() -> None:
 
 
 `],
+  record: j => [`Record ${py(j.seconds)} s of IQ at ${MHZ(j.center)} MHz, ${py(j.count)} times.`, [HACKRFPY], `import time
+from datetime import datetime, timezone
+
+from hackrfpy import HackRF, encode_iq, write_sigmf_meta
+
+CENTER = ${py(j.center)}          # Hz
+RATE = ${py(j.sample_rate)}             # samples per second
+FILTER = ${py(j.baseband_bw ?? null)}          # Hz, the board's analog filter; None fits it to the rate
+${gains(j)}
+COUNT, SECONDS = ${py(j.count)}, ${py(j.seconds)}
+EVERY = ${py(j.every)}              # seconds from start to start; 0: one right after the other
+WAIT, SETTLE = ${py(j.wait)}, ${py(j.settle)}      # seconds before the board starts, and until the first recording
+OUT = time.strftime("run-%Y-%m-%d-%H-%M-%S")
+
+
+def main() -> None:
+    time.sleep(WAIT)
+    with HackRF().open_receiver(CENTER / (1 + PPM / 1e6), RATE, lna=LNA, vga=VGA, amp=AMP,
+                                baseband_bw=FILTER) as rx:
+        rx.read(max(1, int(SETTLE * RATE)))
+        first = time.monotonic()
+        for n in range(COUNT):
+            while time.monotonic() < first + n * EVERY:     # the board goes on: nothing may pile up
+                rx.read(65536)
+            name, began, left = f"{OUT}-{n + 1:02d}.iq", datetime.now(timezone.utc), int(SECONDS * RATE)
+            with open(name, "wb") as f:
+                while left:
+                    block = rx.read(min(left, 262144))
+                    if not len(block):
+                        raise SystemExit("the stream ended early")
+                    f.write(encode_iq(block))
+                    left -= len(block)
+            write_sigmf_meta(name, CENTER, RATE, lna=LNA, vga=VGA, amp=AMP, start_time=began)
+            print("wrote", name)
+`],
+  steps: j => [`Measure a signal while ${{ freq: 'the frequency', lna: 'the LNA gain', vga: 'the VGA gain', sample_rate: 'the sample rate', baseband_bw: 'the analog filter' }[j.vary]} changes in steps.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `import csv
+import time
+
+from hackrfpy import HackRF
+from hackrf_web.measure import ChannelMeter, tuned_for      # the same code the page uses
+
+VARY = ${py(j.vary)}
+VALUES = [
+${Array.from({ length: Math.ceil(j.values.length / 8) }, (_, i) => `    ${j.values.slice(8 * i, 8 * i + 8).map(py).join(', ')},`).join('\n')}
+]
+FREQ, WIDTH = ${py(j.freq)}, ${py(j.width)}      # Hz, the channel that is measured
+SECONDS, SETTLE = ${py(j.seconds)}, ${py(j.settle)}    # at each step
+SETUP = {"sample_rate": ${py(j.sample_rate)}, "lna": ${py(j.lna)}, "vga": ${py(j.vga)}, "baseband_bw": ${py(j.baseband_bw ?? null)}}
+AMP = ${py(!!j.amp)}             # the RF amplifier, +14 dB. Check what is on the antenna port first
+PPM = ${py(j.ppm || 0)}               # how many millionths this board's clock is too fast
+OUT = time.strftime(f"steps-{VARY}-%Y-%m-%d-%H-%M-%S.csv")
+
+
+def main() -> None:
+    board = HackRF()
+    with open(OUT, "w", newline="") as f:
+        out = csv.writer(f)
+        out.writerow([VARY, "level_dbfs", "noise_dbfs", "snr_db", "adc_peak", "clipped"])
+        for value in VALUES:
+            step = {**SETUP, "freq": FREQ, VARY: value}
+            freq, rate = step.pop("freq"), step.pop("sample_rate")
+            center = tuned_for(rate, freq, WIDTH)
+            meter = ChannelMeter(rate, center, freq, WIDTH, SECONDS)
+            with board.open_receiver(center / (1 + PPM / 1e6), rate, amp=AMP, **step) as rx:
+                rx.read(max(1, int(SETTLE * rate)))
+                while not meter.ready.is_set():
+                    meter(rx.read(65536))
+            r = meter.result()
+            out.writerow([value, r["level"], r["noise"], r["snr"], r["peak"], r["clipped"]])
+            print(f"{value:>12g}  {r['level']:7.1f} dBFS  noise {r['noise']:7.1f}  S/N {r['snr']}")
+    print("wrote", OUT)
+`],
   transmit: j => [`Transmit: ${j.name}, at ${MHZ(j.freq)} MHz.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `import numpy as np
 from hackrfpy import HackRF
 from hackrf_web.signals import look, make, to_int8

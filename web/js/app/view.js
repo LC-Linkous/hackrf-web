@@ -13,11 +13,12 @@ import { formKey, setTab, takeSnapshot } from './session.js';
 import { listConfigs } from './setups.js';
 import { $, OLD_BRIDGE, chart, replaying, state } from './state.js';
 import { refreshTransmit } from './transmit.js';
+import { refreshRuns, redrawRuns, running } from './runs.js';
 import { refreshRound } from './turns.js';
 
 const TABS = [['modeSweep', 'sweep'], ['modeIq', 'iq'], ['tabListen', 'listen'], ['tabMonitor', 'monitor'], ['tabRecord', 'rec']];
 const HEIGHT = 'hackrf-web.explorerH', tall = stretchable($('explorer'), () => { try { return +localStorage.getItem(HEIGHT); } catch { return 0; } }, h => { try { localStorage.setItem(HEIGHT, h || ''); } catch {} });
-const MAIN = [['plotsTab', 'plots'], ['packetsTab', 'packets'], ['transmitTab', 'transmit'], ['prefsTab', 'settings']], PAGES = { transmit: 'transmit', settings: 'prefs' };      // the tabs that take the place of the plots
+const MAIN = [['plotsTab', 'plots'], ['packetsTab', 'packets'], ['runsTab', 'runs'], ['transmitTab', 'transmit'], ['prefsTab', 'settings']], PAGES = { runs: 'runs', transmit: 'transmit', settings: 'prefs' };      // the tabs that take the place of the plots
 /** One of the tabs. The log at the bottom would show the packets twice, so it makes room for them. */
 export function lookAt(what) {
   about.show(false); if (what === state.view) return; state.view = what;
@@ -75,7 +76,8 @@ export function refreshSessionUi() {
   refreshHealth(); refreshListen(); refreshTune(); refreshFlow(); refreshBase(); sigList.draw(true);
   $('snapBtn').disabled = !iqRun; $('tuneBtn').disabled = !on || !state.markers.length || recording || s.state === 'tx';
   ['preflightBtn', 'detectBtn'].forEach(id => $(id).disabled = !on || run || !!state.checking); $('diagHint').hidden = !(on && run);
-  refreshTransmit();
+  refreshTransmit(); refreshRuns();
+  if (running()) { $('runBtn').textContent = 'Stop the run'; $('runBtn').disabled = !!state.busy; $('runBtn').classList.add('running'); $('runBtn').title = ''; $('applyBtn').hidden = true; $('tuneBtn').disabled = $('scanBtn').disabled = true; }
   // A replayed recording has its own frequency, rate and gains.
   const replay = replaying(), only = state.hello?.replay; $('replayNote').hidden = !only; if (only) $('replayNote').textContent = `Replaying ${replay.name}, ${replay.seconds} s, over and over. Its frequency and gains can't be changed.`;
   ['presetSel', 'center', 'sampleRate', 'lna', 'vga', 'amp', 'scanBtn'].forEach(id => $(id).disabled = !!replay);
@@ -91,7 +93,7 @@ export function refreshSessionUi() {
   if (auto && !state.snapTimer) state.snapTimer = setInterval(() => takeSnapshot(true), 1000);
   if (!auto && state.snapTimer) { clearInterval(state.snapTimer); state.snapTimer = null; }
 }
-export function showTheme() { applyTheme(); const to = theme() === 'dark' ? 'Light' : 'Dark'; $('themeText').textContent = to; $('themeBtn').setAttribute('aria-label', `Switch to ${to.toLowerCase()} mode`); buildLegend(); chart.dirty = true; }
+export function showTheme() { applyTheme(); redrawRuns(); const to = theme() === 'dark' ? 'Light' : 'Dark'; $('themeText').textContent = to; $('themeBtn').setAttribute('aria-label', `Switch to ${to.toLowerCase()} mode`); buildLegend(); chart.dirty = true; }
 export const openHash = () => { const at = location.hash.slice(1); if (at === 'about') about.show(true); else if (PAGES[at]) lookAt(at); };
 
 export function wire() {

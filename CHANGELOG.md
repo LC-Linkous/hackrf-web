@@ -37,6 +37,9 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 - **IQ mode:** says whether the level is right, finds good gains by itself, and can hide the DC
   spike. 17 sample rates, 4 FFT windows, and the board's
   analog filter by hand.
+- **Runs:** the same recording several times on a schedule; or one setting (frequency, gain,
+  sample rate, filter) in steps, with signal, noise and their distance at each. The bridge does
+  them without a page. Two files can be compared: their traces, and which settings differ.
 - **Transmit:** besides the tone, test signals (two tones, sweep, noise, AM, FM, digital with
   known bits, Morse) and recordings, with a preview of exactly what will be sent. Limits for
   frequency, gain and time that the bridge checks, protected frequencies, and a log.

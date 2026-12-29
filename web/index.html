@@ -137,6 +137,66 @@ uv run hackrf-web</pre>
     </section>
 
     <!-- transmit: the third tab -->
+    <section class="about prefs" id="runs" aria-label="Runs" hidden>
+      <div class="chart-head" data-tabs></div>
+      <p class="soft">The bridge does a run by itself: you can close this page and look again later. Each file says how it was made.</p>
+      <div class="cards">
+        <form class="card" id="runForm" novalidate>
+          <h3>Timed recordings</h3>
+          <p>The same recording several times, in numbered files.</p>
+          <div class="two-col">
+            <div class="field"><label for="runCount">How many</label><input type="number" id="runCount" value="5" min="1" max="1000" step="1"></div>
+            <div class="field"><label for="runSecs">Seconds each</label><input type="number" id="runSecs" value="10" min="0.01" max="3600" step="any"></div>
+            <div class="field"><label for="runEvery" title="0: one right after the other">From start to start (s)</label><input type="number" id="runEvery" value="60" min="0" max="86400" step="any"></div>
+            <div class="field"><label for="runWait">Wait before the first (s)</label><input type="number" id="runWait" value="0" min="0" max="86400" step="any"></div>
+            <div class="field"><label for="runSettle" title="Between switching the board on and the first recording">Settle first (s)</label><input type="number" id="runSettle" value="1" min="0" max="60" step="any"></div>
+          </div>
+          <div class="tools"><button type="submit" class="btn" id="runGo" disabled>Start recording</button><button type="button" class="btn small" id="runPy" title="This as a Python script">Python</button></div>
+          <p class="hint" id="runAbout"></p>
+        </form>
+        <form class="card" id="stepForm" novalidate>
+          <h3>One setting in steps</h3>
+          <p>Measures how strong a signal is at each step, and how far above the noise.</p>
+          <div class="field"><label for="stepVary">Change</label><select id="stepVary" style="width:100%"></select></div>
+          <div class="two-col">
+            <div class="field"><label for="stepFrom">First step <span id="stepFromUnit"></span></label><input type="number" id="stepFrom" step="any"></div>
+            <div class="field"><label for="stepTo">Last step <span id="stepToUnit"></span></label><input type="number" id="stepTo" step="any"></div>
+            <div class="field" id="stepByField"><label for="stepBy">Step size <span id="stepByUnit"></span></label><input type="number" id="stepBy" step="any"></div>
+            <div class="field" id="stepFreqField"><label for="stepFreq">Signal at (MHz)</label><input type="number" id="stepFreq" value="98.1" min="1" max="6000" step="any"></div>
+            <div class="field"><label for="stepWidth">Channel width (kHz)</label><input type="number" id="stepWidth" value="200" min="1" max="10000" step="any"></div>
+            <div class="field"><label for="stepSecs">Measure for (s)</label><input type="number" id="stepSecs" value="1" min="0.05" max="60" step="any"></div>
+            <div class="field"><label for="stepSettle" title="After the board started again, at each step">Settle at each step (s)</label><input type="number" id="stepSettle" value="0.5" min="0" max="60" step="any"></div>
+            <div class="field"><label for="stepWait">Wait before the first step (s)</label><input type="number" id="stepWait" value="0" min="0" max="86400" step="any"></div>
+          </div>
+          <div class="tools"><button type="submit" class="btn" id="stepGo" disabled>Start stepping</button><button type="button" class="btn small" id="stepPy" title="This as a Python script">Python</button></div>
+          <p class="hint" id="stepAbout"></p>
+          <p class="hint">It tunes beside the signal, so that the spike in the centre is never in the channel. The RF amplifier stays as it is on the gain card.</p>
+        </form>
+        <section class="card" id="stepResult">
+          <h3>Progress and result</h3>
+          <p id="runState" role="status"></p>
+          <progress id="runBar" value="0" max="1" aria-label="Progress of the run" hidden></progress>
+          <ul class="reclist" id="runFiles"></ul>
+          <div class="chart-wrap" hidden><canvas id="stepLevels" role="img" aria-label="Signal and noise at each step"></canvas></div>
+          <div class="chart-wrap" hidden><canvas id="stepSnr" role="img" aria-label="Signal above the noise at each step"></canvas></div>
+          <div class="scroll-table" tabindex="0" role="region" aria-label="Each step"><table class="markers" id="stepTable" hidden><thead><tr><th id="stepHead"></th><th>Signal dBFS</th><th>Noise dBFS</th><th title="Signal above the noise, without the noise in it">S/N dB</th><th title="The highest sample, of the converter's range">Range</th></tr></thead><tbody></tbody></table></div>
+          <div class="tools" id="stepTools" hidden><button type="button" class="btn small" id="stepCsv">Save as CSV</button></div>
+          <p class="hint" id="runPath"></p>
+        </section>
+        <section class="card wide" id="pairCard">
+          <h3>Compare two files</h3>
+          <p>Traces saved as CSV, or runs in steps. For recordings, WAVs, logs and pictures it compares the settings. Nothing is uploaded.</p>
+          <div class="pair"><button type="button" class="btn small" id="aBtn">Choose A…</button><span id="aName"></span></div>
+          <div class="pair"><button type="button" class="btn small" id="bBtn">Choose B…</button><button type="button" class="btn small" id="nowB" disabled>What is on screen</button><span id="bName"></span></div>
+          <input type="file" id="aFile" hidden><input type="file" id="bFile" hidden>
+          <div class="chart-wrap" hidden><canvas id="pairPlot" role="img" aria-label="Both over each other"></canvas></div>
+          <p id="pairSaid" role="status"></p>
+          <table class="markers diff" id="pairTable" hidden><thead><tr><th>Different</th><th>A</th><th>B</th></tr></thead><tbody></tbody></table>
+          <p class="hint" id="pairSame"></p>
+        </section>
+      </div>
+    </section>
+
     <section class="about prefs" id="transmit" aria-label="Transmit" hidden>
       <div class="chart-head" data-tabs></div>
       <div class="cards tx">
@@ -299,6 +359,7 @@ uv run hackrf-web</pre>
         <div class="maintabs" id="mainTabs" role="group" aria-label="What to look at">
           <button type="button" class="btn" id="plotsTab" aria-pressed="true">Plots</button>
           <button type="button" class="btn" id="packetsTab" aria-pressed="false">Packets <span class="n" id="packetsCount"></span></button>
+          <button type="button" class="btn" id="runsTab" aria-pressed="false">Runs</button>
           <button type="button" class="btn" id="transmitTab" aria-pressed="false">Transmit</button>
           <button type="button" class="btn" id="prefsTab" aria-pressed="false">Settings</button>
         </div>

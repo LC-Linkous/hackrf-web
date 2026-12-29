@@ -9,12 +9,14 @@ import { inSpan, listen, listenParams, startScan, stopListening } from './listen
 import { monitorParams, startMonitor, stopMonitor } from './monitoring.js';
 import { con, recorder } from './parts.js';
 import { backToLive, playedTo, refreshRecBar, startRec, stopRec } from './recordings.js';
+import { running, stop as stopRun } from './runs.js';
 import { $, state } from './state.js';
 import { startRound, stopRound } from './turns.js';
 import { fault, refreshSessionUi } from './view.js';
 
 /** The button on the card. */
 function act() {
+  if (running()) return stopRun();
   if (state.session.state === 'tx') return run();
   if (state.tab === 'rec') return state.iqRec || recorder.on ? stopRec() : startRec();
   if (state.tab === 'listen') return state.scan || state.listening ? stopListening() : listen();
@@ -26,9 +28,11 @@ function gains() { return { lna: +$('lna').value, vga: +$('vga').value, amp: $('
 /** The person stopped it before it had begun: not a fault. */
 export const cancelled = e => /was stopped as it was starting/.test(e.message);
 /** Everything a start would use, checked. */
-export function formParams() {
+export function formParams() { return paramsOf(state.form); }
+/** The same for one of the two modes. */
+export function paramsOf(form) {
   const num = (id, what) => { const v = parseFloat($(id).value) * 1e6; if (!(v >= LIMITS.freqMin && v <= LIMITS.freqMax)) throw new Error(`${what} must be ${fmtHzExact(LIMITS.freqMin)} to ${fmtHzExact(LIMITS.freqMax)}.`); return v; };
-  if (state.form === 'iq') return { center: num('center', 'Centre'), sample_rate: +$('sampleRate').value, fft_size: +$('fftSize').value, avg: +$('avgN').value, dc: $('dcBox').checked, window: $('windowSel').value, baseband_bw: +$('filterSel').value || null, ...gains() };
+  if (form === 'iq') return { center: num('center', 'Centre'), sample_rate: +$('sampleRate').value, fft_size: +$('fftSize').value, avg: +$('avgN').value, dc: $('dcBox').checked, window: $('windowSel').value, baseband_bw: +$('filterSel').value || null, ...gains() };
   const f_min = num('fMin', 'Start'), f_max = num('fMax', 'Stop'); if (!(f_min < f_max)) throw new Error('Start must be below Stop.');
   return { f_min, f_max, bin_width: $('binWidth').value ? +$('binWidth').value : null, ...gains() };
 }

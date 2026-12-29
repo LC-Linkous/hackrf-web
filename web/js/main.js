@@ -21,13 +21,14 @@ import * as turns from './app/turns.js';
 import * as plots from './app/plots.js';
 import * as markers from './app/markers.js';
 import * as transmit from './app/transmit.js';
+import * as runs from './app/runs.js';
 import * as recordings from './app/recordings.js';
 import * as connection from './app/connection.js';
 import * as setups from './app/setups.js';
 import * as experiment from './app/experiment.js';
 
 // in this order: the fields get their choices before anything reads them
-for (const part of [session, cards, view, hunting, listening, monitoring, turns, plots, markers, transmit, recordings, connection, setups, experiment]) part.wire();
+for (const part of [session, cards, view, hunting, listening, monitoring, turns, plots, markers, transmit, runs, recordings, connection, setups, experiment]) part.wire();
 
 $('appVersion').textContent = 'v' + APP_VERSION;
 $('bridgeAddr').value = isLoopback(location.host) ? location.host : settings.bridgeAddr;      // a bridge serves its own page

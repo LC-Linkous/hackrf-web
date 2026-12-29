@@ -19,6 +19,7 @@ from .params import BridgeError
 
 MOST = 32768                    # characters of JSON; a message can hold twice that
 KEY = "hackrf-web:details"      # in a SigMF sidecar
+MARK = "# hackrf-web details: "  # the last line of a CSV, as the page writes it, too
 
 
 def given(p: dict[str, Any]) -> dict[str, Any] | None:

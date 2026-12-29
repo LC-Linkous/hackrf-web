@@ -12,6 +12,7 @@ import { fillKeep, fillRanges, fillSound, fillStations, retune, tuningStep } fro
 import { chooseDecode, fillChannels, filterPackets, showPacketTools, startMonitor } from './monitoring.js';
 import { bursts, db, explorer, panes, refreshDock, stations } from './parts.js';
 import { buildLegend } from './plots.js';
+import { refreshVary } from './runs.js';
 import { setSelect, updateRbw } from './session.js';
 import { $, APP_VERSION, chart, replaying, state } from './state.js';
 import { drawRound, fillRounds, stopRound } from './turns.js';
@@ -40,6 +41,7 @@ export function useFields(c) {
     if (!Object.hasOwn(c.fields, id) || (replaying() && ['center', 'sampleRate'].includes(id))) continue;
     if (id === 'sampleRate' && c.fields[id] >= LIMITS.srMin && c.fields[id] <= LIMITS.srMax) setSelect(id, c.fields[id]);
     if (!configs.putField($(id), c.fields[id])) odd.push(id);
+    if (id === 'stepVary') refreshVary();
     if (id === 'decodeSel') { looked = true; fillChannels(); }
   }
   $('presetSel').value = ''; $('rangeSel').value = ''; tuningStep(); $('volume').dispatchEvent(new Event('input')); settings.squelch = +$('squelch').value; saveSettings();

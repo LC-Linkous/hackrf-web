@@ -452,3 +452,23 @@ test('turns are those the Monitor can do, in every region', async () => {
   assert.deepEqual(cleanList([{ kind: 'wifi', freq: 2437e6, secs: 7 }, { kind: 'meteor', freq: 137.9e6 }, { kind: 'bursts', freq: 1e8 }, { kind: 'constructor', freq: 1e8 }, { kind: 'ble' }, null]), [{ kind: 'wifi', freq: 2437e6, width: null, secs: 10 }]);
   assert.equal(channelOf({ kind: 'wifi', freq: 2437e6 }, 'us'), '5'); assert.equal(channelOf({ kind: 'fobs', freq: 390e6 }, 'us'), '');
 });
+test('the steps of a run, and what cannot be stepped', async () => {
+  const { toValues, lasts, span, VARY } = await js('ui/runform.js');
+  assert.deepEqual(toValues('vga', 10, 16, 2), [10, 12, 14, 16]); assert.deepEqual(toValues('lna', 40, 24, 8), [40, 32, 24]); assert.deepEqual(toValues('freq', 98.1, 98.3, 0.1), [98.1e6, 98.2e6, 98.3e6]);
+  assert.deepEqual(toValues('sample_rate', 4, 2, NaN), [4e6, 3e6, 2.5e6, 2e6]); assert.deepEqual(toValues('baseband_bw', 1.75, 2.5, 0), [1.75e6, 2.5e6]);
+  for (const [k, v] of Object.entries(VARY)) assert.ok(toValues(k, ...v.start).length > 3, k);
+  for (const bad of [['vga', 1, 9, 2], ['vga', 0, 64, 2], ['lna', 0, 40, 5], ['freq', 1, 6000, 0.1], ['freq', 0.5, 2, 0.5], ['freq', 1, 5, 0], ['freq', NaN, 5, 1], ['baseband_bw', 1, 1.5, 1]]) assert.throws(() => toValues(...bad), Error, bad.join());
+  assert.equal(Math.round(lasts({ kind: 'record', count: 5, seconds: 10, every: 60, wait: 0, settle: 1 })), 252); assert.equal(span(252), '4 min');
+});
+test('two files are compared: traces, averages, steps, and what does not fit', async () => {
+  const { readCurve, apart, changed, stepsCsv, outcome } = await js('ui/runform.js'), { csvBlob } = await js('ui/export.js'), { createRecorder } = await js('ui/recorder.js'), { inCsv } = await js('ui/details.js');
+  const sw = (add, n = 100) => ({ t: 1e12, start: 98e6, stop: 99e6, pts: n, unit: 'dBFS', method: 'iq', f: Float64Array.from({ length: n }, (_, i) => 98e6 + (i + 0.5) * 1e6 / n), dbm: Float32Array.from({ length: n }, (_, i) => -80 + add + (i === 40 && add ? 20 : 0)) });
+  const a = readCurve(await inCsv(csvBlob(sw(0)), { x: 1 }).text()), b = readCurve(await csvBlob(sw(3)).text()); assert.equal(a.unit, 'dBFS'); assert.equal(a.x.length, 100); assert.equal(apart(a, b), '');
+  const c = changed(a, b); assert.ok(Math.abs(c.mid - 3) < 0.01 && Math.abs(c.most - 23) < 0.01 && c.at === 98.405e6);
+  const fine = changed(a, readCurve(await csvBlob(sw(3, 1000)).text())); assert.ok(Math.abs(fine.mid - 3) < 0.01);      // another resolution
+  const rec = createRecorder(); rec.start(); rec.addSweep(sw(0)); rec.addSweep(sw(10)); const many = readCurve(await rec.sweepsCsv().text()); assert.match(many.note, /2 frames/); assert.ok(Math.abs(many.y[0] + 72.6) < 0.1);
+  const run = { kind: 'steps', vary: 'vga', of: 3, n: 3, ended: 'done', rows: [[10, -50, 5], [20, -40, null], [30, -30, 25]].map(([value, level, snr]) => ({ value, level, snr, noise: -60, peak: 9, clipped: value === 30 ? 0.2 : 0, t: 1e9 })) };
+  const s = readCurve(await stepsCsv(run).text()); assert.deepEqual([s.kind, s.vary, s.x, s.snr], ['steps', 'vga', [10, 20, 30], [5, null, 25]]); assert.match(outcome(run), /Clearest at 10 dB/);        // not where it clipped
+  assert.match(apart(a, s), /run in steps/); assert.match(apart(a, { ...a, unit: 'dB' }), /dBFS/); assert.match(apart(a, { ...a, x: a.x.map(x => x + 5e6) }), /no frequencies/);
+  assert.equal(readCurve('a,b\n1,2\n'), null); assert.equal(readCurve(''), null);
+});

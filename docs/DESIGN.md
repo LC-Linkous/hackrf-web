@@ -62,6 +62,7 @@ bridge/                    the Python package (uv sync; not on PyPI)
     channel.py             cuts one channel out of the span
     files.py               new files that never replace an old one
     details.py             what a file was made with, kept in the file
+    runs.py                timed recordings, and one setting in steps
     signals.py             test signals to send, as loops without a seam
     prepare.py             the file that is sent, made before it is asked about
     txlimits.py            where, how strong and how long; the one check for all of it
@@ -107,6 +108,14 @@ And a part does nothing while it loads: what it has to do at the start is in its
 pages from this computer, the one named with `--page` or `--hosted`, and any added with
 `--allow-origin`, and each needs the token. It reaches the page behind the `#` of the address,
 which browsers never send to a server.
+
+**Runs** (`runs.py`) are a thread in the bridge that calls the session manager as a page would.
+The bridge does them because a browser slows down the timers of a tab that nobody looks at, and
+so that they go on without one. While a run is on, a session can only be started by it, also in
+the moment between two steps; any stop ends the whole run. It is checked completely before it
+begins. A timed run keeps one session open for all its recordings. A measurement is
+`ChannelMeter` in `measure.py`: the mean power density in the channel against the median beside
+it, from at most 60 blocks however long it takes. The exported scripts use the same class.
 
 **Transmitting** has two steps. `tx.prepare` makes a file and describes it; `tx.send` can only send
 that file. So what a person said yes to is what goes out. It is always started as an endless

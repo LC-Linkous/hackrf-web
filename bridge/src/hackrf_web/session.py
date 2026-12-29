@@ -33,7 +33,7 @@ from .device import Board, DeviceThread, Job
 from .frames import clean, pack_frame, spectrum_frame
 from .gain import BUSY_TRIES, find_gain, is_busy, patiently
 from .listen import Listener, wanted
-from .measure import OffsetMeter
+from .measure import ChannelMeter, Meter, OffsetMeter
 from .monitor import Monitor
 from .params import BridgeError, choice, integer, number, switch
 from .pipeline import (
@@ -48,6 +48,7 @@ from .pipeline import (
 from .prepare import LAUNCH, Prepared, Shelf
 from .recorder import Recorder
 from .replay import find, playing, recordings
+from .runs import Run
 from .sentlog import SentLog
 from .stubtools import make_tools_dir
 from .txlimits import Guard, Limits
@@ -100,7 +101,8 @@ class SessionManager:
         self._last_rec: Recorder | None = None      # finished, and there to be downloaded
         self._rec_lock = threading.Lock()
         self._recordable = False
-        self._meter: OffsetMeter | None = None      # measures a known signal's frequency
+        self._meter: Meter | None = None            # measures a signal
+        self.run: Run | None = None                 # the last one, maybe still going on
         self._listener: Listener | None = None
         self._listening = False
         self._listen_owner: object = None
@@ -132,7 +134,7 @@ class SessionManager:
                 "seq": self.seq, "fps": sum(now - t < 2.0 for t in list(self._sent)) / 2.0,
                 "dropped": self.dropped, "since": self.since,
                 "recording": self.record_status(), "audio": self.audio_status(),
-                "monitor": self.monitor_status(),
+                "monitor": self.monitor_status(), "run": self.run_status(),
                 "health": clean(self.health()),
                 "last_error": self._last_err}
 
@@ -167,7 +169,17 @@ class SessionManager:
         except Exception as e:
             raise BridgeError(_code_for(e), str(e)) from e
 
-    def _require_idle(self, what: str) -> None:
+    @property
+    def last_error(self) -> str | None:
+        return self._last_err
+
+    def _require_idle(self, what: str, owner: object = None) -> None:
+        run = self.run
+        if run is not None and run.on:
+            if owner is not run:
+                raise BridgeError("busy", f"{what}: a run is going on; stop it first (run.stop)")
+            if run.cancel.is_set():
+                raise BridgeError("busy", "the run was stopped")
         if self._job is not None:
             raise BridgeError("busy", f"{what} needs an idle session (state is "
                                       f"{self._job.mode}); stop it first")
@@ -175,7 +187,7 @@ class SessionManager:
     def _launch(self, what: str, mode: str, body: Body, p: dict[str, Any],
                 owner: object, timeout: float = START_TIMEOUT) -> Wait:
         with self._admit_lock:
-            self._require_idle(what)
+            self._require_idle(what, owner)
             job = self._job = Job(mode, owner)
             self.device.submit(lambda dev: self._run(dev, job, body, p))
 
@@ -246,8 +258,12 @@ class SessionManager:
             return lambda: {"state": job.mode}
         return self._end(2.0)
 
-    def _end(self, patience: float) -> Wait:
-        job = self._job
+    def _end(self, patience: float, run_too: bool = True) -> Wait:
+        run = self.run if run_too else None
+        if run is not None:
+            run.cancel.set()
+        with self._admit_lock:                      # what a run was about to start has started
+            job = self._job
         if job is not None:
             job.stop.set()
 
@@ -255,6 +271,8 @@ class SessionManager:
             if job is not None and not job.finish(patience):
                 raise BridgeError("device_unresponsive",
                                   f"the {job.mode} process did not stop; unplug the board")
+            if run is not None:
+                run.done.wait(5)
             return {"state": "idle"}
         return wait
 
@@ -294,6 +312,8 @@ class SessionManager:
 
         True once there is nothing left to stop.
         """
+        if self.run is not None and self.run.on:    # it was meant to go on by itself
+            return False
         job = self._job
         if job is not None and self._rec is None:
             job.stop.set()
@@ -309,6 +329,61 @@ class SessionManager:
             return self._launch("session.start", mode, self._iq, p, owner,
                                 GAIN_TIMEOUT if switch(p, "auto_gain") else START_TIMEOUT)
         raise BridgeError("bad_request", "mode must be 'sweep' or 'iq'")
+
+    # ---------------------------------------------------------------- runs
+    def run_start(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Recordings on a schedule, or one setting in steps (runs.py)."""
+        if self.replay:
+            raise BridgeError("unsupported", "a run needs a board")
+        run = Run(self, p)
+        with self._admit_lock:
+            self._require_idle("run.start")
+            self.run = run
+        run.start()
+        self._log(f"run: {run.count} {'recordings' if run.kind == 'record' else 'steps'}")
+        return run.status()
+
+    def run_stop(self) -> Wait:
+        if self.run is None or not self.run.on:
+            return self.run_status
+        wait = self._end(2.0)
+
+        def stopped() -> dict[str, Any]:
+            wait()
+            return self.run_status()
+        return stopped
+
+    def run_status(self) -> dict[str, Any]:
+        return self.run.status() if self.run is not None else {"on": False}
+
+    # what a run needs from here
+    def end_session(self) -> None:
+        self._end(2.0, run_too=False)()
+
+    def run_over(self, run: Run) -> None:
+        self.emit("run", run.status())
+        self._log(f"run {run.ended if run.ended in ('done', 'stopped') else 'failed: ' + run.ended}"
+                  f": {len(run.rows)} of {run.count}",
+                  "info" if run.ended in ("done", "stopped") else "error")
+
+    def room_for(self, rate: float, seconds: float) -> None:
+        try:
+            self.device.estimate(rate, seconds, self.record_dir)
+        except Exception as e:
+            raise BridgeError("environment", str(e)) from e
+
+    def finished(self, path: str) -> dict[str, Any]:
+        """The recording at `path`, as soon as its file is closed."""
+        end = time.monotonic() + 10
+        while (rec := self._last_rec) is None or rec.path != path:
+            if time.monotonic() > end:
+                raise BridgeError("environment", "the recording's file could not be closed")
+            time.sleep(0.01)
+        return rec.status(False)
+
+    def measured(self, meter: ChannelMeter) -> dict[str, Any]:
+        self._measure(meter)
+        return meter.result()
 
     # ---------------------------------------------------------------- sweep
     def _sweep(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
@@ -550,8 +625,8 @@ class SessionManager:
                                         dropped=self.dropped, **header))
 
     # ---------------------------------------------------------------- recording
-    def record_start(self, max_seconds: float,
-                     details: dict[str, Any] | None = None) -> dict[str, Any]:
+    def record_start(self, max_seconds: float, details: dict[str, Any] | None = None,
+                     tag: str = "") -> dict[str, Any]:
         self._require_iq("record.start")
         if self._playing:
             raise BridgeError("unsupported", "this is a recording already")
@@ -570,7 +645,7 @@ class SessionManager:
             try:
                 self._rec = rec = Recorder(
                     self.record_dir, self.settings, max_seconds,
-                    about.for_sigmf(self._completed(details)))
+                    about.for_sigmf(self._completed(details)), tag)
             except OSError as e:
                 raise BridgeError("environment", f"can't write there: {e}") from e
             self._rec_told = time.monotonic()
@@ -634,18 +709,23 @@ class SessionManager:
     def offset(self, freq: float, kind: str) -> dict[str, Any]:
         """How far from `freq` a signal is that should be there. Nothing is changed."""
         self._require_iq("iq.offset")
+        if self.run is not None and self.run.on:
+            raise BridgeError("busy", "iq.offset: a run is going on")
         meter = OffsetMeter(self.settings["sample_rate"], self.settings["center"], freq, kind)
         ppm = self.settings["ppm"]
+        self._measure(meter)
+        found = meter.result()
+        return {**found, "freq": freq, "ppm": round(ppm + found["ppm"], 2)}
+
+    def _measure(self, meter: Meter) -> None:
         self._meter = meter
         try:
             while not meter.ready.wait(0.2):
                 if self.state != "iq" or self._meter is not meter:
-                    raise BridgeError("busy", "the measurement was cut short")
+                    raise BridgeError("busy", self._last_err or "the measurement was cut short")
         finally:
             if self._meter is meter:
                 self._meter = None
-        found = meter.result()
-        return {**found, "freq": freq, "ppm": round(ppm + found["ppm"], 2)}
 
     def _last_recording(self) -> Recorder:
         if self._last_rec is None:

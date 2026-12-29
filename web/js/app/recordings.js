@@ -8,6 +8,7 @@ import { fillTxFiles } from './transmit.js';
 import { detailsNow, detailsOf, save, withDetails } from './experiment.js';
 import { con, panes, recorder } from './parts.js';
 import { renderAll } from './plots.js';
+import { running } from './runs.js';
 import { run, setSelect, setTab, updateRbw } from './session.js';
 import { $, APP_VERSION, OLD_BRIDGE, replaying, state } from './state.js';
 import { fault, lookAt, refreshSessionUi } from './view.js';
@@ -18,7 +19,7 @@ export function recKind() { const s = state.session.state; return !state.rf || !
 export function refreshRecBar() {
   const kind = recKind(), on = !!state.iqRec || recorder.on, n = recorder.sweeps.length, r = state.iqRec, saved = state.saved;
   const iq = state.session.settings, rate = iq?.sample_rate || 0, secs = +$('recMax').value || 0;
-  $('recStart').disabled = !kind || on || !!state.fetching; $('recStop').disabled = !on; $('recDownload').disabled = !saved || on || !!state.fetching;
+  $('recStart').disabled = !kind || on || running() || !!state.fetching; $('recStop').disabled = !on; $('recDownload').disabled = !saved || on || !!state.fetching;
   $('recDownload').textContent = (saved?.kind || kind) === 'iq' ? 'Download .sigmf' : (saved?.kind || kind) ? 'Download .csv' : 'Download';
   $('recLimit').hidden = kind !== 'iq'; $('recMax').disabled = on;
   $('recStatus').className = 'recstatus' + (on ? ' on' : ''); $('recBar').classList.toggle('on', on);

@@ -104,6 +104,9 @@ export class HackRF {
   /** p: new limits, or nothing to ask for those that count. */
   txLimits(p = {}) { return this.link.call('tx.limits', p); }
   txLog() { return this.link.call('tx.log'); }
+  /** Recordings on a schedule, or one setting in steps: { kind: 'record' | 'steps', iq, … } as in PROTOCOL.md. */
+  runStart({ iq, ...p }) { return this.link.call('run.start', { ...p, iq: { ...iq, lna: snapGain('lna', iq.lna), vga: snapGain('vga', iq.vga) } }); }
+  runStop() { return this.link.call('run.stop'); }
   txStop() { return this.link.call('tx.stop'); }
   raw(method, params) { return this.link.call(method, params); }
 }

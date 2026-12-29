@@ -171,6 +171,29 @@ def says_how_a_file_was_made(a: Page) -> None:
 
 
 @step
+def steps_a_setting_and_compares(a: Page) -> None:
+    a.click("runsTab")                      # IQ is running: the run ends that first
+    for field, value in (("stepFrom", 20), ("stepTo", 30), ("stepBy", 10), ("stepSecs", 0.2),
+                         ("stepSettle", 0)):
+        a.fill(field, value)
+    a.click("stepGo")
+    a.until("the run", lambda: "of 2" in a.text("runState"))
+    a.until("its end", lambda: "Done: 2 steps" in a.text("runState"))
+    assert a.seen("stepLevels") and a.p.locator("#stepTable tbody tr").count() == 2
+    with a.p.expect_download() as d:
+        a.click("stepCsv")
+    for name in ("aFile", "bFile"):
+        a.p.locator("#" + name).set_input_files(
+            {"name": "steps.csv", "mimeType": "text/csv",
+             "buffer": Path(d.value.path()).read_bytes()})
+    a.until("comparing", lambda: a.seen("pairPlot") and "+0.0 dB" in a.text("pairSaid"))
+    a.click("plotsTab")
+    a.click("modeIq")
+    a.click("runBtn")
+    a.button("Stop IQ")
+
+
+@step
 def transmits_only_when_asked_and_stops(a: Page) -> None:
     a.click("runBtn")                       # IQ is still running
     a.button("Start IQ")
@@ -214,7 +237,8 @@ def fits(browser: Browser, url: str) -> None:
     for width, height in ((1920, 1080), (1024, 768), (390, 844)):
         a = Page(browser, url, width, height)
         a.until("connecting", lambda a=a: a.seen("plotArea"))
-        for tab in ("packetsTab", "transmitTab", "prefsTab", "plotsTab", "tabListen", "tabRecord"):
+        for tab in ("packetsTab", "runsTab", "transmitTab", "prefsTab", "plotsTab", "tabListen",
+                    "tabRecord"):
             a.click(tab)
             wide = a.p.evaluate("document.documentElement.scrollWidth - innerWidth")
             assert wide <= 0, f"{tab} is {wide} px too wide at {width}"

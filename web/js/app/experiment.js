@@ -13,7 +13,7 @@ import { save as saveSettings, settings } from '../ui/settings.js';
 import { fillKeep, listenParams } from './listening.js';
 import { decoderName, monitorParams } from './monitoring.js';
 import { con } from './parts.js';
-import { formKey, formParams, run, setForm } from './session.js';
+import { formKey, paramsOf, run, setForm } from './session.js';
 import { useFields } from './setups.js';
 import { $, APP_VERSION, OLD_BRIDGE, chart, replaying, state } from './state.js';
 import { fault, refreshSessionUi } from './view.js';
@@ -40,10 +40,14 @@ const label = id => ($(id).labels?.[0]?.textContent || id).replace(/\s*(\d+\s*dB
 const shown = (id, v) => { const el = $(id); return typeof v === 'boolean' ? (v ? 'on' : 'off') : [...(el.options || [])].find(o => o.value === String(v))?.text ?? v; };
 const named = fields => Object.fromEntries(Object.entries(fields).filter(([id]) => configs.FIELDS.includes(id)).map(([id, v]) => [label(id), shown(id, v)]));
 const words = e => Object.fromEntries(Object.entries(cleanExperiment(e)).map(([k, v]) => [EXPERIMENT[k], v]));
+/** What a file says about how it was made, by the names on the screen. The fields of the Runs tab only count for a run. */
+export function facts(d) {
+  const fields = Object.fromEntries(Object.entries(d.setup?.fields || {}).filter(([k]) => d.run || !/^(run|step)[A-Z]/.test(k))), amp = d.used?.session?.amp;
+  return { ...words(d.experiment), ...named(fields), ...(d.clock_ppm != null && { 'Clock correction (ppm)': d.clock_ppm }), ...(amp != null && { 'RF amplifier': amp ? 'on' : 'off' }), ...(d.board?.name && { Board: `${d.board.name}${d.board.serial ? ` ${String(d.board.serial).slice(-8)}` : ''}` }) };
+}
 /** Say what a file was made with, and what is different now. */
 export function showDetails(d, name) {
-  const s = d.used.session || {}, amp = s.amp != null && s.amp !== $('amp').checked, there = { ...words(d.experiment), ...(d.setup ? named(d.setup.fields || {}) : {}) }, here = { ...words(settings.experiment), ...named(configs.readFields($)) };
-  if (d.clock_ppm != null) { there['Clock correction (ppm)'] = d.clock_ppm; here['Clock correction (ppm)'] = settings.ppm; }
+  const s = d.used.session || {}, amp = s.amp != null && s.amp !== $('amp').checked, there = facts({ ...d, used: null, board: null }), here = facts({ experiment: settings.experiment, setup: { fields: configs.readFields($) }, clock_ppm: settings.ppm, run: d.run });
   const diff = differences(there, here).filter(([k]) => k in there), when = new Date(d.written || NaN), known = !Number.isNaN(+when);
   $('detailsTitle').textContent = d.experiment.name || name; $('detailsWhen').textContent = [name, known && when.toLocaleString(), d.board?.name && `${d.board.name}${d.board.serial ? ` · ${String(d.board.serial).slice(-8)}` : ''}`, d.used.signal?.arriving != null && d.used.signal.arriving < 0.95 && 'samples were lost'].filter(Boolean).join(' · ');
   $('detailsNotes').textContent = d.experiment.notes || ''; $('detailsNotes').hidden = !d.experiment.notes;
@@ -96,9 +100,9 @@ function setCal() {
 // ---- as a Python script
 /** What the open tab would do, for ui/pyscript.js. Throws an error if the fields make no sense. */
 function job() {
-  const tab = state.tab === 'rec' ? state.form : state.tab, form = state.form, keep = f => { state.form = f; try { return formParams(); } finally { state.form = form; } };
-  if (tab === 'sweep') return { kind: 'scan', ...keep('sweep'), ppm: settings.ppm };
-  const iq = { ...keep('iq'), ppm: settings.ppm, seconds: +$('recMax').value || 10 };
+  const tab = state.tab === 'rec' ? state.form : state.tab;
+  if (tab === 'sweep') return { kind: 'scan', ...paramsOf('sweep'), ppm: settings.ppm };
+  const iq = { ...paramsOf('iq'), ppm: settings.ppm, seconds: +$('recMax').value || 10 };
   if (tab === 'listen') { const p = listenParams(), off = Math.abs(p.freq - iq.center), bad = off < 0.1e6 || off > 0.4 * iq.sample_rate; return { ...iq, ...p, kind: 'listen', center: bad ? p.freq - 0.15 * iq.sample_rate : iq.center }; }
   if (tab === 'monitor') { const p = monitorParams(); return { ...iq, ...p, kind: 'monitor', f_min: p.f_min ?? null, f_max: p.f_max ?? null, freq: p.freq ?? null, label: decoderName(p.decode).replace(/ \(.*/, '') }; }
   return { ...iq, kind: 'iq' };

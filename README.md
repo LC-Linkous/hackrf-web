@@ -23,6 +23,7 @@ library. It covers plugging in and looking; scripts cover everything else.
 | **Packets** | all that was decoded in one table: filter, follow one sender, name it, open old logs |
 | **Recordings** | play one again in every view, without a board |
 | **Experiments** | notes and all settings go into every file, and can be read back from it; clock and level correction; any job as a Python script |
+| **Runs** | timed recordings in numbered files; one setting in steps, with a table and plot of signal and noise; compare two files |
 | **Transmit** | test signals and recordings, with a preview, limits and a log; locked until you enable it |
 
 **[How to use all of it](docs/USING.md)** is a guide of its own. Not yet: stereo and single

@@ -209,6 +209,31 @@ view. Double-click the bar to fit the window again.
 - **Python** — the button on the card makes a script of what the tab is set to, for hackrfpy
     and sdr_dsp. `uv run hackrf-scan.py` runs it. The *About* page has more.
 
+## Runs
+
+The *Runs* tab does a thing several times. The bridge does it by itself: you can close the page,
+and connect again later to see how far it is. Nothing else can use the board meanwhile, and *Stop
+the run* on the card ends it.
+
+- **Timed recordings** — the same recording several times, in files that end in `-run01`,
+    `-run02` and so on. *From start to start* is the time between two beginnings; 0 makes them one
+    right after the other. The board stays on in between, so that it doesn't warm up anew each
+    time. The list says if one began late or if samples were lost.
+- **One setting in steps** — changes the frequency, the LNA or VGA gain, the sample rate or the
+    analog filter, and measures a channel at each step: the signal in it, the noise that a channel
+    of that width has beside it, and how far the signal is above that noise. *Range* is the
+    highest sample; *clipped* means that the step had too much gain. You get a table, two plots
+    and a CSV file in the recordings folder.
+- **Settings** — all else is as on the IQ tab and the gain card, with the clock correction. The
+    board restarts at each step, which takes about a second; *Settle* waits some more. A run never
+    switches the RF amplifier.
+- **Compare two files** — draws two saved traces, or two runs in steps, over each other, and says
+    how far apart they are. Below are the settings that differ. That part also works with
+    recordings, WAVs, logs and pictures. *What is on screen* takes the current trace. Files with
+    many frames count as their average.
+
+To repeat a run, choose one of its files under *Settings from a file…* on the *Settings* tab.
+
 ## Transmit
 
 Everything about it is on the *Transmit* tab. It is locked until you tick *Enable transmit*. That

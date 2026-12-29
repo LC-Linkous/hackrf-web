@@ -18,7 +18,7 @@ from .files import create
 
 class Recorder:
     def __init__(self, folder: str, settings: dict[str, Any], max_seconds: float,
-                 extra: dict[str, Any] | None = None) -> None:
+                 extra: dict[str, Any] | None = None, tag: str = "") -> None:
         self.settings, self.extra = dict(settings), extra or {}
         self.sample_rate = float(settings["sample_rate"])
         self.max_seconds = max_seconds
@@ -26,7 +26,8 @@ class Recorder:
         self.start_time: datetime | None = None
         self._limit = int(max_seconds * self.sample_rate)
         self._lock = threading.Lock()               # a write against a close
-        self._fh = create(os.path.join(folder, time.strftime("hackrf-%Y-%m-%d-%H-%M-%S")), ".iq")
+        self._fh = create(os.path.join(folder, time.strftime("hackrf-%Y-%m-%d-%H-%M-%S") + tag),
+                          ".iq")
         self.path: str = self._fh.name
 
     def write(self, block: np.ndarray) -> None:

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
+import csv
 import json
 import os
 import shutil
@@ -104,3 +105,26 @@ def test_transmit_not_where_lives_depend_on_it(tmp_path: Path, stub_tools: str,
                                                radio_log: Any) -> None:
     run({**SEND, "what": "tone", "freq": 121.5e6}, tmp_path, stub_tools, "yes\n", 1)
     assert radio_log("hackrf_transfer") == []
+
+
+def test_recordings_on_a_schedule(tmp_path: Path, stub_tools: str) -> None:
+    run({"kind": "record", **IQ, "baseband_bw": None, "seconds": 0.2, "count": 3, "every": 0.4,
+         "wait": 0, "settle": 0.1}, tmp_path, stub_tools)
+    made = sorted(tmp_path.glob("run-*.iq"))
+    assert len(made) == 3 and all(p.stat().st_size == 0.2 * 2e6 * 2 for p in made)
+    assert all(p.with_suffix(".sigmf-meta").exists() for p in made)
+
+
+@pytest.mark.parametrize(("vary", "values"), [
+    ("vga", list(range(10, 32, 2))), ("freq", [97.3e6, 98.1e6]), ("sample_rate", [2e6, 4e6]),
+    ("baseband_bw", [1.75e6, 2.5e6])])
+def test_steps(vary: str, values: list[float], tmp_path: Path, stub_tools: str) -> None:
+    run({"kind": "steps", **IQ, "baseband_bw": None, "vary": vary, "values": values,
+         "freq": 98.1e6, "width": 200e3, "seconds": 0.1, "settle": 0}, tmp_path, stub_tools)
+    (made,) = tmp_path.glob("steps-*.csv")
+    rows = list(csv.DictReader(made.read_text().splitlines()))
+    assert [float(r[vary]) for r in rows] == values
+    if vary == "vga":
+        assert abs(float(rows[-1]["level_dbfs"]) - float(rows[0]["level_dbfs"]) - 20) < 1.5
+    if vary == "freq":
+        assert float(rows[1]["snr_db"]) > 15

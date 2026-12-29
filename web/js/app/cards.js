@@ -7,6 +7,7 @@ import { settings } from '../ui/settings.js';
 import { fillStations, listen } from './listening.js';
 import { decoderName } from './monitoring.js';
 import { recorder, stations } from './parts.js';
+import { running } from './runs.js';
 import { run, setForm, updateRbw } from './session.js';
 import { $, OLD_BRIDGE, replaying, say, state } from './state.js';
 import { fault, refreshSessionUi } from './view.js';
@@ -20,7 +21,7 @@ export function refreshHealth() {
   const part = h ? Math.min(1, (h.adc_counts || 0) / 128) : 0; $('healthMeter').firstElementChild.style.width = `${Math.round(100 * part)}%`; $('healthMeter').setAttribute('aria-label', h ? `Peak level ${Math.round(100 * part)}% of full scale` : 'Peak level not measured');
   $('autoGainText').textContent = state.gainNote; $('autoGainText').hidden = !state.gainNote || !!state.gainTry;
   const can = rf?.has('auto_gain') && !replaying(), recording = !!state.iqRec || recorder.on;
-  $('autoGainBtn').disabled = !can || busy || state.busy === 'stopping' || recording || state.session.state === 'tx';
+  $('autoGainBtn').disabled = !can || running() || busy || state.busy === 'stopping' || recording || state.session.state === 'tx';
   $('autoGainBtn').title = !rf ? '' : !can ? (state.demo || replaying() ? 'A recording\'s gain can\'t be changed.' : OLD_BRIDGE) : recording ? 'Stop the recording first.' : 'Tries LNA and VGA settings and keeps the best. It never touches the RF amplifier.';
 }
 const short = f => f >= 1e6 ? `${+(f / 1e6).toFixed(3)} MHz` : `${+(f / 1e3).toFixed(2)} kHz`;
@@ -35,7 +36,7 @@ function tuned() {
   const lo = s.state === 'sweep' ? set.f_min : num('fMin'), hi = s.state === 'sweep' ? set.f_max : num('fMax'); return { f: (lo + hi) / 2, step: Math.max(1e6, Math.round((hi - lo) / 2e6) * 1e6), lo, hi, what: `Middle of ${+(lo / 1e6).toFixed(3)} to ${+(hi / 1e6).toFixed(3)} MHz` };
 }
 export function refreshTune() {
-  const t = tuned(), ok = Number.isFinite(t.f), off = !state.rf || state.demo || !!state.busy || t.fixed || !!replaying() && !state.listening || ((!!state.iqRec || recorder.on) && !state.listening) || !!state.round;
+  const t = tuned(), ok = Number.isFinite(t.f), off = !state.rf || state.demo || !!state.busy || t.fixed || running() || !!replaying() && !state.listening || ((!!state.iqRec || recorder.on) && !state.listening) || !!state.round;
   if (document.activeElement !== $('tuneFreq')) $('tuneFreq').value = ok ? +(t.f / 1e6).toFixed(5) : '';
   for (const id of ['tuneFreq', 'tuneDown', 'tuneUp']) $(id).disabled = off; say('tuneState', ok ? `${+(t.f / 1e6).toFixed(4)} MHz` : ''); say('tuneWhat', t.what);
   const step = +$('tuneStep').value || t.step; for (const [id, way] of [['tuneDown', 'Down'], ['tuneUp', 'Up']]) $(id).title = step ? `${way} ${short(step)}` : ''; $('tuneStep').options[0].text = t.step ? `auto: ${short(t.step)}` : 'auto';
@@ -55,7 +56,7 @@ async function moveTo(f) {
 export function refreshFlow() {
   const s = state.session, iq = s.state === 'iq', a = iq ? state.health?.arriving : null, m = state.monitor, h = state.hearing, sound = !state.audio.on ? 'off' : !state.listening ? 'on another page' : !h ? 'waiting' : state.loss > 0.02 ? `${Math.round(100 * state.loss)}% missing` : 'all of it';
   const short = a != null && a < 0.95, bad = short || state.loss > 0.02 && state.listening;
-  say('flowRun', { idle: 'nothing', sweep: 'Scan', iq: replaying() ? 'a recording' : 'IQ', tx: 'transmitting' }[s.state] || s.state);
+  say('flowRun', running() ? `run, ${Math.min(state.run.n + 1, state.run.of)} of ${state.run.of}` : { idle: 'nothing', sweep: 'Scan', iq: replaying() ? 'a recording' : 'IQ', tx: 'transmitting' }[s.state] || s.state);
   say('flowIn', a == null ? (iq && !state.demo ? 'measuring' : '—') : `${Math.min(100, Math.round(100 * a))}%`); say('flowSound', sound);
   say('flowMonitor', !m.on ? 'off' : m.decode && m.decode !== 'bursts' ? decoderName(m.decode).replace(/[:(].*/, '').trim() : 'bursts');
   say('flowState', s.state === 'idle' ? '' : bad ? 'losing data' : iq && a != null ? 'complete' : ''); $('flowCard').dataset.level = bad ? 'warn' : iq && a != null ? 'ok' : '';

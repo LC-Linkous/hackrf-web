@@ -33,6 +33,7 @@ export const state = {
   scan: null,            // scanning for something to hear: { windows, i, hopping }
   monitor: { on: false },
   base: null, taking: null, baseNote: '',      // the baseline in use, the one being taken, and why there is none
+  run: null,             // the bridge's run.status: recordings on a schedule, or a setting in steps
   round: null,           // taking turns: { turns, i, until, moving }
   pointed: null,         // the signal under the pointer in the list
   canListen: false,

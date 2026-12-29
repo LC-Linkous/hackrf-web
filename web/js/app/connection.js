@@ -15,6 +15,7 @@ import { fillChannels, setMonitorFreq, showPacketTools } from './monitoring.js';
 import { bursts, con, db, explorer, picture, player, refreshDock } from './parts.js';
 import { acceptSweep, buildLegend, clearTrace } from './plots.js';
 import { backToLive, loadRecordings, refreshIqRec, stopFrames } from './recordings.js';
+import { runChanged, running } from './runs.js';
 import { joinSession, run, setForm, setSelect, updateRbw } from './session.js';
 import { $, APP_VERSION, chart, state } from './state.js';
 import { stopRound } from './turns.js';
@@ -71,7 +72,7 @@ export async function connect(demo) {
     if (state.session.state === 'iq') state.playedFrom = performance.now() - 1000 * (Date.now() / 1000 - (id.status.since || 0));
     if (state.session.state === 'iq') state.lastIq = { settings: state.session.settings, health: state.health };
     if (!demo) { settings.bridgeAddr = addr; saveSettings(); }
-    if (state.session.state === 'sweep' || state.session.state === 'iq') joinSession();
+    state.run = null; runChanged(id.status.run || { on: false }); if (!running() && (state.session.state === 'sweep' || state.session.state === 'iq')) joinSession();
     setEnabled(true); buildLegend(); chart.dirty = true; loadRecordings(); loadTransmit();
     if (bad) fault(`Preflight: ${probs.join(' ') || id.problem} See Settings, Bridge and diagnostics.`);
     if (demo || (state.hello.replay && state.session.state === 'idle')) { setForm('iq'); await run(); }       // something to look at straight away
@@ -92,7 +93,7 @@ export async function disconnect(lost) {
   try { if (!lost && state.mine) await rf.stop(); } catch {}
   rf.link.close(); state.leaving = false; $('connectBtn').disabled = false; state.demo = false; state.hello = null; state.connected = null; state.mine = false; state.health = state.gainTry = null; state.gainNote = '';
   stopRound(); player.stop(); state.scan = null; state.monitor = { on: false }; state.audio = { on: false }; state.listening = state.heard = false; state.hearing = null;
-  state.session = { state: 'idle', mode: null, settings: {} };
+  state.session = { state: 'idle', mode: null, settings: {} }; if (running()) state.run = { ...state.run, on: false, ended: 'this page is not connected any more. If the bridge is still there it goes on: connect again to see' }; runChanged(state.run || { on: false });
   stopFrames(); refreshIqRec({ active: false }); if (state.saved?.kind === 'iq') state.saved = null; $('txStatus').textContent = lost && $('txStatus').textContent ? 'connection lost: the bridge stops a tone when its page goes' : '';
   if (wasDemo) { clearTrace(); state.markers = []; renderMarkers(); }
   state.live = null; loadRecordings(); loadTransmit();
@@ -130,7 +131,7 @@ function onEvent(name, data) {
       if (was === 'tx') $('txStatus').textContent = data.reason && data.reason !== 'stopped' ? `Transmit failed: ${data.reason}` : 'transmit ended';
     } else {
       if (data.state !== was && data.state !== 'tx') clearTrace();
-      if (data.state !== 'tx' && !state.busy) joinSession();     // started from another tab
+      if (data.state !== 'tx' && !state.busy && !running()) joinSession();     // started from another tab
       clearFault();
     }
     refreshSessionUi(); buildLegend(); chart.dirty = true;
@@ -148,6 +149,7 @@ function onEvent(name, data) {
   }
   else if (name === 'monitor') { state.monitor = data; if (!data.on && state.round && !state.round.moving) stopRound(); if (data.on && !state.round && data.decode && data.decode !== $('decodeSel').value) { $('decodeSel').value = data.decode; fillChannels(); if (data.freq) setMonitorFreq(data.freq); bursts.show(data.decode); showPacketTools(); } refreshSessionUi(); }
   else if (name === 'bursts' || name === 'packets') { if (data.packets?.some(p => p.picture)) { picture.add(data.packets); for (const p of data.packets) delete p.picture; } const kind = data.decode || 'bursts', fresh = data.packets || data.bursts; db.add(kind, fresh, data); bursts.added(kind, fresh.length); explorer.later(); refreshDock(); }
+  else if (name === 'run') runChanged(data);
   else if (name === 'tx_log') showSent(data);
   else if (name === 'tx_limits') limitsChanged(data);
   else if (name === 'tx' && data.on) { $('txStatus').textContent = `ON AIR — ${fmtHzExact(data.freq)} · ${data.seconds_left} s left`; }

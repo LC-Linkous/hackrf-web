@@ -161,7 +161,7 @@ One session at a time; every change goes through `idle`.
 | `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `dc` (switch, off), `auto_gain` (switch, off), `window` (`"hann"`, `"hamming"`, `"blackman"`, `"rect"`; `"hann"`), `baseband_bw` (Hz, one of the board's filters, or `null` to fit the rate), `ppm`, `file` and `from` (see [Playing a recording](#playing-a-recording)), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording |
 | `session.stop` | none | Ends any session, including a tone. Forces it after 2 s |
 | `session.kill` | none | The same, without the 2 s |
-| `session.status` | none | `{ state, mode, settings, seq, fps, dropped, since, recording, audio, monitor, health, last_error }` |
+| `session.status` | none | `{ state, mode, settings, seq, fps, dropped, since, recording, audio, monitor, run, health, last_error }` |
 
 Gains are `lna` (0 to 40 dB; 32), `vga` (0 to 62 dB; 28) and `amp` (switch,
 off). They are snapped to the board's steps.
@@ -206,6 +206,30 @@ means too little gain.
 | `sweep` | `hackrf_sweep` | `session.start` with `mode: "sweep"` |
 | `iq` | `hackrf_transfer -r` | `session.start` with `mode: "iq"` |
 | `tx` | `hackrf_transfer -c` | `tx.tone` |
+
+### run
+
+A run needs an idle session. It goes on without a page. Until it ends, only it can start a session:
+other calls that need the board are answered with `busy`. `session.stop` and `session.kill` end it, too.
+
+| Method | Params | Result |
+|---|---|---|
+| `run.start` | `kind`, `iq` (what `session.start` takes for IQ mode, without `auto_gain` and `file`), `seconds`, `settle` (s after each start of the board, 0 to 60; 0.5), `wait` (s before it begins, up to 86,400; 0), [`details`](#details), and what is below | At once, as `run.status`. Everything is checked first |
+| `run.stop` | none | As `run.status`, once the board is free |
+| `run.status` | none | `{ on: false }` if there was none. Else `{ on, kind, n, of, phase, until, began, rows, seconds, settle }`, the params below, `path` of the CSV, and at the end `ended`: `"done"`, `"stopped"` or what went wrong |
+
+| `kind` | Params | `rows` |
+|---|---|---|
+| `record` | `seconds` (0.01 to 3600, required), `count` (1 to 1000; 5), `every` (s from start to start; 0 for one right after the other) | `{ name, t, late, seconds, arriving }`: the file, when it began, how many seconds late, how long it is, and the share of samples that arrived |
+| `steps` | `vary` (`freq`, `lna`, `vga`, `sample_rate`, `baseband_bw`), `values` (1 to 200 of them), `freq` (Hz, the channel to measure), `width` (Hz; 200 kHz), `seconds` (0.05 to 60; 1) | `{ value, t, level, noise, snr, peak, clipped }` |
+
+`phase` is `waiting`, `starting`, `settling`, `recording` or `measuring`, and `until` the time when it
+should be over. In `steps` the bridge chooses the centre itself, beside the channel. `level` is the
+power in the channel in dBFS and `noise` what a channel of that width holds elsewhere in the span.
+`snr` is the signal without the noise in it, in dB above the noise; `null` if there is no clear one.
+`peak` is the highest sample (up to 128), `clipped` the share of samples at the end of the range. The
+CSV has the same, with the details in its last line. Recordings have `run: { n, of, every, seconds }`
+in their details.
 
 ### iq and record
 
@@ -366,7 +390,6 @@ is sent until they are set again; `problem` says so.
 With `--allow-tx` every page starts unlocked. With `--no-tx`, and on macOS, no
 page can be unlocked; `hello.tx_unlock` says which it is.
 
-
 `duration` is a maximum, counted from launch, so the time on air is a little
 shorter. If the board is still busy from receiving, the bridge tries again for
 about a second. `settings` holds the values that were sent to the board. On
@@ -397,6 +420,7 @@ were killed.
 | `board` | `{ serial }` | another board was chosen |
 | `log` | `{ level, text }` | a line for the page's console |
 | `tx` | `{ on, freq, seconds_left }`, then `{ on: false }` | every second while transmitting |
+| `run` | as `run.status` | each part of a run begins, and at its end |
 | `tx_log` | as `tx.log` | after each transmission |
 | `tx_limits` | as `tx.limits` | a page changed them |
 
@@ -408,7 +432,7 @@ were killed.
   "features": ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
                "details", "ppm", "filter", "window",
                "ble", "adsb", "ais", "acars", "aprs", "same", "sonde", "lora", "zigbee", "wifi", "pager", "fobs", "meteor",
-               "sweep", "record", "auto_gain", "select", "tx", "tx_send"],
+               "sweep", "record", "auto_gain", "select", "runs", "tx", "tx_send"],
   "fake": false, "tx_max_seconds": 30,
   "allow_tx": false,       // transmit is on for this page from the start
   "tx_unlock": true }      // tx.enable may switch it on

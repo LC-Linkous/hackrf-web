@@ -51,15 +51,17 @@ function render(root, version) {
         step('Record', soft(b('Record'), ' and ', b('Download'), ' are in the top bar. Everything you recorded is listed under ', b('Recording'), ', the last tab on the card: press ', b('Play'), ' to look at it, listen to it or decode it again, without the board. IQ mode gives raw samples as a ', code('.sigmf'), ' file; a scan gives the frames as a ', code('.csv'), '.'))),
 
       h('h3', { id: 'about-repeat' }, 'Do it again later'),
+      soft('The ', b('Runs'), ' tab repeats things. ', b('Timed recordings'), ' makes the same recording several times, for example ten seconds each minute, in numbered files. ', b('One setting in steps'), ' changes the frequency, a gain, the sample rate or the filter step by step, and gives you a table and a plot of the signal, the noise and how far apart they are. The bridge does it by itself, so you can close the page. ', b('Compare two files'), ' draws two traces over each other and lists the settings that differ.'),
       soft('Under ', b('Settings'), ', ', b('Experiment'), ', write down what you are doing and what is connected. That, and every setting, goes into each recording, WAV, log, CSV and picture you make. ', b('Settings from a file…'), ' shows what any of them was made with, what is different now, and sets it all the same again.'),
       soft(b('Accuracy'), ' has two corrections for your board: its clock, measured on a signal whose frequency you know, and levels in dBm, from a carrier whose strength you know.'),
 
       h('h3', { id: 'about-python' }, 'Take it to Python'),
-      soft('The ', b('Python'), ' button on the card turns what the tab is set to into a short script. It uses the libraries this page is built on, ', a('https://github.com/LC-Linkous/hackRF_python', 'hackrfpy'), ' for the board and ', a('https://github.com/LC-Linkous/sdr_dsp_python', 'sdr_dsp'), ' for the signals, so you can go on from there: loop over frequencies, run it every night, or add your own analysis.'),
+      soft('The ', b('Python'), ' button on the card turns what the tab is set to into a short script. It uses the libraries this page is built on, ', a('https://github.com/LC-Linkous/hackRF_python', 'hackrfpy'), ' for the board and ', a('https://github.com/LC-Linkous/sdr_dsp_python', 'sdr_dsp'), ' for the signals, so you can go on from there: change two things at once, run it every night, or add your own analysis. The ', b('Runs'), ' and ', b('Transmit'), ' tabs have such a button, too.'),
       h('div.rows', {},
         row(b('Scan'), 'Writes every pass to a CSV file and prints the strongest signal'),
         row(b('IQ'), 'Records SigMF, then lists the noise floor and what stands out'),
         row(b('Listen'), 'Records the channel and turns it into a WAV file, step by step'),
+        row(b('Runs'), 'Records on the same schedule, or measures the same steps into a CSV file'),
         row(b('Transmit'), 'Sends the signal or recording after you typed yes. It keeps clear of the protected frequencies, but not of the limits you set here'),
         row(b('Monitor'), 'Prints bursts or decoded packets as JSON, one per line, with this project\'s own decoders')),
       soft('Press Disconnect or end the bridge first, because only one program can use the board. Then:'),

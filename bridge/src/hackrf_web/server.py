@@ -243,7 +243,7 @@ class Bridge:
                 "details", "ppm", "filter", "window",
                 *DECODERS]
         if not self.replay:
-            have += ["sweep", "record", "auto_gain", "select"]
+            have += ["sweep", "record", "auto_gain", "select", "runs"]
         if self.tx_unlock:
             have += ["tx", "tx_send"]
         return have
@@ -294,7 +294,7 @@ class Bridge:
             params = {} if params is None else params
             if not isinstance(params, dict) or not isinstance(method, str):
                 raise BridgeError("bad_request", "method must be text and params an object")
-            stopping = method in ("session.stop", "session.kill", "tx.stop") or (
+            stopping = method in ("session.stop", "session.kill", "tx.stop", "run.stop") or (
                 method == "tx.enable" and params.get("enabled") is False)
             if c.calls >= MAX_CALLS and not stopping:
                 raise BridgeError("busy", "too many calls waiting for a reply")
@@ -338,6 +338,13 @@ class Bridge:
         assert sm is not None
         if method == "session.start":
             return sm.start(p, c)
+        if method == "run.start":
+            begun = sm.run_start(p)
+            return lambda: begun
+        if method == "run.stop":
+            return sm.run_stop()
+        if method == "run.status":
+            return sm.run_status
         if method == "tx.tone":
             return sm.tx_tone(p, c)
         if method == "tx.send":
@@ -403,6 +410,8 @@ class Bridge:
             made = details.given(p)
             return lambda: sm.audio_save(last, made)
         if method == "record.start":
+            if sm.run is not None and sm.run.on:
+                raise BridgeError("busy", "record.start: a run is going on")
             seconds = number(p, "max_seconds", 0.01, 3600)
             made = details.given(p)
             return lambda: sm.record_start(seconds, made)
