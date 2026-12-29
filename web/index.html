@@ -39,7 +39,6 @@
     <button class="btn small" id="recDownload" disabled>Download</button>
   </div>
   <nav>
-    <button type="button" class="link" id="prefsLink" aria-expanded="false">Settings</button>
     <button type="button" class="link" id="aboutLink" aria-expanded="false">About</button>
     <a href="https://github.com/LC-Linkous/hackrf-web">Source</a>
   </nav>
@@ -49,60 +48,6 @@
 
 <!-- ================================================================ about -->
 <section class="about" id="about" aria-label="About hackrf-web" hidden></section>
-
-<!-- ================================================================ settings -->
-<section class="about prefs" id="prefs" aria-label="Settings" hidden>
-  <h2>Settings</h2>
-  <p class="soft">They are kept in this browser and take effect at once.</p>
-  <form id="settingsForm" class="cards">
-    <section class="card">
-      <h3>Saved setups</h3>
-      <p>A setup is everything on this page, and what is typed into Scan, IQ, Listen and Monitor.</p>
-      <div class="name"><input type="text" id="cfgName" maxlength="60" placeholder="Name, e.g. Pagers at home" aria-label="Name of the setup"><button type="button" class="btn" id="cfgSave">Save</button></div>
-      <ul class="saved" id="cfgList"></ul>
-      <div class="tools" style="margin-top:12px"><button type="button" class="btn small" id="cfgExport" title="The setup as it is now">Export as JSON</button><button type="button" class="btn small" id="cfgImport">Import JSON…</button><button type="button" class="btn small" id="cfgReset">Back to defaults</button></div>
-      <input type="file" id="cfgFile" accept=".json,application/json" hidden>
-      <p class="hint" id="cfgNote" role="status"></p>
-      <p class="hint">Never in a setup: the bridge's address and token, transmitting, the RF amplifier, showing what pagers say, and the names you gave to addresses. Filters are in it, and some of those hold an address.</p>
-      <label class="row check"><input type="checkbox" name="remember"> <span>Start with the fields as I left them</span></label>
-    </section>
-    <section class="card">
-      <h3>Look</h3>
-      <div class="field"><span class="label">Page</span><div class="radios stack"><label><input type="radio" name="look" value=""> <span>Like this computer</span></label><label><input type="radio" name="look" value="light"> <span>Light</span></label><label><input type="radio" name="look" value="dark"> <span>Dark</span></label></div></div>
-      <div class="field"><span class="label">Trace colours</span><div class="radios stack"><label><input type="radio" name="traces" value="instrument"> <span>Instrument (yellow, magenta max, cyan min / Q)</span></label><label><input type="radio" name="traces" value="blueamber"> <span>Blue / amber / green</span></label></div></div>
-      <div class="field"><label for="paletteSel">Waterfall and constellation colours</label><select id="paletteSel" name="palette" style="width:100%"></select><span class="palette-swatch"></span></div>
-    </section>
-    <section class="card">
-      <h3>Plots</h3>
-      <p>The level range and the waterfall's time are beside the plots, too.</p>
-      <div class="two-col">
-        <div class="field"><label for="refDbm">Top level</label><select id="refDbm" name="refDbm" style="width:100%"></select></div>
-        <div class="field"><label for="floorDbm">Bottom level</label><select id="floorDbm" name="floorDbm" style="width:100%"></select></div>
-        <div class="field"><label for="waterfallSecs">Waterfall shows</label><select id="waterfallSecs" name="waterfallSecs" style="width:100%"></select></div>
-        <div class="field"><label for="avgCount">Average over (frames)</label><input type="number" id="avgCount" name="avgCount" value="8" min="2" max="64" step="1"></div>
-      </div>
-      <div class="field"><label for="regionSel">Region, for bands, channels and FM</label><select id="regionSel" name="region" style="width:100%"><option value="us">United States</option><option value="eu">Europe</option></select></div>
-      <label class="row check"><input type="checkbox" name="bands"> <span>Name the bands over the spectrum</span></label>
-      <label class="row check"><input type="checkbox" name="zoomIq"> <span>Enlarge weak signals in the constellation</span></label>
-    </section>
-    <section class="card">
-      <h3>Monitor</h3>
-      <label class="row check"><input type="checkbox" name="packetLog"> <span>Write everything the Monitor finds to a file on this computer</span></label>
-      <p class="hint">A CSV in the recordings folder, a new one each time the Monitor starts. It has no limit, and says how often each packet has been seen. It holds addresses of devices around you, so think before you share one. The Packets tab opens them again: <b>Live ▾</b>.</p>
-      <div class="field"><label for="keepPackets">Packets this page holds at a time</label><select id="keepPackets" name="keepPackets" style="width:100%"><option value="20000">20,000</option><option value="50000">50,000</option><option value="100000">100,000</option><option value="200000">200,000 (needs about 200 MB)</option></select></div>
-    </section>
-    <section class="card">
-      <h3>IQ snapshots</h3>
-      <p>For the IQ time and constellation views.</p>
-      <label class="row check"><input type="checkbox" name="autoSnapshot"> <span>Take one every second while IQ runs</span></label>
-      <div class="field"><label for="snapshotCount">Length</label><select id="snapshotCount" name="snapshotCount" style="width:100%"><option value="4096">4096 samples</option><option value="16384">16384 samples</option><option value="65536">65536 samples</option></select></div>
-    </section>
-    <section class="card">
-      <h3>Debugging</h3>
-      <label class="row check"><input type="checkbox" name="rawFrames"> <span>Log every frame header in the console</span></label>
-    </section>
-  </form>
-</section>
 
 <div class="app" id="app">
   <!-- ================================================================ controls, in the order they are used -->
@@ -196,6 +141,7 @@
   <main class="main">
     <!-- before connecting: the empty plot area is the quick start -->
     <section class="welcome" id="welcome" aria-label="Get started">
+      <div class="chart-head" data-tabs></div>
       <h2>See what your HackRF One hears</h2>
       <p class="lede">Live spectrum, waterfall and recording in the browser. A small program on your computer, the bridge, talks to the board.</p>
       <p class="opening" id="opening" hidden>Connecting… If the browser asks whether this page may reach devices on your network, choose <b>Allow</b>: that is the bridge.</p>
@@ -229,11 +175,66 @@ uv run hackrf-web</pre>
       <p id="backToTrace" hidden><button type="button" class="btn" id="backBtn">Back to the last trace</button></p>
     </section>
 
+    <!-- settings: the third tab -->
+    <section class="about prefs" id="prefs" aria-label="Settings" hidden>
+  <div class="chart-head" data-tabs></div>
+  <p class="soft">They are kept in this browser and take effect at once.</p>
+  <form id="settingsForm" class="cards">
+    <section class="card">
+      <h3>Saved setups</h3>
+      <p>A setup is everything on this tab, and what is typed into Scan, IQ, Listen and Monitor.</p>
+      <div class="name"><input type="text" id="cfgName" maxlength="60" placeholder="Name, e.g. Pagers at home" aria-label="Name of the setup"><button type="button" class="btn" id="cfgSave">Save</button></div>
+      <ul class="saved" id="cfgList"></ul>
+      <div class="tools" style="margin-top:12px"><button type="button" class="btn small" id="cfgExport" title="The setup as it is now">Export as JSON</button><button type="button" class="btn small" id="cfgImport">Import JSON…</button><button type="button" class="btn small" id="cfgReset">Back to defaults</button></div>
+      <input type="file" id="cfgFile" accept=".json,application/json" hidden>
+      <p class="hint" id="cfgNote" role="status"></p>
+      <p class="hint">Never in a setup: the bridge's address and token, transmitting, the RF amplifier, showing what pagers say, and the names you gave to addresses. Filters are in it, and some of those hold an address.</p>
+      <label class="row check"><input type="checkbox" name="remember"> <span>Start with the fields as I left them</span></label>
+    </section>
+    <section class="card">
+      <h3>Look</h3>
+      <div class="field"><span class="label">Page</span><div class="radios stack"><label><input type="radio" name="look" value=""> <span>Like this computer</span></label><label><input type="radio" name="look" value="light"> <span>Light</span></label><label><input type="radio" name="look" value="dark"> <span>Dark</span></label></div></div>
+      <div class="field"><span class="label">Trace colours</span><div class="radios stack"><label><input type="radio" name="traces" value="instrument"> <span>Instrument (yellow, magenta max, cyan min / Q)</span></label><label><input type="radio" name="traces" value="blueamber"> <span>Blue / amber / green</span></label></div></div>
+      <div class="field"><label for="paletteSel">Waterfall and constellation colours</label><select id="paletteSel" name="palette" style="width:100%"></select><span class="palette-swatch"></span></div>
+    </section>
+    <section class="card">
+      <h3>Plots</h3>
+      <p>The level range and the waterfall's time are beside the plots, too.</p>
+      <div class="two-col">
+        <div class="field"><label for="refDbm">Top level</label><select id="refDbm" name="refDbm" style="width:100%"></select></div>
+        <div class="field"><label for="floorDbm">Bottom level</label><select id="floorDbm" name="floorDbm" style="width:100%"></select></div>
+        <div class="field"><label for="waterfallSecs">Waterfall shows</label><select id="waterfallSecs" name="waterfallSecs" style="width:100%"></select></div>
+        <div class="field"><label for="avgCount">Average over (frames)</label><input type="number" id="avgCount" name="avgCount" value="8" min="2" max="64" step="1"></div>
+      </div>
+      <div class="field"><label for="regionSel">Region, for bands, channels and FM</label><select id="regionSel" name="region" style="width:100%"><option value="us">United States</option><option value="eu">Europe</option></select></div>
+      <label class="row check"><input type="checkbox" name="bands"> <span>Name the bands over the spectrum</span></label>
+      <label class="row check"><input type="checkbox" name="zoomIq"> <span>Enlarge weak signals in the constellation</span></label>
+    </section>
+    <section class="card">
+      <h3>Monitor</h3>
+      <label class="row check"><input type="checkbox" name="packetLog"> <span>Write everything the Monitor finds to a file on this computer</span></label>
+      <p class="hint">A CSV in the recordings folder, a new one each time the Monitor starts. It has no limit, and says how often each packet has been seen. It holds addresses of devices around you, so think before you share one. The Packets tab opens them again: <b>Live ▾</b>.</p>
+      <div class="field"><label for="keepPackets">Packets this page holds at a time</label><select id="keepPackets" name="keepPackets" style="width:100%"><option value="20000">20,000</option><option value="50000">50,000</option><option value="100000">100,000</option><option value="200000">200,000 (needs about 200 MB)</option></select></div>
+    </section>
+    <section class="card">
+      <h3>IQ snapshots</h3>
+      <p>For the IQ time and constellation views.</p>
+      <label class="row check"><input type="checkbox" name="autoSnapshot"> <span>Take one every second while IQ runs</span></label>
+      <div class="field"><label for="snapshotCount">Length</label><select id="snapshotCount" name="snapshotCount" style="width:100%"><option value="4096">4096 samples</option><option value="16384">16384 samples</option><option value="65536">65536 samples</option></select></div>
+    </section>
+    <section class="card">
+      <h3>Debugging</h3>
+      <label class="row check"><input type="checkbox" name="rawFrames"> <span>Log every frame header in the console</span></label>
+    </section>
+  </form>
+</section>
+
     <div class="plot-area" id="plotArea" hidden>
-      <div class="chart-head">
-        <div class="maintabs" role="group" aria-label="What to look at">
+      <div class="chart-head" data-tabs>
+        <div class="maintabs" id="mainTabs" role="group" aria-label="What to look at">
           <button type="button" class="btn" id="plotsTab" aria-pressed="true">Plots</button>
           <button type="button" class="btn" id="packetsTab" aria-pressed="false">Packets <span class="n" id="packetsCount"></span></button>
+          <button type="button" class="btn" id="prefsTab" aria-pressed="false">Settings</button>
         </div>
         <div class="views" id="viewSlot"></div>
         <div class="tools" id="traceTools" role="group" aria-label="Trace math">

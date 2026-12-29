@@ -148,7 +148,7 @@ a { color: var(--accent); }
 .card h3 { margin: 0 0 8px; font-size: 1.12rem; }
 .card p { margin: 0 0 12px; color: var(--ink-2); }
 pre.code { margin: 0 0 12px; padding: 10px 14px; font-family: var(--mono); font-size: .84rem; line-height: 1.6; background: var(--screen); border: 1px solid var(--edge); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.welcome { padding: clamp(20px, 6vh, 64px) clamp(16px, 5vw, 80px) 32px; flex: 1; }
+.welcome { --side: clamp(16px, 5vw, 80px); padding: 8px var(--side) 32px; flex: 1; } .welcome .chart-head { margin: 0 calc(14px - var(--side)) clamp(14px, 5vh, 50px); }
 .welcome pre.code { font-size: .8rem; }
 .welcome h2 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 8px; }
 .lede { font-size: 1.06rem; margin: 0 0 26px; max-width: 640px; color: var(--ink-2); }
@@ -175,7 +175,7 @@ pre.code { margin: 0 0 12px; padding: 10px 14px; font-family: var(--mono); font-
 .about a.doc b { display: block; } .about a.doc span { color: var(--ink-2); font-size: .92rem; }
 
 .prefs .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; align-items: start; max-width: 1220px; }
-.prefs { padding-top: 26px; } .prefs h2, .prefs > p { max-width: 1220px; } .prefs .card h3 { font-size: 1.08rem; margin: 0 0 6px; } .prefs .card .field { margin: 12px 0; } .prefs .card .row.check { margin: 10px 0; }
+.prefs { padding: 8px 14px 24px; } .prefs .chart-head { margin-bottom: 14px; } .prefs > p { max-width: 1220px; } .prefs .card h3 { font-size: 1.08rem; margin: 0 0 6px; } .prefs .card .field { margin: 12px 0; } .prefs .card .row.check { margin: 10px 0; }
 .prefs .saved { list-style: none; margin: 10px 0 0; padding: 0; } .prefs .saved li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--edge); margin: 0; color: var(--ink); } .prefs .saved b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .prefs .name { display: flex; gap: 8px; } .prefs .name input { flex: 1; font-family: var(--font); }
 

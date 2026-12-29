@@ -1,6 +1,13 @@
 """hackrf-web bridge: loopback WebSocket server in front of hackrfpy."""
 # SPDX-License-Identifier: GPL-2.0-only
+import os
 from importlib.metadata import PackageNotFoundError, version as _pkg_version
+
+# Before numpy is imported. Its math library starts a thread for every core, and for the
+# many small products in a filter those only wait for each other: three times the work for
+# the same result, and sound that can't keep up when the computer has anything else to do.
+for _name in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
+    os.environ.setdefault(_name, "1")
 
 try:
     # One source of truth: bridge/pyproject.toml. A hardcoded string here

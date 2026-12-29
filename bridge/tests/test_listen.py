@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import time
 import wave
 from pathlib import Path
@@ -160,6 +163,26 @@ def test_slow_computer_loses_sound_not_samples(monkeypatch: pytest.MonkeyPatch) 
         lis.worker.push(np.zeros(BLOCK, np.complex64))
     assert time.monotonic() - t0 < 0.2 and lis.lost >= 20
     lis.worker.stop()
+
+
+def test_what_was_lost_is_silence_so_that_the_rest_keeps_its_speed(tmp_path: Path) -> None:
+    want = {"freq": 98.1e6, "mode": "wfm", "squelch": None, "deemphasis_us": 75}
+    lis = Listener(2e6, 98.5e6, want, send=lambda d: None, fail=lambda e: None)
+    x = np.exp(2j * np.pi * -0.4e6 * np.arange(BLOCK) / 2e6).astype(np.complex64)
+    for number in range(100):
+        if number % 3 != 1:                         # every third never got here
+            lis._block(number, x)
+    assert lis.save(str(tmp_path), 60)["seconds"] == pytest.approx(100 * BLOCK / 2e6, abs=0.25)
+    lis.worker.stop()
+
+
+def test_numpy_does_not_start_a_thread_for_every_core() -> None:
+    code = "import os, hackrf_web.cli; print(os.environ['OPENBLAS_NUM_THREADS'])"
+    for given, used in ((None, "1"), ("3", "3")):       # unless somebody wants that
+        env = {k: v for k, v in os.environ.items() if k != "OPENBLAS_NUM_THREADS"}
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                             env=env | ({"OPENBLAS_NUM_THREADS": given} if given else {}))
+        assert out.stdout.strip() == used, out.stderr
 
 
 def test_recording_is_untouched_by_listening(client: Client) -> None:

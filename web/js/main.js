@@ -12,7 +12,6 @@ import { renderIqTime, renderConstellation } from './plot/iq.js';
 import { buildLut, buildPixels, cssGradient } from './plot/palettes.js';
 import { cssVar } from './plot/common.js';
 import { settings, applyTheme, theme, flipTheme, onComputerTheme, initSettingsPanel, fillOptions, adopt, resetSettings, TOPS, FLOORS, WATERFALLS, save as saveSettings, levelRange } from './ui/settings.js';
-import { createPage } from './ui/pages.js';
 import * as configs from './ui/configs.js';
 import { also, only } from './ui/packetfilter.js';
 import { initConsole } from './ui/console.js';
@@ -100,8 +99,7 @@ const sigList = createSigList({ table: $('signalsTable'), note: $('signalsNote')
 const dock = initDock($('dock'), $('dockHandle'), tab => { if (tab === 'console') { state.conErrors = 0; con.focus(); } if (tab === 'signals') sigList.draw(true); if (tab === 'stations') stationList.draw(playingStation()); refreshDock(); });
 function refreshDock() { $('conErrors').hidden = !state.conErrors; $('conErrors').textContent = state.conErrors; $('markerCount').textContent = state.markers.length || ''; $('burstCount').textContent = bursts.count || ''; $('signalCount').textContent = signals.list.length || ''; $('stationCount').textContent = stations.list.length || ''; $('packetsCount').textContent = db.total ? db.total.toLocaleString('en-US') : ''; }
 const recorder = createRecorder(), player = createPlayer();
-const about = initAbout($('about'), $('aboutLink'), { version: APP_VERSION, onToggle: on => { if (on) prefs.show(false); refreshScreens(); }, onDemo: async () => { if (state.demo) return; if (state.rf) await disconnect(); await connect(true); } });
-const prefs = createPage({ root: $('prefs'), link: $('prefsLink'), label: 'Settings', hash: '#settings', onToggle: on => { if (on) { about.show(false); listConfigs(); } refreshScreens(); } });
+const about = initAbout($('about'), $('aboutLink'), { version: APP_VERSION, onToggle: () => refreshScreens(), onDemo: async () => { if (state.demo) return; if (state.rf) await disconnect(); await connect(true); } });
 const OLD_BRIDGE = 'This bridge is older than the page: git pull, then uv sync in bridge/.';
 /** The recording that is being played in place of the board, if one is: { name, seconds, … }. */
 const replaying = () => state.hello?.replay || (state.session.state === 'iq' && state.session.settings.replay) || null;
@@ -109,19 +107,21 @@ const TABS = [['modeSweep', 'sweep'], ['modeIq', 'iq'], ['tabListen', 'listen'],
 const VIEWS = { spectrum: 'Spectrum', waterfall: 'Waterfall', iqtime: 'IQ time', constellation: 'Constellation' };
 const panes = createPanes($('panes'), $('plotHandle'), $('viewSlot'), VIEWS, () => { wirePanes(); buildLegend(); chart.dirty = true; });
 
-// ---------------------------------------------------------------- Plots or Packets
+// ---------------------------------------------------------------- Plots, Packets or Settings
 const HEIGHT = 'hackrf-web.explorerH', tall = stretchable($('explorer'), () => { try { return +localStorage.getItem(HEIGHT); } catch { return 0; } }, h => { try { localStorage.setItem(HEIGHT, h || ''); } catch {} });
 tall.by($('plotHandle')); tall.fit();
 let shrunk = false;                                       // the log at the bottom was closed to make room
-/** The upper part: the plots, or the Packets tab. The log below would show the same twice, so it makes room. */
+let view = 'plots';
+/** One of the tabs. The log at the bottom would show the packets twice, so it makes room for them. */
 function lookAt(what) {
-  const packets = what === 'packets'; if (packets === explorer.visible) return;
-  $('plotsTab').setAttribute('aria-pressed', String(!packets)); $('packetsTab').setAttribute('aria-pressed', String(packets));
+  about.show(false); if (what === view) return; view = what;
+  const packets = what === 'packets'; for (const [id, v] of [['plotsTab', 'plots'], ['packetsTab', 'packets'], ['prefsTab', 'settings']]) $(id).setAttribute('aria-pressed', String(v === what));
   for (const id of ['viewSlot', 'traceTools', 'plotHead', 'panes']) $(id).hidden = packets;
-  if (packets && dock.open === 'bursts') { dock.show(null); shrunk = true; } else if (!packets && shrunk) { if (!dock.open) dock.show('bursts'); shrunk = false; }
-  explorer.visible = packets; $('plotArea').scrollTop = 0; chart.dirty = true;
+  if (packets && dock.open === 'bursts') { dock.show(null); shrunk = true; } else if (what === 'plots' && shrunk) { if (!dock.open) dock.show('bursts'); shrunk = false; }
+  if (what === 'settings') { listConfigs(); $('prefs').scrollTop = 0; }
+  explorer.visible = packets; $('plotArea').scrollTop = 0; refreshScreens();
 }
-$('plotsTab').addEventListener('click', () => lookAt('plots')); $('packetsTab').addEventListener('click', () => lookAt('packets'));
+$('plotsTab').addEventListener('click', () => lookAt('plots')); $('packetsTab').addEventListener('click', () => lookAt('packets')); $('prefsTab').addEventListener('click', () => lookAt('settings'));
 
 // ---------------------------------------------------------------- status / enable
 /** Something went wrong: say so under the top bar, and leave it there until something works again. */
@@ -136,8 +136,12 @@ function refreshStatus() {
 }
 /** Which of the three screens: About, get started, or the plots. */
 function refreshScreens() {
-  const welcome = state.welcome && !state.rf;
-  $('app').hidden = about.open || prefs.open; $('welcome').hidden = !welcome; $('plotArea').hidden = welcome; $('footer').hidden = !(about.open || prefs.open || welcome);
+  // Before connecting, the start screen takes the place of the plots; the other two tabs work without a board
+  const welcome = state.welcome && !state.rf && view === 'plots', settingsTab = view === 'settings';
+  $('app').hidden = about.open; $('welcome').hidden = !welcome; $('prefs').hidden = !settingsTab; $('plotArea').hidden = welcome || settingsTab; $('footer').hidden = !(about.open || welcome);
+  // The tabs are at the top of whichever is shown
+  const tabs = $('mainTabs'), home = $(welcome ? 'welcome' : settingsTab ? 'prefs' : 'plotArea').querySelector('[data-tabs]');
+  if (tabs.parentElement !== home) { const focus = tabs.contains(document.activeElement) && document.activeElement; home.prepend(tabs); if (focus) focus.focus({ preventScroll: true }); }
   $('opening').hidden = !state.connecting || state.demo; $('choices').hidden = !!state.connecting; $('backToTrace').hidden = !state.sweep || !!state.connecting;
   chart.dirty = true;
 }
@@ -509,7 +513,7 @@ function refreshListen() {
   $('listenText').textContent = !rf ? 'Connect first.' : !can ? (state.demo ? 'The demo has no sound.' : OLD_BRIDGE) : a.on && !mine ? 'Another page is listening.'
     : state.scan ? (mine && a.freq ? `Stopped at ${at}` : `Scanning${w > 1 ? `, part ${state.scan.i + 1} of ${w}` : ''}…`)
     : !mine ? `Plays one channel, or scans a range and stops where something is sent. Right-click the spectrum to listen there.${plan}`
-    : !h ? 'Waiting for sound…' : state.loss > 0.02 ? `${Math.round(100 * state.loss)}% of the sound is missing: this computer is too busy. ${state.session.settings.sample_rate > 8e6 ? 'A sample rate of 8 MHz is easier for it.' : 'Close other programs, or stop the Monitor.'}` : `${h.open ? 'Playing' : 'Silent: below the squelch'} · ${at} · channel ${h.level?.toFixed(0) ?? '—'} dBFS`;
+    : !h ? 'Waiting for sound…' : state.health?.arriving < 0.95 ? `Only ${Math.round(100 * state.health.arriving)}% of the signal gets from the HackRF to this computer, so the sound has holes. Choose a lower sample rate, plug the board straight into the computer, or close other programs.` : state.loss > 0.02 ? `${Math.round(100 * state.loss)}% of the sound is missing: this computer is too busy. ${state.session.settings.sample_rate > 8e6 ? 'A sample rate of 8 MHz is easier for it.' : 'Close other programs, or stop the Monitor.'}` : `${h.open ? 'Playing' : 'Silent: below the squelch'} · ${at} · channel ${h.level?.toFixed(0) ?? '—'} dBFS`;
   const st = mine && h?.station || {}, name = [settings.region === 'us' && st.callsign, st.name].filter(Boolean).join(' · ');
   $('station').hidden = state.tab !== 'listen' || !(name || st.text); const more = document.createElement('span'); more.textContent = st.text ? `${name ? ' — ' : ''}${st.text}` : ''; $('station').replaceChildren(name, more);
   $('squelchOut').textContent = +$('squelch').value <= -100 ? 'off' : `${$('squelch').value} dBFS`;
@@ -584,7 +588,7 @@ async function connect(demo) {
     if (e.message !== 'cancelled') fault('Connection failed: ' + e.message);
   }
 }
-function askForToken() { about.show(false); state.welcome = true; refreshScreens(); $('bridgeToken').focus(); }
+function askForToken() { lookAt('plots'); state.welcome = true; refreshScreens(); $('bridgeToken').focus(); }
 /** lost: why, if it was not the person's choice. */
 async function disconnect(lost) {
   if (!state.rf) return;                                     // still opening: connect() reports it
@@ -866,7 +870,7 @@ function renderPane(pane) {
   if ((v === 'iqtime' || v === 'constellation') && !state.snap) { ctx.font = '13px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-2'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(state.session.state === 'iq' ? 'Waiting for a snapshot…' : 'This view needs IQ mode.', W / 2, H / 2); return null; }
   if (v === 'iqtime') { renderIqTime(ctx, W, H, state.snap, Math.min(2048, state.snap?.count || 2048)); return null; }
   if (v === 'constellation') { renderConstellation(ctx, W, H, state.snap, state.lut, settings.zoomIq); return null; }
-  if (!sw) { ctx.font = '13px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-3'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(state.session.state === 'idle' ? 'Press Start on the left.' : 'Waiting for the first frame…', W / 2, H / 2); return null; }
+  if (!sw) { ctx.font = '13px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-3'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(state.session.state === 'idle' ? 'Press Start in the card below.' : 'Waiting for the first frame…', W / 2, H / 2); return null; }
   let g;
   if (v === 'waterfall') g = renderWaterfall(ctx, W, H, sw, state.history, state.markers, chart.hover, state.pixels, levelRange(), sw.unit, settings.waterfallSecs, panes.layout !== 'sw');
   else { g = renderSpectrum(ctx, W, H, sw, state.layers, state.held, state.markers, chart.hover, state.base && !mismatch(state.base, sw) ? { f: state.base.f, dbm: state.base.level } : null, levelRange(), sw.unit, listenChannel()); drawExtras(ctx, g, sw); drawSignals(ctx, g, sw); }
@@ -1142,10 +1146,10 @@ $('cfgFile').addEventListener('change', async () => {
 $('cfgReset').addEventListener('click', () => { if (!confirm('Put every setting back to what it was at first? Saved setups stay.')) return; resetSettings(); refreshPrefs(); state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); fillRanges(); settingChanged('keepPackets'); panes.restore({ layout: 1, heights: {} }); showTheme(); settingChanged(''); refreshSessionUi(); $('cfgNote').textContent = 'Back to the defaults.'; });
 addEventListener('pagehide', () => { if (settings.remember) configs.last.put(configNow()); });
 window.addEventListener('beforeunload', e => { if (unsavedFrames()) { e.preventDefault(); e.returnValue = ''; } });
-window.addEventListener('hashchange', () => { if (readHash()) connect(false); else if (location.hash === '#about') about.show(true); else if (location.hash === '#settings') prefs.show(true); });
+window.addEventListener('hashchange', () => { if (readHash()) connect(false); else if (location.hash === '#about') about.show(true); else if (location.hash === '#settings') lookAt('settings'); });
 
 $('appVersion').textContent = 'v' + APP_VERSION;
 $('bridgeAddr').value = isLoopback(location.host) ? location.host : settings.bridgeAddr;    // a bridge serves its own page
 if (settings.remember && configs.last.get()) try { useConfig(configs.parse(JSON.stringify(configs.last.get()))); } catch {}
 wirePanes(); renderMarkers(); showTheme(); refreshRec(); setEnabled(false); tick();
-if (readHash()) connect(false); else if (location.hash === '#about') about.show(true); else if (location.hash === '#settings') prefs.show(true);
+if (readHash()) connect(false); else if (location.hash === '#about') about.show(true); else if (location.hash === '#settings') lookAt('settings');

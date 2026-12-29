@@ -2,6 +2,21 @@
 
 ## Unreleased — toward v0.3.0
 
+### Settings as a tab
+
+- **Changed:** *Settings* is a tab beside *Plots* and *Packets*. Settings and Packets can be
+  opened before you connect, for example to look at an old log.
+- **Changed:** the README has the setup in more detail: where the tools come from, how
+  hackrf-web finds them, and where the start button is.
+
+### Choppy sound
+
+- **Fixed:** listening could lose much of the sound on computers with many cores, because
+  numpy's math library kept all of them busy waiting. It uses one thread now.
+- **Fixed:** a WAV with lost pieces played too fast. They are silence now.
+- **Added:** the Listen tab says when the samples don't get from the board to the computer
+  fast enough. `health` has that as `arriving`.
+
 ### Stations and taking turns
 
 - **Added:** *Stations*: frequencies saved with a name, kind and squelch. Scans can go

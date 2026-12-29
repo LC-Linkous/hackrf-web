@@ -115,6 +115,7 @@ def test_health_is_in_the_status(client: Client) -> None:
     client.result("session.start", IQ)
     client.spectrum_frames(4)
     h = client.result("session.status")["health"]
+    assert h["arriving"] is None or 0 < h["arriving"] <= 1
     assert h["verdict"] == "ok" and h["verdict"] in HEALTH_VERDICTS
     client.result("session.stop")
     assert client.result("session.status")["health"] is None

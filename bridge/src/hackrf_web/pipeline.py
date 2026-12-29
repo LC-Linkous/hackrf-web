@@ -88,6 +88,34 @@ class SpectrumTap:
         self.on_spectrum(out)
 
 
+class Arrivals:
+    """How much of the board's samples reach us: 1.0 if they come as fast as they are made.
+
+    What the board drops because the computer reads too slowly is never seen here, only
+    that less comes than should. Pauses even out over the seconds between two looks.
+    """
+
+    def __init__(self, sample_rate: float) -> None:
+        self.sample_rate = sample_rate
+        self._since: float | None = None
+        self._samples = 0
+
+    def __call__(self, block: np.ndarray) -> None:
+        if self._since is None:                     # the first ones waited in the pipe
+            self._since = time.monotonic()
+        else:
+            self._samples += len(block)
+
+    def share(self) -> float | None:
+        """Since the last time this was asked. None if that is too short to tell."""
+        now = time.monotonic()
+        if self._since is None or now - self._since < 1.0:
+            return None
+        share = self._samples / self.sample_rate / (now - self._since)
+        self._since, self._samples = now, 0
+        return min(1.0, share)
+
+
 class HealthTap:
     """Runs capture_health on a fresh stretch of the raw stream every 2 s.
 
@@ -99,12 +127,14 @@ class HealthTap:
     def __init__(self, sample_rate: float,
                  on_result: Callable[[dict[str, Any]], None] | None = None) -> None:
         self.sample_rate, self.on_result = sample_rate, on_result
+        self.arrivals = Arrivals(sample_rate)
         self.last: dict[str, Any] | None = None
         self._parts: list[np.ndarray] = []
         self._have = 0
         self._due = 0.0
 
     def __call__(self, block: np.ndarray) -> None:
+        self.arrivals(block)
         now = time.monotonic()
         if not self._have and now < self._due:
             return
@@ -112,7 +142,8 @@ class HealthTap:
         self._have += len(block)
         if self._have < HEALTH_SAMPLES:
             return
-        self.last = capture_health(np.concatenate(self._parts), sample_rate=self.sample_rate)
+        self.last = {**capture_health(np.concatenate(self._parts), sample_rate=self.sample_rate),
+                     "arriving": self.arrivals.share()}
         self._parts, self._have = [], 0
         self._due = now + HEALTH_EVERY
         if self.on_result is not None:

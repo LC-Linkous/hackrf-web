@@ -187,8 +187,10 @@ begun; `settings.auto_gain` is then `{ status, lna, vga, counts, signal_db, trie
 `signal_db` is how far the strongest signal stood above the noise, `counts` the
 peak out of 128.
 
-`health` is `null` or sdr_dsp's `capture_health` for the last 262,144 samples,
-renewed every 2 s in IQ mode: `peak_dbfs`, `adc_counts`, `clip_fraction`,
+`health` is `null` or sdr_dsp's `capture_health` for the last 262,144 samples, with
+`arriving` added: how much of what the board receives reaches the bridge, 1 for all of it,
+`null` until that is known. It is renewed every 2 s in IQ mode: `peak_dbfs`,
+`adc_counts`, `clip_fraction`,
 `dc_offset`, `dc_ratio`, `verdict`, `reasons[]`, `ok`. `null` in a field means
 not known. A `stuck_dc` verdict at low `adc_counts` (below about 20) usually
 means too little gain.

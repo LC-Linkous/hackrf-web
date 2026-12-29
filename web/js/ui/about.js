@@ -39,10 +39,11 @@ function render(root, version) {
 
       h('h3', { id: 'about-setup' }, 'Quick start'),
       h('ol.steps', {},
-        step('Install the two things it needs', soft(a('https://docs.astral.sh/uv/', 'uv'), ', which also installs Python if you have none, and the ', a('https://hackrf.readthedocs.io/en/latest/installing_hackrf_software.html', 'HackRF tools'), '. If the tools are not on the PATH, step 4 says where to name their folder.')),
+        step('Install the two things it needs', soft(a('https://docs.astral.sh/uv/', 'uv'), ', which also installs Python if you have none, and the ', a('https://hackrf.readthedocs.io/en/latest/installing_hackrf_software.html', 'HackRF tools'), '. On Windows they are under Actions in the HackRF repository on GitHub, and you have to be logged in there to download them.')),
         step('Get the code', pre('git clone ' + REPO, 'cd hackrf-web/bridge', 'uv sync')),
-        step('Check the board', pre('uv run hackrf-web --doctor'), soft('It should list your board and find no problems. On Linux, if it only works with ', code('sudo'), ', the udev rules are missing; most packages of the HackRF tools include them.')),
-        step('Start it', pre('uv run hackrf-web'), soft('Your own copy of this page opens, connected. To keep options such as the tools folder, copy ', code('.env.example'), ' to ', code('.env'), ' in the same folder.'))),
+        step('Say where the tools are, if they are not on the PATH', soft('In the same folder, copy ', code('.env.example'), ' to ', code('.env'), ' and put the folder in it:'), pre('HACKRF_WEB_TOOLS_DIR=C:\\hackrf-tools-windows')),
+        step('Check the board', pre('uv run hackrf-web --doctor'), soft('It should list your board, find no problems, and show the tools in the folder you expect. On Linux, if it only works with ', code('sudo'), ', the udev rules are missing; most packages of the HackRF tools include them.')),
+        step('Start it', pre('uv run hackrf-web'), soft('Your own copy of this page opens, connected. The start button is on the card below the plot.'))),
       soft('To update later: ', code('git pull'), ', then ', code('uv sync'), ' in ', code('hackrf-web/bridge'), '.'),
 
       h('h3', { id: 'about-use' }, 'Using the page'),

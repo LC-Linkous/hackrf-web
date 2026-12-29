@@ -107,6 +107,8 @@ class Listener:
         self._gain, self._carrier, self._hang = 0.0, 0.0, 0
         self._scan: ChannelScan | None = None
         self._looked = 0
+        self._next = 0                              # the block that should come now
+        self._gap = 0.0                             # seconds that were lost before it
         self._seq = 0
         self.want: dict[str, Any] = {}
         self.tune(want)
@@ -158,11 +160,13 @@ class Listener:
         self._receiver = receiver                   # None while a scan is between channels
         self._channel: list[np.ndarray] = []
         self._have = 0
-        self._carrier = self._gain = 0.0
+        self._carrier = self._gain = self._gap = 0.0
 
     def _block(self, number: int, block: np.ndarray) -> None:
         moved, frame = False, None
         with self._lock:
+            self._gap += (number - self._next) * BLOCK / self.rate
+            self._next = number + 1
             if self._scan is not None and (number - self._looked) * BLOCK >= LOOK_EVERY * self.rate:
                 self._looked = number
                 moved = self._scan.look(block, number * BLOCK / self.rate)
@@ -203,6 +207,9 @@ class Listener:
         self._gain = gain
         # Half of full scale for full deviation: stations go over it, and it must not clip.
         pcm = np.clip(np.rint(sound * 16384), -32768, 32767).astype("<i2")
+        if self._gap:                               # silence, or the rest would play too fast
+            pcm = np.concatenate([np.zeros(round(self._gap * AUDIO_RATE), "<i2"), pcm])
+            self._gap = 0.0
         self._heard.append(pcm)
         self._heard_samples += len(pcm)
         while self._heard_samples > KEEP_SECONDS * AUDIO_RATE:

@@ -48,7 +48,8 @@ You don't need GNU Radio or any other SDR software.
 
 **Windows**
 
-1. Sign in to GitHub. Without it the download link doesn't work.
+1. **Sign in to GitHub.** You have to be logged in to see and download the artifacts in
+   step 3. A free account is enough.
 2. Open the [Actions tab of the HackRF repository](https://github.com/greatscottgadgets/hackrf/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess)
    and click a recent run of **Build** with a green check mark. GitHub deletes these files after
    a while, so take a new one.
@@ -57,9 +58,14 @@ You don't need GNU Radio or any other SDR software.
    files next to the `.exe` files.
 5. Plug in the HackRF and run `C:\hackrf-tools-windows\hackrf_info.exe` in PowerShell.
 
-You don't have to add the folder to the PATH: [step 4](#4-check-everything) tells hackrf-web
-where it is. If you have [radioconda](https://github.com/ryanvolz/radioconda), you already have
-the tools.
+You don't have to add the folder to the PATH. **Tell hackrf-web where it is** with one line in
+`bridge/.env`, as in [step 4](#4-check-everything):
+
+```ini
+HACKRF_WEB_TOOLS_DIR=C:\hackrf-tools-windows
+```
+
+If you have [radioconda](https://github.com/ryanvolz/radioconda), you already have the tools.
 
 **Linux** (use the line for your system)
 
@@ -145,6 +151,11 @@ Then, with the board plugged in:
 uv run hackrf-web --doctor
 ```
 
+**Where it looks for the tools:** first in the folder from `--tools-dir` or
+`HACKRF_WEB_TOOLS_DIR`, then on the PATH. It goes by the file names, and can't tell an old
+set from a new one. If another program brought its own set and your folder is misspelled,
+that one is used. `--doctor` prints the full path of each tool, so check that they are yours.
+
 You want to see `OK` beside `hackrf_info`, `hackrf_transfer` and `hackrf_sweep`,
 `boards detected : 1`, and `no problems found`. The other tools in the list are optional.
 
@@ -156,7 +167,12 @@ uv run hackrf-web
 ```
 
 Your browser opens the page at `http://127.0.0.1:8765/`, already connected: the green dot at
-the top names your board. Choose a band on the **Scan** tab and press **Start scan**.
+the top names your board.
+
+The controls are in the card **below the plot**, with the tabs *Scan*, *IQ*, *Listen* and
+*Monitor*. Choose a band on **Scan** and press **Start scan**, the button at the right end
+of those tabs. Only the gains, transmit, recordings and diagnostics are in the sidebar.
+Settings are a tab above the plot, beside *Plots* and *Packets*.
 
 Leave the terminal open while you use the page. Ctrl+C there stops the bridge and lets go
 of the board.
@@ -240,6 +256,8 @@ Then start the bridge again. If you downloaded a ZIP instead, download a new one
 | `uv` is not recognized, or not found | Open a new terminal after installing it |
 | The page says that the bridge is older | [Update](#update), and start the bridge again |
 | *This computer is losing some* | Choose a lower sample rate, and plug the board straight into the computer |
+| The sound is choppy | The line under the *Listen* fields says why. 8 MHz is easier than 20, and the Monitor costs time, too |
+| No *hackrf-tools-windows* to download on GitHub | Log in to GitHub: the artifacts are only for people who are. If you are, the run is too old; choose a newer one |
 
 Still stuck? *Bridge and diagnostics* on the page, or `--doctor`, makes a report for
 [an issue](https://github.com/LC-Linkous/hackrf-web/issues). It has the serial number of
@@ -359,9 +377,9 @@ carries both versions, and the page says if they disagree.
 ```
 ┌────────────────────────────────────────────────────────────────────┐
 │ hackrf-web [Disconnect] ● HackRF One   ● Record  Stop  Download    │
-│                                      Settings About Source ☀ Light │
+│                                               About Source ☀ Light │
 ├───────────────┬────────────────────────────────────────────────────┤
-│ LNA, VGA, amp │ Spectrum Waterfall …   Max  Min  Average Hold Clear │
+│ LNA, VGA, amp │ [Plots][Packets][Settings]  Spectrum Waterfall … … │
 │ ● Good level  │ live  Level  Waterfall   Windows [1][S+W][2][4]     │
 │ ───────────── │ ┌────────────────────────────────────────────────┐ │
 │ Transmit    + │ │            the plot gets the rest              │ │
@@ -542,7 +560,7 @@ view. Double-click the bar to fit the window again.
 - **Console** — every call and reply, and what the bridge reports. Type
   `method.name {json}` to call the bridge directly. Minimized until you open it;
   a red number means something went wrong. The About page has examples.
-- **Settings** — a page of its own, from the top bar: colours, levels, how far back the
+- **Settings** — the tab beside *Plots* and *Packets*. It works before you connect, too: colours, levels, how far back the
   waterfall goes, region, snapshots, the packet log.
 - **Setups** — save the settings and everything typed into the tabs under a name, or as a
   JSON file for another computer. The bridge's token, transmitting, the RF amplifier and
