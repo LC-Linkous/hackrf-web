@@ -61,6 +61,31 @@ jobs:
       - name: CLI starts and reports its version
         run: uv run hackrf-web --version
 
+  browser:
+    # The page as people use it: every tab, in Chromium, with the simulated board.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: bridge
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: '3.12'
+      - name: Sync environment
+        run: uv sync --locked
+      - name: Install a browser
+        run: uv run --with 'playwright>=1.50,<2' playwright install --with-deps chromium
+      - name: Use the page
+        run: uv run --with 'playwright>=1.50,<2' python ../tests/browser.py --keep pictures
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-pictures
+          path: bridge/pictures
+
   build:
     # The wheel is not published (hackrf-web is installed from a checkout);
     # building it proves the page bundling still works.

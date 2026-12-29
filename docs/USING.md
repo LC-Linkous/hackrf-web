@@ -8,7 +8,21 @@ it runs.
 The card under the plot has a tab for each job, and one button that starts and
 stops it. A green dot shows what is running: listening and the monitor work on top
 of IQ mode, and can run at the same time. If you change something while it runs,
-*Apply changes* appears. Gains are on the left, because every tab uses them.
+*Apply changes* appears.
+
+The cards on the left are always in view:
+
+- **Frequency**: what you hear while you listen, or else the centre of the span. Type another
+    one, or step with − and +. While you listen, that is one channel; the span moves only
+    if it has to.
+- **Gain**: LNA, VGA and the RF amplifier.
+- **Signal level**: whether that is right, in IQ mode.
+- **Reception**: what is running, and whether all of it gets through, from the HackRF to the
+    bridge and from there to your speakers. Look here first if the sound has holes.
+
+Click a card's title to minimize it. The button at the top left hides all of them.
+
+Above the plot, *Plots*, *Packets*, *Transmit* and *Settings* choose what the large part shows.
 Markers, signals, stations, packets and console share the panel at the bottom, which is one row high
 until you open it. Right-click the spectrum to listen there, to centre IQ there or
 to place a marker. Before you connect, the plot area shows how to get started.
@@ -33,8 +47,9 @@ view. Double-click the bar to fit the window again.
     done in parts. *Save this one* keeps a frequency with its name, kind and
     squelch under *Stations* at the bottom, to go back to with one click. *Saved stations*
     under *Scan a range* scans only those, and *Always pass by* keeps scans from stopping
-    at a channel again. *Save as WAV* writes up to the last 5 minutes you heard to the
-    recordings folder.
+    at a channel again. *Save as WAV* writes the last minute you heard to the
+    recordings folder. *Settings*, *Sound*, keeps up to 30 minutes; each takes 6 MB of
+    memory.
 - **Station names** — in *Listen*, FM stations that send them (RDS) show their name
     and often what is playing. It takes a few seconds and a clear signal.
 - **Monitor** — lists what is sent in the span, live or from a recording:
@@ -161,7 +176,7 @@ view. Double-click the bar to fit the window again.
     limit and the size shown first; *Download* packs it as one `.sigmf` archive
     (up to 2 GB; larger files are still in the recordings folder). In Scan mode
     the page records the frames it shows: frame log or waterfall CSV, or JSON.
-- **Play a recording** — *Recording and export* lists the recordings folder. Press
+- **Play a recording** — the *Recording* tab lists the recordings folder. Press
     *Play*, and every view works on the recording, as do Listen and the Monitor, with
     no board plugged in. Drag the slider to move in it. To play a file from somewhere
     else, copy the `.iq` and its `.sigmf-meta` into the folder.
@@ -173,11 +188,11 @@ view. Double-click the bar to fit the window again.
 
 ## Transmit
 
-- **Transmit** — test tone (`transmit_cw`), locked until you tick
+- **Transmit** — the *Transmit* tab has a test tone (`transmit_cw`), locked until you tick
     *Enable transmit*. That counts for the one page you tick it on, and ends when
     you untick it, disconnect or close the page. Each tone then has a confirm dialog naming frequency, gain and
-    duration; duration capped (`--tx-max-seconds`, default 30); on-air badge. The
-    tone also ends when you press Stop, untick the box, close the page or end the
+    duration; duration capped (`--tx-max-seconds`, default 30); *ON AIR · Stop* in the top bar, whatever
+    you look at. The tone also ends when you press Stop, untick the box, close the page or end the
     bridge. `--allow-tx` starts the bridge with transmit enabled; `--no-tx` makes
     it impossible, for a shared setup. Not available on macOS, where nothing would end a tone if the bridge were killed.
 
@@ -192,7 +207,7 @@ view. Double-click the bar to fit the window again.
     what pagers say are never part of it.
 - **Light and dark** — follows your computer until you press the button at the
     top right.
-- **Bridge and diagnostics** — *Run preflight* (tools, board, firmware, disk),
+- **Bridge and diagnostics** — under *Settings*: *Run preflight* (tools, board, firmware, disk),
     *Detect board*, and a report to attach to an issue.
 - **Console** — every call and reply, and what the bridge reports. Type
     `method.name {json}` to call the bridge directly. Minimized until you open it;

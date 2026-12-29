@@ -1,4 +1,4 @@
-// packets.js — the monitor's lists: bursts, or decoded packets and who sent them.
+// packets.js — the panel at the bottom: one kind of packetdb.js, as bursts, packets or senders.
 // SPDX-License-Identifier: GPL-2.0-only
 import { fmtHzTo } from '../sa.js';
 import { compileFilter } from './packetfilter.js';
@@ -65,13 +65,15 @@ const HEADS = {
 // which field each column shows, for filters; '' for none
 const FIELDS = { bursts: ['', 'freq', 'width', '', 'level', 'above', ''], packets: ['', 'seen', 'type', 'who', 'name', 'facts', 'level'], unique: ['', 'seen', 'type', 'who', 'name', 'facts', 'level'], senders: ['who', 'name', 'seen', '', 'level', 'facts'] };
 /**
- * table; scroller: what scrolls; note: a line of text. nameOf(Hz) says who usually sends there.
+ * table; scroller: what scrolls; note: a line of text. db: from createDb, which holds the packets.
+ * nameOf(Hz) says who usually sends there.
  * onPick(Hz) after a click on a burst. onMenu(event, packet, field) after a right click.
  */
-export function createPackets({ table, scroller, note }, nameOf, onPick, onMenu) {
-  const stores = {}, empty = () => ({ list: [], kept: [], total: 0, last: 0, bad: 0, lost: [], log: null, dropped: 0, senders: new Map(), unique: new Map() });
-  let kind = 'bursts', view = 'packets', filter = compileFilter(''), keep = 50000, limit = SHOW, still = null, shown = [], drawn = '';
-  const store = () => stores[kind] ??= empty();
+export function createPackets({ table, scroller, note }, db, nameOf, onPick, onMenu) {
+  let kind = 'bursts', view = 'packets', filter = compileFilter(''), kept = [], limit = SHOW, still = null, shown = [], drawn = '';
+  const store = () => db.of(kind);
+  /** Everything of this kind that fits the filter, newest first. */
+  const pick = () => { kept = db.all.filter(p => p.kind === kind && filter.test(p)).reverse(); };
   const body = table.tBodies[0], viewNow = () => kind === 'bursts' ? 'bursts' : view;
   const at = e => { const tr = e.target.closest('tr'); return [tr && shown[tr.sectionRowIndex], e.target.closest('td')?.cellIndex]; };
   body.addEventListener('click', e => { const [p] = at(e); if (p?.width) onPick(p.freq); });
@@ -81,16 +83,12 @@ export function createPackets({ table, scroller, note }, nameOf, onPick, onMenu)
     else if (still && limit < still.length && scroller.scrollTop + scroller.clientHeight > scroller.scrollHeight - 200) { limit += SHOW; fill(still); }
   });
   /** What the list shows now, newest first. */
-  function rows() {
-    const s = store(), v = viewNow();
-    if (v === 'senders' || v === 'unique') return [...s[v].values()].filter(filter.test).reverse();
-    return s.kept;
-  }
+  function rows() { const v = viewNow(); return v === 'senders' || v === 'unique' ? [...store()[v].values()].filter(filter.test).reverse() : kept; }
   /** Bursts lost lately, not since the beginning: one hiccup is nothing to act on. */
   function slow(s) { const now = Date.now(); while (s.lost.length > 1 && now - s.lost[1][0] > 5000) s.lost.shift(); return s.lost.length > 1 && s.lost.at(-1)[1] - s.lost[0][1] > 20; }
   function say(list) {
     const s = store(), n = x => x.toLocaleString('en-US'), v = viewNow();
-    const more = (slow(s) ? ' This computer is losing some: choose a lower sample rate.' : '') + (s.dropped && v !== 'senders' && v !== 'unique' ? ` The page keeps the newest ${n(keep)}.` : '')
+    const more = (slow(s) ? ' This computer is losing some: choose a lower sample rate.' : '') + (db.dropped && v !== 'senders' && v !== 'unique' ? ` The page keeps the newest ${n(db.keep)}, of all kinds.` : '')
       + (s.log ? s.log.problem ? ` The log file ended: ${s.log.problem}.` : ` Log: ${s.log.path}` : '');
     note.textContent = !s.total ? (kind === 'bursts' ? 'No bursts yet. The Monitor lists every one in the span.' : 'Nothing decoded yet.') + more
       : kind === 'bursts' ? `${n(s.total)} burst${s.total === 1 ? '' : 's'}. Most at ${busiest(list.slice(0, 20000)).map(g => `${fmtHzTo(g.freq, 1e4)} (${g.count})`).join(', ')}.${more}`
@@ -108,38 +106,36 @@ export function createPackets({ table, scroller, note }, nameOf, onPick, onMenu)
       .forEach((t, c) => { const cell = body.rows[i].cells[c]; if (cell.textContent !== t) cell.textContent = t; }));
   }
   function render() {
-    if (scroller.hidden) { say(store().kept); return; }              // nobody sees it: show() or refresh() draws it
+    if (scroller.hidden) { say(kept); return; }              // nobody sees it: show() or refresh() draws it
     const list = rows(); say(list);
     if (scroller.scrollTop >= 4 && viewNow() === drawn) { still ??= list.slice(); return; }       // someone is reading further down: hold still
     still = null; fill(list);
   }
   const top = () => { still = null; limit = SHOW; scroller.scrollTop = 0; render(); };
-  const trim = s => { if (s.list.length > keep) { s.dropped += s.list.length - keep; s.list.length = keep; const old = s.list.at(-1); while (s.kept.length && s.kept.at(-1).t < old.t) s.kept.pop(); } };
+  const again = () => { pick(); top(); };
+  db.onClear = again;
   return {
-    add(d) {
-      const k = d.decode || 'bursts', s = stores[k] ??= empty(), fresh = d.bursts || d.packets;
-      if (k !== 'bursts') for (const p of fresh) { const key = sameKey(p, k); tally(s.unique, key, p); p.seen ??= s.unique.get(key).seen; if (p.who) tally(s.senders, p.who, p, true); }
-      const news = [...fresh].reverse(); s.list = news.concat(s.list); s.kept = k === kind || !filter.text ? news.filter(filter.test).concat(s.kept) : [];
-      trim(s);
-      if (d.total < s.last) { s.last = 0; s.lost = []; }              // the monitor was started again
-      s.total += d.total - s.last; s.last = d.total; s.bad = d.bad || 0; s.log = d.log || null; s.lost.push([Date.now(), d.lost]);
-      if (k === kind) render();
+    /** The last n packets of db are new, and of this kind. */
+    added(k, n) {
+      if (k !== kind) return;
+      const news = []; for (let i = db.all.length - 1; i >= Math.max(0, db.all.length - n); i--) if (filter.test(db.all[i])) news.push(db.all[i]);
+      kept = news.concat(kept); const oldest = db.all[0]?.n ?? Infinity; while (kept.length && kept.at(-1).n < oldest) kept.pop();
+      render();
     },
-    show(k) { kind = k; const s = store(); s.kept = s.list.filter(filter.test); top(); },
+    show(k) { kind = k; again(); },
     /** 'packets', 'unique' or 'senders' */
     set view(v) { view = v; top(); }, get view() { return viewNow(); },
-    set keep(n) { keep = n; for (const s of Object.values(stores)) trim(s); },
     /** → what is wrong with it, or ''. */
-    setFilter(text) { const f = compileFilter(text); if (!f.error) { filter = { ...f, text: text.trim() }; const s = store(); s.kept = s.list.filter(filter.test); top(); } return f.error; },
+    setFilter(text) { const f = compileFilter(text); if (!f.error) { filter = { ...f, text: text.trim() }; again(); } return f.error; },
     /** The fields packets of this kind have, for suggestions. */
-    fields() { const names = new Set(kind === 'bursts' ? ['freq', 'width', 'length', 'level', 'above'] : ['who', 'name', 'type', 'says', 'seen', 'level', 'freq']); for (const p of store().list.slice(0, 200)) for (const f of Object.keys(p.facts || {})) names.add(f.replaceAll(' ', '_')); return [...names]; },
+    fields() { const names = new Set(kind === 'bursts' ? ['freq', 'width', 'length', 'level', 'above'] : ['who', 'name', 'type', 'says', 'seen', 'level', 'freq']); for (const p of db.all.filter(p => p.kind === kind).slice(-200)) for (const f of Object.keys(p.facts || {})) names.add(f.replaceAll(' ', '_')); return [...names]; },
     /** The panel was opened. */
     refresh: () => render(),
-    clear() { stores[kind] = { ...empty(), last: store().last }; top(); },
-    /** Your name for an address, wherever it is in the lists. */
-    label(k, who, label) { const s = stores[k]; if (!s) return; const put = p => { if (p?.who === who) { p.label = label; p._text = undefined; } }; s.list.forEach(put); for (const p of s.unique.values()) put(p); put(s.senders.get(who)); drawn = ''; if (k === kind) top(); },
+    clear() { db.clear(kind); },
+    /** An address got another name. */
+    renamed() { drawn = ''; again(); },
     get count() { return store().total; }, get kind() { return kind; },
     csv: () => new Blob([toCsv(rows(), kind === 'bursts')], { type: 'text/csv' }),
-    pcap: () => new Blob([toPcap(store().kept, kind)], { type: 'application/vnd.tcpdump.pcap' }),
+    pcap: () => new Blob([toPcap(kept, kind)], { type: 'application/vnd.tcpdump.pcap' }),
   };
 }

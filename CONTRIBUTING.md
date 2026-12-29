@@ -10,7 +10,7 @@ firmware and operating system, or how it doesn't.
 
 - **Something wrong with a real board** — use the *Bridge problem* template.
   Attach the output of `uv run hackrf-web --doctor` and the file from
-  *Bridge and diagnostics → Download report*. Look through the report first: it holds your
+  *Settings → Bridge and diagnostics → Download report*. Look through the report first: it holds your
   board's serial number and the folder your recordings go to.
 - **It works** — say so too. "Works with firmware X and hackrf-tools Y on Z" is
   useful.
@@ -37,8 +37,10 @@ both sides; a test compares it with the server.
 - `web/js/device/` — the page's view of the bridge. `bridge-link.js` is
   transport; `hackrf.js` names its methods after hackrfpy's; `demo-link.js`
   replays recorded frames with the same surface.
-- `web/js/plot/`, `web/js/ui/`, `web/css/` — drawing and controls.
-- `web/js/main.js` — state and wiring only.
+- `web/js/plot/`, `web/js/ui/`, `web/css/` — drawing and controls. Nothing in there knows
+  about the page as a whole.
+- `web/js/app/` — the page itself, one file for each job: `listening.js`, `monitoring.js`,
+  `transmit.js` and so on. `state.js` has what they share, and `main.js` puts them together.
 
 To run it without a board, and the checks before a pull request, from `bridge/`:
 
@@ -49,13 +51,20 @@ uv run pytest && uv run ruff check && uv run mypy
 node --test ../tests/page.test.mjs       # the page's arithmetic; Node 22 or newer
 ```
 
+If you changed the page, use all of it in a real browser:
+
+```sh
+uv run --with playwright playwright install chromium      # once
+uv run --with playwright python ../tests/browser.py
+```
+
 To change hackrfpy or sdr_dsp and the bridge together, uncomment the
 `[tool.uv.sources]` block in `bridge/pyproject.toml` (it points at sibling checkouts)
 and run `uv sync`. Don't commit `uv.lock` in that state.
 
 The Python tests start a real bridge and drive it over the WebSocket; new calls
 get a test there. If you change dependencies, commit the updated `uv.lock`.
-Page changes also need a look in a browser, with `uv run hackrf-web
+Page changes also need a look of your own, with `uv run hackrf-web
 --fake` and with *Try without hardware*, in light and dark.
 
 **Changes to transmitting** need a test in `bridge/tests/test_transmit.py` that

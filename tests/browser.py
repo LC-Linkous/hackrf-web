@@ -1,0 +1,258 @@
+"""The page in a real browser, against a bridge with a simulated board. CI runs it.
+
+    cd bridge
+    uv run --with playwright playwright install chromium      # once
+    uv run --with playwright python ../tests/browser.py
+
+--bridge names another hackrf-web to start; --keep DIR keeps a picture of each step.
+"""
+# SPDX-License-Identifier: GPL-2.0-only
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from playwright.sync_api import Browser, sync_playwright
+
+WAIT = 20.0             # seconds: a shared CI machine is slow
+WEB = Path(__file__).resolve().parents[1] / "web"
+steps: list[tuple[str, Callable[..., None]]] = []
+
+
+def step(f: Callable[..., None]) -> Callable[..., None]:
+    steps.append((f.__name__.replace("_", " "), f))
+    return f
+
+
+class Page:
+    """One browser window, which also notes what goes wrong in it."""
+
+    def __init__(self, browser: Browser, url: str, width: int = 1366, height: int = 768) -> None:
+        self.problems: list[str] = []
+        self.p = browser.new_context(viewport={"width": width, "height": height},
+                                     accept_downloads=True).new_page()
+        self.p.on("pageerror", lambda e: self.problems.append(f"error: {e}"))
+        self.p.on("dialog", lambda d: d.accept())
+        self.p.on("request", lambda r: self._asked(r.url))
+        self.p.goto(url)
+
+    def _asked(self, url: str) -> None:
+        if not re.match(r"(https?|ws)://127\.0\.0\.1[:/]|data:|blob:", url):
+            self.problems.append(f"asked for something from the internet: {url}")
+
+    def text(self, id: str) -> str:
+        return self.p.evaluate("i => document.getElementById(i).textContent", id)
+
+    def seen(self, id: str) -> bool:
+        return self.p.locator("#" + id).is_visible()
+
+    def click(self, id: str) -> None:
+        self.p.locator("#" + id).click(timeout=WAIT * 1000)
+
+    def fill(self, id: str, value: object) -> None:
+        self.p.locator("#" + id).fill(str(value))
+
+    def choose(self, id: str, value: str) -> None:
+        self.p.locator("#" + id).select_option(value)
+
+    def until(self, what: str, test: Callable[[], Any]) -> None:
+        end = time.monotonic() + WAIT
+        while not test():
+            if time.monotonic() > end:
+                raise AssertionError(f"{what} did not happen. Button: {self.text('runBtn')!r}, "
+                                     f"fault: {self.text('faultText')!r}")
+            self.p.wait_for_timeout(50)
+
+    def button(self, says: str) -> None:
+        self.until(f"the button saying {says!r}", lambda: self.text("runBtn") == says)
+
+    def frames(self) -> None:
+        self.until("frames", lambda: re.search(r"\d.*/s", self.text("runStat")))
+
+
+@step
+def connects_and_scans(a: Page) -> None:
+    a.until("connecting", lambda: a.seen("plotArea") and "Simulated" in a.text("statusText"))
+    a.click("runBtn")
+    a.button("Stop scan")
+    a.frames()
+    a.click("peakBtn")
+    a.until("a marker", lambda: a.text("markerCount") == "1")
+
+
+@step
+def shows_iq_in_four_windows(a: Page) -> None:
+    a.click("modeIq")
+    a.click("runBtn")
+    a.button("Stop IQ")
+    a.frames()
+    a.p.locator('button[data-layout="4"]').click()
+    a.until("a snapshot", lambda: "samples" in a.text("snapStat"))
+    a.until("the signal level", lambda: a.text("healthTitle"))
+    assert a.p.locator("#panes canvas").count() == 4
+    a.p.locator('button[data-layout="1"]').click()
+
+
+@step
+def plays_sound_and_tunes(a: Page) -> None:
+    a.click("tabListen")
+    a.fill("listenFreq", 98.1)
+    a.click("runBtn")
+    a.until("sound", lambda: "Playing" in a.text("listenText"))
+    a.click("saveAudio")
+    a.until("a WAV file", lambda: a.text("savedText").startswith("Saved"))
+    a.click("tuneUp")
+    a.until("another channel", lambda: a.p.input_value("#listenFreq") != "98.1")
+    a.click("runBtn")
+    a.button("Listen")
+
+
+@step
+def lists_what_is_sent(a: Page) -> None:
+    a.click("tabMonitor")
+    a.choose("decodeSel", "bursts")
+    a.fill("above", 8)
+    a.click("runBtn")
+    a.until("the monitor", lambda: a.text("runBtn") == "Stop monitoring" and a.seen("burstsPanel"))
+    a.click("packetsTab")
+    assert a.seen("explorer") and not a.seen("panes")
+    a.click("runBtn")
+    a.button("Start monitoring")
+    a.click("plotsTab")
+
+
+@step
+def records_and_plays_it_again(a: Page) -> None:
+    a.fill("recMax", 1)
+    a.click("tabRecord")
+    a.click("runBtn")
+    a.button("Stop recording")
+    a.button("Record")
+    a.until("the file in the list", lambda: a.p.locator("#recList li").count() == 1)
+    a.p.locator("#recList li button").click()
+    a.until("playing", lambda: a.seen("player"))
+    with a.p.expect_download() as d:
+        a.click("pngBtn")
+    assert d.value.suggested_filename.endswith(".png")
+    a.click("playStop")
+    a.until("the end of it", lambda: not a.seen("player"))
+
+
+@step
+def transmits_only_when_asked_and_stops(a: Page) -> None:
+    a.click("transmitTab")
+    assert a.p.locator("#txBtn").is_disabled()
+    a.p.locator("#txEnable").check()
+    a.until("transmitting being unlocked", lambda: a.p.locator("#txBtn").is_enabled())
+    a.fill("txDur", 20)
+    a.click("txBtn")
+    a.until("going on air", lambda: a.seen("txBadge"))
+    a.click("plotsTab")
+    a.click("txBadge")
+    a.until("the end of the tone", lambda: not a.seen("txBadge"))
+
+
+@step
+def remembers_how_it_was_left(a: Page) -> None:
+    a.click("prefsTab")
+    a.choose("keepSound", "300")
+    a.p.locator("#gainCard h2 button").click()
+    a.click("sidebarBtn")
+    a.p.reload()
+    a.until("the page", lambda: a.seen("plotArea"))
+    assert not a.seen("sidebar") and a.p.input_value("#saveSecs") == "300"
+    a.click("sidebarBtn")
+    assert a.seen("tuneFreq") and not a.seen("lna")
+
+
+def fits(browser: Browser, url: str) -> None:
+    """No tab is wider than the window, on a phone either."""
+    for width, height in ((1920, 1080), (1024, 768), (390, 844)):
+        a = Page(browser, url, width, height)
+        a.until("connecting", lambda a=a: a.seen("plotArea"))
+        for tab in ("packetsTab", "transmitTab", "prefsTab", "plotsTab", "tabListen", "tabRecord"):
+            a.click(tab)
+            wide = a.p.evaluate("document.documentElement.scrollWidth - innerWidth")
+            assert wide <= 0, f"{tab} is {wide} px too wide at {width}"
+        assert not a.problems, a.problems
+        a.p.close()
+
+
+def demo(browser: Browser, url: str) -> None:
+    """Without a bridge, as on GitHub Pages."""
+    a = Page(browser, url)
+    a.click("demoBtn")
+    a.button("Stop IQ")
+    a.frames()
+    assert a.p.evaluate("document.fonts.check('15px \"Atkinson Hyperlegible\"', 'A')")
+    assert not a.problems, a.problems
+    a.p.close()
+
+
+def main() -> int:
+    ask = argparse.ArgumentParser(description=__doc__.split("\n")[0] if __doc__ else "")
+    ask.add_argument("--bridge", help="the hackrf-web to start instead of this Python's")
+    ask.add_argument("--keep", type=Path, help="a folder for pictures")
+    opt = ask.parse_args()
+    start = [opt.bridge] if opt.bridge else [sys.executable, "-m", "hackrf_web.cli"]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        port, files = 8790, 8791
+        site = subprocess.Popen([sys.executable, "-m", "http.server", str(files), "--bind",
+                                 "127.0.0.1", "-d", str(WEB)], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
+        bridge = subprocess.Popen([*start, "--fake", "--no-open", "--token", "t", "--port",
+                                   str(port), "--record-dir", folder],
+                                  stdout=subprocess.PIPE, text=True)
+        failed = 0
+        try:
+            assert bridge.stdout is not None
+            for line in bridge.stdout:
+                if "Ctrl-C" in line:
+                    break
+            url = f"http://127.0.0.1:{port}/#bridge=127.0.0.1:{port}&token=t"
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch()
+                a = Page(browser, url)
+
+                def picture(name: str) -> None:
+                    if opt.keep and not a.p.is_closed():
+                        opt.keep.mkdir(parents=True, exist_ok=True)
+                        a.p.screenshot(path=str(opt.keep / f"{name}.png"))
+
+                def try_it(name: str, run: Callable[[], None]) -> bool:
+                    began = time.monotonic()
+                    try:
+                        run()
+                        assert not a.problems, a.problems
+                    except Exception as e:
+                        print(f"FAILED  {name}: {e}", flush=True)
+                        picture("failed")
+                        return False
+                    picture(name.replace(" ", "-"))
+                    print(f"ok      {name} ({time.monotonic() - began:.1f} s)", flush=True)
+                    return True
+
+                for name, f in steps:                   # each goes on where the last one ended
+                    if not try_it(name, lambda f=f: f(a)):
+                        failed += 1
+                        break
+                a.p.close()
+                failed += not try_it("fits the window", lambda: fits(browser, url))
+                failed += not try_it("demo", lambda: demo(browser, f"http://127.0.0.1:{files}/"))
+                browser.close()
+        finally:
+            for p in (bridge, site):
+                p.terminate()
+                p.wait(10)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

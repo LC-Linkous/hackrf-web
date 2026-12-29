@@ -6,7 +6,7 @@ import { showMenu } from './menu.js';
 import { h } from './dom.js';
 import { clock } from './packets.js';
 import { compileFilter, clauses, sameField, withValues, withLimit } from './packetfilter.js';
-import { createDb, query, group, sortBy, history, facetsOf, valueOf, numberIn, hexLines, exportCsv, plain, PROTOCOLS } from './packetdb.js';
+import { createDb, query, group, sortBy, history, facetsOf, valueOf, hexLines, exportCsv, plain, PROTOCOLS } from './packetdb.js';
 import { readPackets, kindOf } from './packetfile.js';
 import { COLORS } from './labels.js';
 
@@ -38,7 +38,7 @@ export function createExplorer(root, live, { download, stamp, menuFor, toPcap, f
   const st = { view: 'packets', columns: structuredClone(START), widths: {}, facets: true }, sort = { packets: ['time', true], unique: ['time', true], senders: ['time', true] };
   try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); if (VIEWS.includes(s.view)) st.view = s.view; if (typeof s.facets === 'boolean') st.facets = s.facets; for (const v of VIEWS) if (Array.isArray(s.columns?.[v]) && s.columns[v].length && s.columns[v].every(c => typeof c === 'string')) st.columns[v] = s.columns[v].slice(0, 30); for (const [k, w] of Object.entries(s.widths || {})) if (w >= 40 && w <= 1500) st.widths[k] = w; } catch {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
-  let filter = '', range = null, visible = false, rows = [], chosen = null, frozen = null, frozenAt = 0, version = -1, timer = 0, bins = null, series = 'level', more = new Set(), pool = [], cost = 0;
+  let filter = '', range = null, visible = false, rows = [], chosen = null, frozen = null, frozenAt = 0, timer = 0, bins = null, series = 'level', more = new Set(), pool = [], cost = 0;
   let pressed = false; for (const el of [els.facets, els.detail]) { el.addEventListener('pointerdown', () => { pressed = true; }); el.addEventListener('click', () => { pressed = false; }, true); } for (const over of ['pointerup', 'pointercancel']) addEventListener(over, () => { setTimeout(() => { pressed = false; }); });
   const list = () => frozen || db.all, columns = () => st.columns[st.view];
 
@@ -47,7 +47,7 @@ export function createExplorer(root, live, { download, stamp, menuFor, toPcap, f
   function later() { if (visible && db === live && !timer) timer = setTimeout(() => { timer = 0; if (visible) update(); }, Math.max(EVERY, cost * 4)); }
   function update() {
     const t0 = performance.now(), fields = ['protocol', 'type', 'who', ...facetsOf(db, filter)], top = els.scroll.scrollTop, before = rows.length, first = rows[0];
-    const q = query(list(), filter, { range, fields, bins: BINS }); bins = q.bins; version = db.version;
+    const q = query(list(), filter, { range, fields, bins: BINS }); bins = q.bins;
     const [by, down] = sort[st.view]; rows = sortBy(st.view === 'packets' ? q.rows : group(q.rows, st.view), by, down);
     // new ones came in above: keep what is being read where it is
     if (top > ROW && by === 'time' && down && st.view === 'packets' && first && rows.length) { const moved = rows.indexOf(first); if (moved > 0) els.scroll.scrollTop = top + moved * ROW; }
@@ -250,7 +250,7 @@ export function createExplorer(root, live, { download, stamp, menuFor, toPcap, f
     showMenu(r.left, r.bottom + 4, [{ text: `These ${rows.length.toLocaleString('en-US')} rows as CSV`, run: () => file('csv', exportCsv(rows), 'text/csv') }, { text: 'As JSON', run: () => file('json', JSON.stringify(rows.map(plain), null, 1), 'application/json') },
       { text: 'As PCAP, for Wireshark', disabled: kinds.size !== 1 || !['ble', 'wifi'].includes(kind), run: () => file('pcap', toPcap([...rows].map(p => p.last || p).filter(p => p.raw).sort((a, b) => b.t - a.t), kind), 'application/vnd.tcpdump.pcap') }]);
   });
-  els.clear.addEventListener('click', () => { if (db.total && !confirm('Forget the packets on this tab? Log files stay.')) return; db.clear(); frozen = null; range = null; chosen = null; els.pause.setAttribute('aria-pressed', 'false'); els.pause.textContent = 'Pause'; update(); });
+  els.clear.addEventListener('click', () => { if (db.total && !confirm('Forget every packet on this page? Log files stay.')) return; db.clear(); frozen = null; range = null; chosen = null; els.pause.setAttribute('aria-pressed', 'false'); els.pause.textContent = 'Pause'; update(); });
   new ResizeObserver(() => { if (visible) { drawRows(true); drawTime(); } }).observe(els.scroll);
   drawHead();
   return {

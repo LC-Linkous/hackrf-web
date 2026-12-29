@@ -6,7 +6,6 @@
 // see tools/make_demo.py) from a real HackRF One recording that ships with hackrfpy's tests:
 // 98.1 MHz FM broadcast at 8 Msps. Sweep mode replays frames from the
 // bridge's fake device. Recording is simulated (no file is written).
-import { parseBinaryFrame } from './bridge-link.js';
 
 const FILES = { iq: 'demo/iq_fm98.bin', sweepFm: 'demo/sweep_fm.bin', sweepWide: 'demo/sweep_wide.bin' };
 

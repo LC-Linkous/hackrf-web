@@ -23,8 +23,6 @@ TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} · hackrf-web</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script src="../js/theme-boot.js"></script><link rel="stylesheet" href="../css/theme.css"><link rel="stylesheet" href="../css/doc.css">
 </head>
 <body>

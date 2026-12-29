@@ -231,11 +231,11 @@ spectrum and recordings are not affected.
 
 | Method | Params | Notes |
 |---|---|---|
-| `audio.start` | `freq` (Hz, required), `mode` (`"wfm"` broadcast FM, `"nfm"` narrow FM, `"am"`; `"wfm"`), `squelch` (dBFS, -140 to 0, or `null` for none), `deemphasis_us` (75; 50 in Europe. For `wfm` only) | Replies as `audio.status` would. Calling it again changes the channel. `bad_request` if the channel is not inside the span, `busy` if another page is listening |
-| `audio.scan` | `f_min`, `f_max`, `step` (Hz), or `freqs`: a list of channels in Hz; `stay` (s, 0 to 3600; 5), `mode`, `squelch`, `deemphasis_us` | Goes from one active channel to the next, up to 4000 channels, all inside the span. It leaves a channel after 2 s of quiet, or after `stay` seconds; `stay: 0` waits for the quiet. Without a `squelch`, a channel is active when it is 10 dB above the noise |
+| `audio.start` | `freq` (Hz, required), `mode` (`"wfm"` broadcast FM, `"nfm"` narrow FM, `"am"`; `"wfm"`), `squelch` (dBFS, -140 to 0, or `null` for none), `deemphasis_us` (75; 50 in Europe. For `wfm` only), `keep` (s, 1 to 1800; 60): how far back `audio.save` can reach, 6 MB a minute | Replies as `audio.status` would. Calling it again changes the channel, or only `keep` or the squelch without a break. `bad_request` if the channel is not inside the span, `busy` if another page is listening |
+| `audio.scan` | `f_min`, `f_max`, `step` (Hz), or `freqs`: a list of channels in Hz; `stay` (s, 0 to 3600; 5), `mode`, `squelch`, `deemphasis_us`, `keep` | Goes from one active channel to the next, up to 4000 channels, all inside the span. It leaves a channel after 2 s of quiet, or after `stay` seconds; `stay: 0` waits for the quiet. Without a `squelch`, a channel is active when it is 10 dB above the noise |
 | `audio.next` | none | Leaves the channel the scan has stopped on |
 | `audio.stop` | none | `{ on: false }` |
-| `audio.save` | `seconds` (1 to 300; 30) | Writes the last seconds heard to `<dir>/hackrf-<stamp>-<freq>MHz-<mode>.wav` (`-scan-` in place of the frequency after a scan): `{ path, seconds, bytes }`. Works after listening has stopped too, until it starts again. Changing the channel forgets what was heard |
+| `audio.save` | `seconds` (1 to 1800; 60) | Writes the last seconds heard, as far as `keep` reaches, to `<dir>/hackrf-<stamp>-<freq>MHz-<mode>.wav` (`-scan-` in place of the frequency after a scan): `{ path, seconds, bytes }`. Works after listening has stopped too, until it starts again. Changing the channel forgets what was heard |
 
 The page that called `audio.start` gets the sound, as `audio` frames. Listening
 ends with the session, or when that page disconnects. The sample rate has to be a

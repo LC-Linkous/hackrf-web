@@ -16,7 +16,7 @@ from conftest import Client, Frame, RunningBridge
 from hackrfpy import encode_iq
 from hackrfpy.sigmf import write_sigmf_meta
 
-from hackrf_web.listen import AUDIO_RATE, BLOCK, Listener, Receiver
+from hackrf_web.listen import AUDIO_RATE, BLOCK, Kept, Listener, Receiver
 from hackrf_web.replay import about_recording
 
 IQ = {"mode": "iq", "center": 98.5e6, "sample_rate": 2e6}
@@ -91,7 +91,7 @@ def test_listening_and_changing_the_channel(client: Client) -> None:
     client.result("session.start", IQ)
     d = client.result("audio.start", FM)
     assert d == {"on": True, "freq": 98.1e6, "mode": "wfm", "squelch": None, "deemphasis_us": 75,
-                 "scan": None}
+                 "scan": None, "keep": 60}
     x, got = sound(client, 12)
     a, b, no = tones(x[9600:], 1000, 3300, 2000)    # what the simulated station plays
     assert a > 0.05 and b > 0.02 and no < a / 30
@@ -154,9 +154,31 @@ def test_wav_has_what_was_heard(client: Client) -> None:
     assert a > 0.1 and no < a / 30
 
 
+def test_only_the_newest_sound_is_kept() -> None:
+    kept, all_of_it = Kept(2), np.arange(300_000).astype("<i2")
+    for part in np.array_split(all_of_it[:250_000], 37):
+        kept.add(part)
+    for seconds in (0.5, 2, 60):
+        want = all_of_it[:250_000][-min(96_000, round(seconds * AUDIO_RATE)):]
+        assert np.array_equal(kept.last(seconds), want)
+    kept.add(all_of_it)                             # more than fits at once
+    assert np.array_equal(kept.last(2), all_of_it[-96_000:])
+
+
+def test_how_much_is_kept_can_change_while_it_plays(client: Client) -> None:
+    client.result("session.start", IQ)
+    assert client.result("audio.start", FM)["keep"] == 60
+    sound(client, 15)
+    assert client.result("audio.start", {**FM, "keep": 300})["keep"] == 300
+    assert client.result("audio.save")["seconds"] >= 1.4      # nothing was forgotten
+    client.result("audio.start", {**FM, "keep": 1})
+    assert client.result("audio.save", {"seconds": 30})["seconds"] == 1
+    assert client.error("audio.start", {**FM, "keep": 1801})["code"] == "bad_request"
+
+
 def test_slow_computer_loses_sound_not_samples(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Receiver, "channel", lambda self, b: (time.sleep(0.5), b[:100])[1])
-    want = {"freq": 98.1e6, "mode": "wfm", "squelch": None, "deemphasis_us": 75}
+    want = {"freq": 98.1e6, "mode": "wfm", "squelch": None, "deemphasis_us": 75, "keep": 60}
     lis = Listener(2e6, 98.5e6, want, send=lambda d: None, fail=lambda e: None)
     t0 = time.monotonic()
     for _ in range(40):
@@ -166,7 +188,7 @@ def test_slow_computer_loses_sound_not_samples(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_what_was_lost_is_silence_so_that_the_rest_keeps_its_speed(tmp_path: Path) -> None:
-    want = {"freq": 98.1e6, "mode": "wfm", "squelch": None, "deemphasis_us": 75}
+    want = {"freq": 98.1e6, "mode": "wfm", "squelch": None, "deemphasis_us": 75, "keep": 60}
     lis = Listener(2e6, 98.5e6, want, send=lambda d: None, fail=lambda e: None)
     x = np.exp(2j * np.pi * -0.4e6 * np.arange(BLOCK) / 2e6).astype(np.complex64)
     for number in range(100):

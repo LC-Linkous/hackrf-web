@@ -27,7 +27,7 @@ from websockets.http11 import Response
 
 from . import PROTOCOL_VERSION, __version__
 from .decode import DECODERS
-from .listen import KEEP_SECONDS
+from .listen import KEEP, MOST_KEPT
 from .params import BridgeError, integer, number, switch
 from .session import SessionManager
 
@@ -40,7 +40,8 @@ SEND_TIMEOUT = 10.0             # seconds a page may take no data at all before 
 # Not mimetypes: on Windows that reads the registry, where .js can be anything.
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".json": "application/json",
-         ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon"}
+         ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon",
+         ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
 
 
 def _find_web_dir() -> str:
@@ -382,8 +383,8 @@ class Bridge:
         if method == "audio.stop":
             return sm.audio_stop
         if method == "audio.save":
-            keep = number(p, "seconds", 1, KEEP_SECONDS, 30)
-            return lambda: sm.audio_save(keep)
+            last = number(p, "seconds", 1, MOST_KEPT, KEEP)
+            return lambda: sm.audio_save(last)
         if method == "record.start":
             seconds = number(p, "max_seconds", 0.01, 3600)
             return lambda: sm.record_start(seconds)

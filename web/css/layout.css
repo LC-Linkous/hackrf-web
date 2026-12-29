@@ -29,33 +29,33 @@ a { color: var(--accent); }
 .sidebar-handle { cursor: col-resize; background: var(--edge); opacity: .6; }
 .sidebar-handle:hover, .sidebar-handle.active { background: var(--accent); opacity: 1; }
 
-/* ---- controls ---- */
-.sidebar { background: var(--panel); display: flex; flex-direction: column; }
-.setup { padding: 10px 16px 14px; }
-.setup .field { margin: 9px 0 0; }
-.setup .row.check { margin-top: 10px; }
-.setup select, .setup input[type=number], .setup input[type=range] { width: 100%; }
-.setup input[type=range] { accent-color: var(--accent); margin: 0; display: block; }
-.setup .field label { display: flex; justify-content: space-between; }
-
-/* signal health, under the gains */
-.health { margin-top: 10px; }
-.health .top { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
-.health .top .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-3); flex: none; }
-.health[data-level=ok] .dot { background: var(--ok); } .health[data-level=warn] .dot { background: var(--warn); } .health[data-level=bad] .dot { background: var(--err); }
-.health .top .btn { margin-left: auto; white-space: nowrap; }
-.meter { height: 6px; margin: 7px 0 0; border-radius: 3px; background: var(--edge); overflow: hidden; }
-.meter i { display: block; height: 100%; width: 0; background: var(--ink-3); }
-.health[data-level=ok] .meter i { background: var(--ok); } .health[data-level=warn] .meter i { background: var(--warn); } .health[data-level=bad] .meter i { background: var(--err); }
-.sidebar section { border-top: 1px solid var(--edge); }
-.sidebar h2 { margin: 0; font-size: .95rem; }
-.sidebar h2 button { width: 100%; text-align: left; background: none; border: none; padding: 9px 16px; color: var(--ink); font: inherit; font-weight: 700; display: flex; gap: 8px; align-items: center; cursor: pointer; }
-.sidebar h2 button::after { content: '+'; color: var(--ink-3); font-weight: 400; margin-left: auto; }
-.sidebar h2 .state { font-weight: 400; color: var(--ink-3); font-size: .85rem; }
-.sidebar section.open h2 button::after { content: '−'; }
-.sidebar h2 button:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
-.sidebar .body { display: none; padding: 4px 16px 16px; }
-.sidebar section.open .body { display: block; }
+/* ---- the cards that are always in view ---- */
+.app.wide { grid-template-columns: minmax(0, 1fr); }
+.sidebar { padding: 8px 6px 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.sidecard { flex: none; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; }
+.sidecard h2 { margin: 0; font-size: .92rem; }
+.sidecard h2 button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: none; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-weight: 700; text-align: left; white-space: nowrap; }
+.sidecard h2 button::after { content: '+'; margin-left: auto; color: var(--ink-3); font-weight: 400; }
+.sidecard.open h2 button::after { content: '−'; }
+.sidecard h2 button:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.sidecard .state { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; font-size: .85rem; color: var(--ink-2); }
+.sidecard:is([data-card=tune], [data-card=gain]).open .state { display: none; }          /* it is right below */
+.sidecard[data-level] .state::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--dot, var(--ink-3)); }
+.sidecard[data-level=""] .state::before { display: none; }
+.sidecard[data-level=ok] { --dot: var(--ok); } .sidecard[data-level=warn] { --dot: var(--warn); } .sidecard[data-level=bad] { --dot: var(--err); }
+.sidecard .body { display: none; padding: 0 12px 12px; }
+.sidecard.open .body { display: block; }
+.sidecard .field { margin: 0 0 9px; } .sidecard .field label { display: flex; justify-content: space-between; }
+.sidecard .field.line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 0; } .sidecard .field.line label { margin: 0; white-space: nowrap; } .sidecard .field.line select { padding: 3px 6px; font-size: .85rem; }
+.sidecard input[type=range] { width: 100%; margin: 0; display: block; accent-color: var(--accent); } #boardSel { width: 100%; }
+.sidecard .tools { margin-top: 10px; } .sidecard .kv { margin: 0; } .sidecard .kv dd { text-align: right; }
+.tune { display: flex; align-items: center; gap: 6px; } .tune .btn { flex: none; width: 36px; padding: 6px 0; font-size: 1.1rem; }
+.tune .now { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: .85rem; }
+.tune input { flex: 1; width: 100%; min-width: 0; font-size: 1.15rem; text-align: right; appearance: textfield; } .tune input::-webkit-inner-spin-button { display: none; }
+.meter { height: 6px; margin: 2px 0 0; border-radius: 3px; background: var(--edge); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; background: var(--dot, var(--ink-3)); }
+.recfields { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 6px 24px; } .recfields .group { display: block; margin: 6px 0 4px; } .recfields .hint { margin: 0 0 7px; }
+.recfields .reclist { max-height: 150px; }
 
 /* ---- plot ---- */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -92,7 +92,7 @@ a { color: var(--accent); }
 .tabs .btn:first-child { border-top-left-radius: 8px; }
 .tabs .btn:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .tabs .btn[aria-pressed="true"] { color: var(--ink); background: none; border-bottom-color: var(--accent); }
-.tabs .btn.on::after { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-left: 7px; vertical-align: 1px; }
+:is(.tabs, .maintabs) .btn.on::after { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-left: 7px; vertical-align: 1px; }
 #runStat { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 #runBtn { flex: none; min-width: 150px; margin: 5px 0; }
 #runBtn:disabled { opacity: 1; background: var(--panel); border-color: var(--edge); color: var(--ink-3); }
@@ -175,6 +175,7 @@ pre.code { margin: 0 0 12px; padding: 10px 14px; font-family: var(--mono); font-
 .about a.doc { display: block; padding: 10px 0; border-top: 1px solid var(--edge); text-decoration: none; }
 .about a.doc b { display: block; } .about a.doc span { color: var(--ink-2); font-size: .92rem; }
 
+.prefs input[type=range] { accent-color: var(--accent); } .prefs code { white-space: nowrap; }
 .prefs .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; align-items: start; max-width: 1220px; }
 .prefs { padding: 8px 14px 24px; } .prefs .chart-head { margin-bottom: 14px; } .prefs > p { max-width: 1220px; } .prefs .card h3 { font-size: 1.08rem; margin: 0 0 6px; } .prefs .card .field { margin: 12px 0; } .prefs .card .row.check { margin: 10px 0; }
 .prefs .saved { list-style: none; margin: 10px 0 0; padding: 0; } .prefs .saved li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--edge); margin: 0; color: var(--ink); } .prefs .saved b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

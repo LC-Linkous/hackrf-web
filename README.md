@@ -188,10 +188,10 @@ uv run hackrf-web
 Your browser opens the page at `http://127.0.0.1:8765/`, already connected: the green dot at
 the top names your board.
 
-The controls are in the card **below the plot**, with the tabs *Scan*, *IQ*, *Listen* and
-*Monitor*. Choose a band on **Scan** and press **Start scan**, the button at the right end
-of those tabs. Only the gains, transmit, recordings and diagnostics are in the sidebar.
-Settings are a tab above the plot, beside *Plots* and *Packets*.
+The controls are in the card **below the plot**, with the tabs *Scan*, *IQ*, *Listen*,
+*Monitor* and *Recording*. Choose a band on **Scan** and press **Start scan**, the button at the right end
+of those tabs. Frequency, gains and signal level are on the left. *Transmit* and *Settings*
+are tabs above the plot, beside *Plots* and *Packets*.
 
 Leave the terminal open while you use the page. Ctrl+C there stops the bridge and lets go
 of the board.
@@ -278,7 +278,7 @@ Then start the bridge again. If you downloaded a ZIP instead, download a new one
 | The sound is choppy | The line under the *Listen* fields says why. 8 MHz is easier than 20, and the Monitor costs time, too |
 | No *hackrf-tools-windows* to download on GitHub | Log in to GitHub: the artifacts are only for people who are. If you are, the run is too old; choose a newer one |
 
-Still stuck? *Bridge and diagnostics* on the page, or `--doctor`, makes a report for
+Still stuck? *Bridge and diagnostics* under *Settings*, or `--doctor`, makes a report for
 [an issue](https://github.com/LC-Linkous/hackrf-web/issues). It has the serial number of
 your board in it.
 
@@ -319,9 +319,27 @@ and other people's recordings, so reports are very welcome.
 See [CONTRIBUTING.md](CONTRIBUTING.md) and the issue templates. Please read
 the short [code of conduct](CODE_OF_CONDUCT.md).
 
+## Credits
+
+The decoders were written for hackrf-web, but other people worked out what many of these
+signals mean. Thanks to:
+
+- **Weather balloons (RS41):** [rs1729/RS](https://github.com/rs1729/RS), where the radiosonde
+  hobbyists documented the format in code.
+- **LoRa:** Matthew Knight and Balint Seeber's *Decoding LoRa* (2016), and
+  [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr) from EPFL.
+- **ADS-B:** [The 1090 Megahertz Riddle](https://mode-s.org/1090mhz/) by Junzi Sun, TU Delft.
+
+None of their code is copied here. What had to be the same is what the protocols fix, such as
+scrambling sequences and field positions.
+
+The fonts are [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/) by the Braille
+Institute and [Spline Sans Mono](https://github.com/SorkinType/SplineSansMono) by its project
+authors, both under the SIL Open Font License, which is beside them in `web/fonts/`.
+
 ## License
 
-GPL-2.0 — see [LICENSE](LICENSE). Same as hackRF_python.
+GPL-2.0 — see [LICENSE](LICENSE). Same as hackRF_python. The fonts have their own licence, above.
 
 hackrf-web is not affiliated with or endorsed by Great Scott Gadgets or the
 HackRF project. Read the [official documentation](https://hackrf.readthedocs.io/)

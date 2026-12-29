@@ -1,30 +1,32 @@
-// sidebar.js — the sections under the controls; at most one open at a time, remembered.
+// sidebar.js — the cards beside the plots. Each can be minimized to its title, which still says
+// the most important thing; the whole column can be hidden or made wider. All of it is remembered.
 // SPDX-License-Identifier: GPL-2.0-only
 
-export function initSidebar(root) {
-  const sections = [...root.querySelectorAll('section[data-section]')];
-  const KEY = 'hackrf-web.section2';
-  let current = null; try { current = localStorage.getItem(KEY); } catch {}
-  function open(name) {
-    current = name;
-    for (const s of sections) { const on = s.dataset.section === name; s.classList.toggle('open', on); s.querySelector('h2 button').setAttribute('aria-expanded', String(on)); }
-    try { localStorage.setItem(KEY, name || ''); } catch {}
-  }
-  // clicking the open section's header collapses it (the "−")
-  for (const s of sections) s.querySelector('h2 button').addEventListener('click', () => { open(current === s.dataset.section ? null : s.dataset.section); if (current) s.scrollIntoView({ block: 'nearest' }); });
-  open(sections.some(s => s.dataset.section === current) ? current : null);
+const CARDS = 'hackrf-web.cards', HIDDEN = 'hackrf-web.sidebarHidden', WIDTH = 'hackrf-web.sidebarW2', USUAL = 280;
+const get = key => { try { return localStorage.getItem(key); } catch { return null; } };
+const put = (key, v) => { try { if (v == null) localStorage.removeItem(key); else localStorage.setItem(key, v); } catch {} };
 
-  // drag the right edge to resize; width remembered
-  const handle = document.getElementById('sidebarHandle');
-  const WKEY = 'hackrf-web.sidebarW2';
-  const setW = w => document.documentElement.style.setProperty('--sidebar-w', Math.max(240, Math.min(560, w)) + 'px');
-  let savedW = 0; try { savedW = parseInt(localStorage.getItem(WKEY) || '', 10); } catch {} if (savedW) setW(savedW);
-  if (handle) {
-    let dragging = false, x0 = 0, w0 = 0;
-    handle.addEventListener('pointerdown', e => { dragging = true; x0 = e.clientX; w0 = root.getBoundingClientRect().width; handle.setPointerCapture(e.pointerId); handle.classList.add('active'); });
-    handle.addEventListener('pointermove', e => { if (dragging) setW(w0 + (e.clientX - x0)); });
-    handle.addEventListener('pointerup', () => { dragging = false; handle.classList.remove('active'); try { localStorage.setItem(WKEY, String(Math.round(root.getBoundingClientRect().width))); } catch {} });
-    handle.addEventListener('dblclick', () => { setW(280); try { localStorage.removeItem(WKEY); } catch {} });
+/** app: the grid that holds it; button: shows and hides it. */
+export function initSidebar({ root, handle, app, button }) {
+  const cards = [...root.querySelectorAll('[data-card]')], small = new Set((get(CARDS) || '').split(',').filter(Boolean));
+  const draw = c => { const on = !small.has(c.dataset.card); c.classList.toggle('open', on); c.querySelector('h2 button').setAttribute('aria-expanded', String(on)); };
+  for (const c of cards) {
+    draw(c);
+    c.querySelector('h2 button').addEventListener('click', () => { const k = c.dataset.card; if (!small.delete(k)) small.add(k); put(CARDS, [...small].join() || null); draw(c); });
   }
-  return { open };
+
+  let hidden = get(HIDDEN) === '1';
+  function show(on) {
+    hidden = !on; root.hidden = handle.hidden = hidden; app.classList.toggle('wide', hidden); put(HIDDEN, hidden ? '1' : null);
+    button.setAttribute('aria-expanded', String(on)); button.title = on ? 'Hide frequency, gain and level' : 'Show frequency, gain and level'; button.setAttribute('aria-label', button.title);
+  }
+  button.addEventListener('click', () => show(hidden)); show(!hidden);
+
+  const setW = w => document.documentElement.style.setProperty('--sidebar-w', Math.max(240, Math.min(560, w)) + 'px');
+  const saved = parseInt(get(WIDTH) || '', 10); if (saved) setW(saved);
+  let from = null, w0 = 0;
+  handle.addEventListener('pointerdown', e => { from = e.clientX; w0 = root.getBoundingClientRect().width; handle.setPointerCapture(e.pointerId); handle.classList.add('active'); });
+  handle.addEventListener('pointermove', e => { if (from != null) setW(w0 + e.clientX - from); });
+  handle.addEventListener('pointerup', () => { from = null; handle.classList.remove('active'); put(WIDTH, String(Math.round(root.getBoundingClientRect().width))); });
+  handle.addEventListener('dblclick', () => { setW(USUAL); put(WIDTH, null); });
 }

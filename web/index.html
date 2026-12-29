@@ -10,12 +10,10 @@
 <head>
 <meta charset="utf-8">
 <!-- The page talks to a bridge on this computer and to nothing else. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hackrf-web</title>
 <meta name="description" content="A quick bench page for the HackRF One: live spectrum and waterfall from hackrf_sweep or IQ, IQ snapshots, SigMF recording, and gated transmit — through a small local bridge built on hackrfpy.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script src="js/theme-boot.js"></script>
 <link rel="stylesheet" href="css/theme.css">
 <link rel="stylesheet" href="css/layout.css">
@@ -26,10 +24,11 @@
 <body>
 
 <header class="topbar">
+  <button type="button" class="btn small" id="sidebarBtn" aria-expanded="true" aria-controls="sidebar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M6 2.5v11"/></svg></button>
   <h1>hackrf-web</h1>
   <button class="btn primary" id="connectBtn">Connect to bridge</button>
   <span class="status" id="status" role="status"><span class="dot"></span><span id="statusText">Not connected</span></span>
-  <span class="badge onair" id="txBadge" hidden>● ON AIR</span>
+  <button type="button" class="badge onair" id="txBadge" title="End the transmission" hidden>● ON AIR · Stop</button>
   <span class="spacer"></span>
   <div class="recbar" id="recBar" role="group" aria-label="Recording">
     <span class="recstatus" id="recStatus" role="status"></span>
@@ -50,90 +49,52 @@
 <section class="about" id="about" aria-label="About hackrf-web" hidden></section>
 
 <div class="app" id="app">
-  <!-- ================================================================ controls, in the order they are used -->
-  <aside class="sidebar" id="sidebar" aria-label="Controls">
-    <form class="setup" id="gainForm">
-      <div class="field" id="boardField" style="margin:0 0 10px" hidden><label for="boardSel">Board</label><select id="boardSel"></select></div>
-      <p class="hint" id="replayNote" style="margin:0 0 10px" hidden></p>
-      <div class="gains">
-        <div class="field"><label for="lna">LNA gain <span><span id="lnaOut">32</span> dB</span></label><input type="range" id="lna" min="0" max="40" step="8" value="32"></div>
-        <div class="field"><label for="vga">VGA gain <span><span id="vgaOut">28</span> dB</span></label><input type="range" id="vga" min="0" max="62" step="2" value="28"></div>
-        <label class="row check" title="Leave it off unless you know what is on the antenna port"><input type="checkbox" id="amp"> <span>RF amplifier (+14 dB)</span></label>
-        <div class="health" id="health">
-          <div class="top"><span class="dot"></span><b id="healthTitle">Signal level</b><button type="button" class="btn small" id="autoGainBtn" disabled>Auto gain</button></div>
-          <div class="meter" id="healthMeter" role="img" aria-label="Peak level"><i></i></div>
-          <p class="hint" id="healthText"></p>
-          <p class="hint" id="autoGainText" role="status" hidden></p>
-        </div>
-      </div>
-    </form>
-
-    <section data-section="transmit" id="txSection">
-      <h2><button type="button" aria-expanded="false">Transmit <span class="state" id="txState">locked</span></button></h2>
+  <!-- ================================================================ what is always in view: small cards, each can be minimized (ui/sidebar.js) -->
+  <aside class="sidebar" id="sidebar" aria-label="Always in view">
+    <section class="sidecard" data-card="tune" id="tuneCard">
+      <h2><button type="button" aria-expanded="true">Frequency <span class="state" id="tuneState"></span></button></h2>
       <div class="body">
-        <label class="row check"><input type="checkbox" id="txEnable" disabled> <span><b>Enable transmit</b></span></label>
-        <div class="tx-warning" id="txWarning">Transmitting into the wrong load, band or power level can damage equipment or break the law. Check what is on the antenna port before you tick this. It stays on until you untick it, disconnect or close this page.</div>
-        <p class="hint" style="margin:0 0 8px">Test tone (<code>hackrf_transfer -c</code>). Stop any session first. The tone ends at its time limit, when you stop it, or when this page closes.</p>
-        <div class="two-col">
-          <div class="field"><label for="txFreq">Frequency (MHz)</label><input type="number" id="txFreq" value="433.92" min="1" step="any"></div>
-          <div class="field"><label for="txDur">Duration (s)</label><input type="number" id="txDur" value="5" min="1" max="30" step="1"></div>
-        </div>
-        <div class="field"><label for="txvga">TX VGA <span class="suffix"><span id="txvgaOut">0</span> dB</span></label><input type="range" id="txvga" min="0" max="47" step="1" value="0" style="width:100%"></div>
-        <div class="field"><label for="txAmpl">DAC amplitude <span class="suffix"><span id="txAmplOut">64</span> / 127</span></label><input type="range" id="txAmpl" min="1" max="127" step="1" value="64" style="width:100%"></div>
-        <div class="stack"><label class="row check"><input type="checkbox" id="txAmp"> <span>RF amplifier on transmit (+14 dB)</span></label></div>
-        <div class="stack" style="margin-top:12px"><button class="btn block" id="txBtn" disabled>Transmit tone…</button></div>
-        <p class="hint" id="txStatus"></p>
-      
+        <form id="tuneForm" class="tune">
+          <button type="button" class="btn" id="tuneDown" aria-label="Lower" disabled>−</button>
+          <label class="now"><input type="number" id="tuneFreq" min="1" max="6000" step="any" aria-label="Frequency in MHz" title="Type a frequency and press Enter" disabled> MHz</label>
+          <button type="button" class="btn" id="tuneUp" aria-label="Higher" disabled>+</button>
+        </form>
+        <p class="hint" id="tuneWhat"></p>
+        <div class="field line"><label for="tuneStep">Step</label><select id="tuneStep"><option value="">auto</option><option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option><option value="100000">100 kHz</option><option value="200000">200 kHz</option><option value="1000000">1 MHz</option><option value="5000000">5 MHz</option><option value="20000000">20 MHz</option></select></div>
       </div>
     </section>
-
-    <section data-section="files">
-      <h2><button type="button" aria-expanded="false">Recording and export</button></h2>
+    <section class="sidecard" data-card="gain" id="gainCard">
+      <h2><button type="button" aria-expanded="true">Gain <span class="state" id="gainState"></span></button></h2>
       <div class="body">
-        <span class="label group first">This frame</span>
-        <div class="tools">
-          <button class="btn small" id="csvBtn" disabled title="Frequency and level of each bin, with the unit in its header">Frame CSV</button>
-          <button class="btn small" id="pngBtn" disabled title="Every window on screen, in one picture">Picture (PNG)</button>
-        </div>
-        <span class="label group">IQ snapshot</span>
-        <div class="tools">
-          <button class="btn small" id="snapBtn" disabled title="The latest samples, for the IQ time and constellation views">Take one now</button>
-          <button class="btn small" id="iqCsvBtn" disabled title="int8 I and Q per row, with the centre and rate in a comment line">Snapshot CSV</button>
-        </div>
-        <p class="hint" id="snapStat"></p>
-        <span class="label group">Your recordings</span>
-        <p class="hint" id="recListNote">Connect to see them.</p>
-        <ul class="reclist" id="recList"></ul>
-        <div class="tools"><button class="btn small" id="recRefresh" type="button" disabled>Look again</button></div>
-        <span class="label group">Recorded in IQ mode</span>
-        <p class="hint">Every sample, as SigMF. The bridge writes the file on this computer while it records, so it is safe even if you never press Download.</p>
-        <dl class="kv"><dt>File</dt><dd id="recPath">—</dd><dt>Written</dt><dd id="recBytes">—</dd></dl>
-        <span class="label group">Recorded while scanning</span>
-        <p class="hint">The frames shown on this page, kept in this tab until you download them.</p>
-        <dl class="kv"><dt>Frames</dt><dd id="recSweeps">0</dd><dt>Size</dt><dd id="recSize">0 kB</dd></dl>
-        <div class="tools">
-          <button class="btn small" id="recSweepsBtn" disabled>Frame log CSV</button>
-          <button class="btn small" id="recWfBtn" disabled title="One row per frame, one column per bin">Waterfall CSV</button>
-          <button class="btn small" id="recJsonBtn" disabled>JSON</button>
-          <button class="btn small" id="recClearBtn" disabled>Clear</button>
-        </div>
+        <form id="gainForm">
+          <div class="field" id="boardField" hidden><label for="boardSel">Board</label><select id="boardSel"></select></div>
+          <p class="hint" id="replayNote" hidden></p>
+          <div class="field"><label for="lna">LNA <span><span id="lnaOut">32</span> dB</span></label><input type="range" id="lna" min="0" max="40" step="8" value="32"></div>
+          <div class="field"><label for="vga">VGA <span><span id="vgaOut">28</span> dB</span></label><input type="range" id="vga" min="0" max="62" step="2" value="28"></div>
+          <label class="row check" title="Leave it off unless you know what is on the antenna port"><input type="checkbox" id="amp"> <span>RF amplifier (+14 dB)</span></label>
+        </form>
+        <div class="tools"><button type="button" class="btn small" id="autoGainBtn" disabled>Auto gain</button></div>
+        <p class="hint" id="autoGainText" role="status" hidden></p>
       </div>
     </section>
-
-    <section data-section="bridge">
-      <h2><button type="button" aria-expanded="false">Bridge and diagnostics</button></h2>
+    <section class="sidecard" data-card="health" id="health">
+      <h2><button type="button" aria-expanded="true">Signal level <span class="state" id="healthTitle"></span></button></h2>
       <div class="body">
-        <div class="tools">
-          <button class="btn small" id="preflightBtn" disabled title="Checks the tools, the board and the disk">Run preflight</button>
-          <button class="btn small" id="detectBtn" disabled>Detect board</button>
-          <button class="btn small" id="diagBtn" disabled title="Versions, preflight, session status and the last frame headers, in one file for an issue">Download report</button>
-        </div>
-        <p class="hint" id="diagHint" hidden>Stop what is running first: only one program at a time can use the board.</p>
-        <div class="preflight" id="preflightOut" role="status" hidden></div>
-        <p class="hint">The report holds your board's serial number and the recordings folder. Look through it before you post it.</p>
+        <div class="meter" id="healthMeter" role="img" aria-label="Peak level"><i></i></div>
+        <p class="hint" id="healthText"></p>
       </div>
     </section>
-
+    <section class="sidecard" data-card="flow" id="flowCard">
+      <h2><button type="button" aria-expanded="true">Reception <span class="state" id="flowState"></span></button></h2>
+      <div class="body">
+        <dl class="kv">
+          <dt>Running</dt><dd id="flowRun">—</dd>
+          <dt>From the HackRF</dt><dd id="flowIn">—</dd>
+          <dt>Sound</dt><dd id="flowSound">—</dd>
+          <dt>Monitor</dt><dd id="flowMonitor">—</dd>
+        </dl>
+      </div>
+    </section>
   </aside>
   <div class="sidebar-handle" id="sidebarHandle" title="Drag to resize"></div>
 
@@ -175,7 +136,38 @@ uv run hackrf-web</pre>
       <p id="backToTrace" hidden><button type="button" class="btn" id="backBtn">Back to the last trace</button></p>
     </section>
 
-    <!-- settings: the third tab -->
+    <!-- transmit: the third tab -->
+    <section class="about prefs" id="transmit" aria-label="Transmit" hidden>
+      <div class="chart-head" data-tabs></div>
+      <div class="cards">
+        <section class="card">
+          <h3>Transmitter <span class="badge" id="txState">locked</span></h3>
+          <label class="row check"><input type="checkbox" id="txEnable" disabled> <span><b>Enable transmit</b></span></label>
+          <div class="tx-warning" id="txWarning">Transmitting into the wrong load, band or power level can damage equipment or break the law. Check what is on the antenna port before you tick this. It stays on until you untick it, disconnect or close this page.</div>
+          <p class="hint" id="txWhy"></p>
+        </section>
+        <section class="card">
+          <h3>Test tone</h3>
+          <p>One steady carrier (<code>hackrf_transfer -c</code>). Stop any session first.</p>
+          <div class="two-col">
+            <div class="field"><label for="txFreq">Frequency (MHz)</label><input type="number" id="txFreq" value="433.92" min="1" step="any"></div>
+            <div class="field"><label for="txDur">Duration (s)</label><input type="number" id="txDur" value="5" min="1" max="30" step="1"></div>
+          </div>
+          <div class="field"><label for="txvga">TX VGA <span class="suffix"><span id="txvgaOut">0</span> dB</span></label><input type="range" id="txvga" min="0" max="47" step="1" value="0" style="width:100%"></div>
+          <div class="field"><label for="txAmpl">DAC amplitude <span class="suffix"><span id="txAmplOut">64</span> / 127</span></label><input type="range" id="txAmpl" min="1" max="127" step="1" value="64" style="width:100%"></div>
+          <div class="stack"><label class="row check"><input type="checkbox" id="txAmp"> <span>RF amplifier on transmit (+14 dB)</span></label></div>
+          <div class="tools" style="margin-top:14px"><button type="button" class="btn" id="txBtn" disabled>Transmit tone…</button></div>
+          <p class="hint" id="txStatus" role="status"></p>
+        </section>
+        <section class="card">
+          <h3>How it ends</h3>
+          <p>A tone ends at its time limit, when you press <b>Stop</b> here or in the top bar, when you take the tick away, and when this page closes or loses the bridge.</p>
+          <p>The board can't receive while it transmits, so check the tone with a second receiver.</p>
+        </section>
+      </div>
+    </section>
+
+    <!-- settings: the last tab -->
     <section class="about prefs" id="prefs" aria-label="Settings" hidden>
   <div class="chart-head" data-tabs></div>
   <p class="soft">They are kept in this browser and take effect at once.</p>
@@ -217,10 +209,26 @@ uv run hackrf-web</pre>
       <div class="field"><label for="keepPackets">Packets this page holds at a time</label><select id="keepPackets" name="keepPackets" style="width:100%"><option value="20000">20,000</option><option value="50000">50,000</option><option value="100000">100,000</option><option value="200000">200,000 (needs about 200 MB)</option></select></div>
     </section>
     <section class="card">
+      <h3>Sound</h3>
+      <div class="field"><label for="keepSound">Keep for <b>Save as WAV</b></label><select id="keepSound" name="keepSound" style="width:100%"></select></div>
+      <p class="hint">The bridge holds the newest sound in memory while you listen, 6 MB for each minute. Changing the channel starts again from nothing.</p>
+    </section>
+    <section class="card">
       <h3>IQ snapshots</h3>
       <p>For the IQ time and constellation views.</p>
       <label class="row check"><input type="checkbox" name="autoSnapshot"> <span>Take one every second while IQ runs</span></label>
       <div class="field"><label for="snapshotCount">Length</label><select id="snapshotCount" name="snapshotCount" style="width:100%"><option value="4096">4096 samples</option><option value="16384">16384 samples</option><option value="65536">65536 samples</option></select></div>
+    </section>
+    <section class="card" id="bridgeCard">
+      <h3>Bridge and diagnostics</h3>
+      <div class="tools">
+        <button type="button" class="btn small" id="preflightBtn" disabled title="Checks the tools, the board and the disk">Run preflight</button>
+        <button type="button" class="btn small" id="detectBtn" disabled>Detect board</button>
+        <button type="button" class="btn small" id="diagBtn" disabled title="Versions, preflight, session status and the last frame headers, in one file for an issue">Download report</button>
+      </div>
+      <p class="hint" id="diagHint" hidden>Stop what is running first: only one program at a time can use the board.</p>
+      <div class="preflight" id="preflightOut" role="status" hidden></div>
+      <p class="hint">The report holds your board's serial number and the recordings folder. Look through it before you post it.</p>
     </section>
     <section class="card">
       <h3>Debugging</h3>
@@ -234,6 +242,7 @@ uv run hackrf-web</pre>
         <div class="maintabs" id="mainTabs" role="group" aria-label="What to look at">
           <button type="button" class="btn" id="plotsTab" aria-pressed="true">Plots</button>
           <button type="button" class="btn" id="packetsTab" aria-pressed="false">Packets <span class="n" id="packetsCount"></span></button>
+          <button type="button" class="btn" id="transmitTab" aria-pressed="false">Transmit</button>
           <button type="button" class="btn" id="prefsTab" aria-pressed="false">Settings</button>
         </div>
         <div class="views" id="viewSlot"></div>
@@ -304,6 +313,7 @@ uv run hackrf-web</pre>
             <button type="button" class="btn" id="modeIq" aria-pressed="false" title="One centre frequency, with every sample">IQ</button>
             <button type="button" class="btn" id="tabListen" aria-pressed="false" title="Hear one channel, or go through a range of them">Listen</button>
             <button type="button" class="btn" id="tabMonitor" aria-pressed="false" title="List every burst in the span">Monitor</button>
+            <button type="button" class="btn" id="tabRecord" aria-pressed="false" title="Record, play a recording, and export what is on screen">Recording</button>
           </div>
           <span class="hint" id="runStat"></span>
           <button type="button" class="btn" id="applyBtn" hidden>Apply changes</button>
@@ -361,7 +371,7 @@ uv run hackrf-web</pre>
           </div>
           <div class="group" id="saveFields" hidden>
             <div class="tools"><button type="button" class="btn small" id="stationSave" title="Keep this frequency, its kind and squelch under Stations">Save this one</button></div>
-            <div class="tools saveaudio"><button type="button" class="btn small" id="saveAudio" disabled>Save as WAV</button><label>the last <input type="number" id="saveSecs" value="30" min="1" max="300" step="1"> s</label></div>
+            <div class="tools saveaudio"><button type="button" class="btn small" id="saveAudio" disabled>Save as WAV</button><label>the last <input type="number" id="saveSecs" value="60" min="1" max="60" step="1"> s</label></div>
           </div>
           <div class="group" id="scanFields" hidden>
             <div class="field"><label for="rangeSel">Scan a range</label><select id="rangeSel"></select></div>
@@ -370,6 +380,42 @@ uv run hackrf-web</pre>
             <div class="field"><label for="scanStep">Step</label><select id="scanStep"><option value="5000">5 kHz</option><option value="6250">6.25 kHz</option><option value="8333.333333333334">8.33 kHz</option><option value="10000">10 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option><option value="50000">50 kHz</option><option value="100000">100 kHz</option><option value="200000" selected>200 kHz</option></select></div>
             <div class="field"><label for="stay">Stay</label><select id="stay"><option value="3">3 s</option><option value="5" selected>5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="0">until it is quiet</option></select></div>
             <div class="tools"><button type="button" class="btn" id="scanBtn" disabled>Start scanning</button><button type="button" class="btn" id="nextBtn" disabled>Next</button><button type="button" class="btn" id="stayBtn" disabled>Stay here</button><button type="button" class="btn" id="skipBtn" disabled title="Scans will not stop here again. Undo it under Stations">Always pass by</button></div>
+          </div>
+          <div class="recfields" id="recFields" hidden>
+            <section>
+              <span class="label group">Your recordings</span>
+              <p class="hint" id="recListNote">Connect to see them.</p>
+              <ul class="reclist" id="recList"></ul>
+              <div class="tools"><button class="btn small" id="recRefresh" type="button" disabled>Look again</button></div>
+            </section>
+            <section>
+              <span class="label group">Recorded in IQ mode</span>
+              <p class="hint">Every sample, as SigMF. The bridge writes the file on this computer while it records, so it is safe even if you never press Download.</p>
+              <dl class="kv"><dt>File</dt><dd id="recPath">—</dd><dt>Written</dt><dd id="recBytes">—</dd></dl>
+            </section>
+            <section>
+              <span class="label group">Recorded while scanning</span>
+              <p class="hint">The frames shown on this page, kept in this tab until you download them. <span id="recSweeps">0</span> frames, <span id="recSize">0 kB</span>.</p>
+              <div class="tools">
+                <button type="button" class="btn small" id="recSweepsBtn" disabled>Frame log CSV</button>
+                <button type="button" class="btn small" id="recWfBtn" disabled title="One row per frame, one column per bin">Waterfall CSV</button>
+                <button type="button" class="btn small" id="recJsonBtn" disabled>JSON</button>
+                <button type="button" class="btn small" id="recClearBtn" disabled>Clear</button>
+              </div>
+            </section>
+            <section>
+              <span class="label group">Export what is on screen</span>
+              <div class="tools">
+                <button type="button" class="btn small" id="csvBtn" disabled title="Frequency and level of each bin, with the unit in its header">Frame CSV</button>
+                <button type="button" class="btn small" id="pngBtn" disabled title="Every window on screen, in one picture">Picture (PNG)</button>
+              </div>
+              <span class="label group">IQ snapshot</span>
+              <div class="tools">
+                <button type="button" class="btn small" id="snapBtn" disabled title="The latest samples, for the IQ time and constellation views">Take one now</button>
+                <button type="button" class="btn small" id="iqCsvBtn" disabled title="int8 I and Q per row, with the centre and rate in a comment line">Snapshot CSV</button>
+              </div>
+              <p class="hint" id="snapStat"></p>
+            </section>
           </div>
           <p class="station line" id="station" hidden></p>
           <p class="hint line" id="listenText" hidden></p>

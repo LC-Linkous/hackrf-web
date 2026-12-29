@@ -41,14 +41,14 @@ function render(root, version) {
 
       h('h3', { id: 'about-use' }, 'Using the page'),
       h('ol.steps', {},
-        step('Set the gains', soft('On the left. 32 and 28 dB are a good start. Leave the RF amplifier off unless you know what is on the antenna port. In IQ mode the page says whether the level is right, and ', b('Auto gain'), ' looks for good settings by itself. It never touches the amplifier.')),
+        step('Set the gains', soft('On the left, in the cards that are always in view. 32 and 28 dB are a good start. Leave the RF amplifier off unless you know what is on the antenna port. In IQ mode the page says whether the level is right, and ', b('Auto gain'), ' looks for good settings by itself. It never touches the amplifier.')),
         step('Pick a job under the plot', soft(b('Scan'), ' shows any span from 1 MHz to 6 GHz. ', b('IQ'), ' stays on one centre frequency, up to 20 MHz wide, and gives you every sample. ', b('Listen'), ' plays a channel, or scans a range for one. ', b('Monitor'), ' lists every burst in the span, or decodes Bluetooth, Wi-Fi beacons, LoRa, Zigbee, key fobs, pagers, satellite pictures, aircraft, ships, weather balloons, weather alerts and amateur radio.')),
         step('Press the button on the card', soft('Or Enter in any field. If you change something while it runs, ', b('Apply changes'), ' appears: the HackRF tools have to restart, which takes about a second.')),
         step('Look closer', soft('Click a plot to place a marker, or right-click it to listen there. The names along the top say who usually uses a frequency; point at the plot to read more, and choose your region under Settings. ', b('Windows'), ' shows one plot, spectrum over waterfall, two or four. Drag the bar under the plots to make them taller.')),
         step('Hunt for signals', soft(b('Signals'), ' at the bottom lists all that stands out, with buttons to listen or decode. ', b('Take a baseline'), ' remembers what is usual; compare with it later, and what is new is marked. ', b('Save'), ' keeps one under ', b('Stations'), ', to go back to.')),
         step('Listen', soft('FM radio, narrow FM (weather radio, handhelds) and AM (aircraft). ', b('Start scanning'), ' stops at each channel where something is sent; ', b('Next'), ' moves on, ', b('Stay here'), ' keeps it. ', b('Save as WAV'), ' keeps the last seconds you heard.')),
         step('Sort what the Monitor finds', soft('Type into ', b('Filter'), ': plain words search everything, and ', code('channel == 6 && level > -50'), ' compares. Or right-click a value in the list. The ', b('Packets'), ' tab beside ', b('Plots'), ' has more: boxes to tick, a timeline, and everything about one sender. Everything is also written to a file on your computer; its name is above the list.')),
-        step('Record', soft(b('Record'), ' and ', b('Download'), ' are in the top bar. Everything you recorded is listed under ', b('Recording and export'), ': press ', b('Play'), ' to look at it, listen to it or decode it again, without the board. IQ mode gives raw samples as a ', code('.sigmf'), ' file; a scan gives the frames as a ', code('.csv'), '.'))),
+        step('Record', soft(b('Record'), ' and ', b('Download'), ' are in the top bar. Everything you recorded is listed under ', b('Recording'), ', the last tab on the card: press ', b('Play'), ' to look at it, listen to it or decode it again, without the board. IQ mode gives raw samples as a ', code('.sigmf'), ' file; a scan gives the frames as a ', code('.csv'), '.'))),
 
       h('h3', { id: 'about-console' }, 'The console'),
       soft('At the bottom, beside Markers and Packets. It shows every call the page makes to the bridge, the replies, and what the bridge reports. It starts minimized, and a red number on it means that something went wrong since you last looked.'),
@@ -91,6 +91,6 @@ function render(root, version) {
         li('Only one program at a time can use the board.'),
         li('Transmitting is your responsibility: check the antenna port and the rules where you are. A tone stops when its page closes. Start the bridge with ', code('--no-tx'), ' to rule it out.')),
       h('h3', {}, 'Something wrong?'),
-      soft(b('Bridge and diagnostics'), ' has a report to download. Attach it to ', a(REPO + '/issues', 'an issue'), ', after a look through it: it holds your board\'s serial number.'),
+      soft(b('Bridge and diagnostics'), ' under Settings has a report to download. Attach it to ', a(REPO + '/issues', 'an issue'), ', after a look through it: it holds your board\'s serial number.'),
       h('p.hint', {}, 'Version ' + version))));
 }

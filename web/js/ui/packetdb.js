@@ -1,19 +1,26 @@
-// packetdb.js — every packet this page holds, of all protocols, and the questions the
-// Packets tab asks about them. No screen in here.
+// packetdb.js — every packet and burst this page holds, once, and the questions that the Packets
+// tab and the panel at the bottom ask about them. No screen in here.
 // SPDX-License-Identifier: GPL-2.0-only
 import { compileFilter, clauses, fieldOf, sameField } from './packetfilter.js';
-import { sameKey, fmtLength, cell } from './packets.js';
+import { sameKey, tally, fmtLength, cell } from './packets.js';
 
 export const PROTOCOLS = { ble: 'BLE', wifi: 'Wi-Fi', zigbee: 'Zigbee', lora: 'LoRa', fobs: 'Fobs', adsb: 'ADS-B', acars: 'ACARS', ais: 'AIS', same: 'SAME', sonde: 'RS41', aprs: 'APRS', meteor: 'Meteor', pager: 'Pager', bursts: 'Burst' };
 const PLACE = 25e3, DISTINCT = 60, SENDERS = 100000;
 /** A burst says where, not who: bursts at the same place count as one sender. */
 export function fromBurst(b) { const f = Math.round(b.freq / PLACE) * PLACE; return { ...b, type: b.steady ? 'steady' : 'burst', who: `${+(f / 1e6).toFixed(3)} MHz`, name: '', info: `${b.steady ? 'more than ' : ''}${fmtLength(b.seconds)}, ${Math.round(b.width / 1e3)} kHz wide`, facts: {}, raw: '' }; }
 
-export function createDb(nameOf = () => undefined) {
-  let keep = 50000, next = 0;                 // nameOf: your name for an address
+/**
+ * nameOf(kind, address): your name for it. live: these come from the bridge, so count what is the same
+ * and who sent it as they come in, also for packets that are no longer held.
+ */
+export function createDb(nameOf = () => undefined, live = false) {
+  let keep = 50000, next = 0; const kinds = new Map();
+  const empty = (last = 0) => ({ total: 0, last, bad: 0, lost: [], log: null, unique: new Map(), senders: new Map() });
   const db = {
     /** Your name for one address, on all its packets. */
-    label(kind, who, label) { for (const p of db.all) if (p.kind === kind && p.who === who) { p.label = label; p._text = undefined; } db.version++; },
+    label(kind, who, label) { const put = p => { if (p?.kind === kind && p.who === who) { p.label = label; p._text = undefined; } }, s = db.of(kind); db.all.forEach(put); s.unique.forEach(put); put(s.senders.get(who)); db.version++; },
+    /** What the bridge says about one kind, and its packets by content and by sender. */
+    of(kind) { let s = kinds.get(kind); if (!s) kinds.set(kind, s = empty()); return s; },
     all: [],                          // oldest first
     total: 0, dropped: 0, version: 0,
     /** What the facts of these packets are called: { count, values: Set of at most 60, many, numbers }. */
@@ -21,24 +28,35 @@ export function createDb(nameOf = () => undefined) {
     senders: new Map(),               // `kind who` → when first heard. Kept when its packets are gone
     counts: new Map(),
     get keep() { return keep; }, set keep(n) { keep = n; trim(); },
-    clear() { db.all = []; db.total = db.dropped = 0; db.facts.clear(); db.senders.clear(); db.counts.clear(); db.version++; },
-    add(kind, fresh) {
+    onClear() {},
+    /** Forget all, or one kind. */
+    clear(kind) {
+      const gone = k => !kind || k.startsWith(`${kind} `); for (const m of [db.senders, db.counts]) for (const k of m.keys()) if (gone(k)) m.delete(k);
+      const all = db.all; db.all = kind ? all.filter(p => p.kind !== kind) : []; db.total -= kind ? all.length - db.all.length : db.total; if (!db.all.length) db.total = db.dropped = 0;
+      db.facts.clear(); for (const p of db.all) learn(p); for (const [k, s] of kinds) if (!kind || k === kind) kinds.set(k, empty(s.last)); db.version++; db.onClear();
+    },
+    /** news: the event they came in, with the bridge's own counts. */
+    add(kind, fresh, news) {
+      if (news) { const s = db.of(kind); if (news.total < s.last) { s.last = 0; s.lost = []; } s.total += news.total - s.last; s.last = news.total; s.bad = news.bad || 0; s.log = news.log || null; s.lost.push([Date.now(), news.lost]); }        // fewer than before: the monitor was started again
       for (const given of fresh) {
         const p = kind === 'bursts' ? fromBurst(given) : given;
         p.kind = kind; p.protocol = PROTOCOLS[kind] || kind; p.n = next++; p.facts ||= {}; p.label = nameOf(kind, p.who) || p.label;
         const who = `${kind} ${p.who}`; p.new = p.who && !db.senders.has(who) ? 'yes' : 'no';
         if (p.new === 'yes') { db.senders.set(who, p.t); if (db.senders.size > SENDERS) db.senders.delete(db.senders.keys().next().value); }
         if (p.seen == null) { const key = kind === 'bursts' ? who : `${kind} ${sameKey(p, kind)}`, n = (db.counts.get(key) || 0) + 1; if (db.counts.size < SENDERS || db.counts.has(key)) db.counts.set(key, n); p.seen = n; }
-        for (const [k, v] of Object.entries(p.facts)) {
-          let f = db.facts.get(k); if (!f) db.facts.set(k, f = { count: 0, values: new Set(), many: false, numbers: 0 });
-          f.count++; if (!Number.isNaN(numberIn(v))) f.numbers++;
-          if (!f.many) { f.values.add(String(v)); if (f.values.size > DISTINCT) { f.many = true; f.values.clear(); } }
-        }
-        db.all.push(p);
+        learn(p); db.all.push(p);
+        if (live && kind !== 'bursts') { const s = db.of(kind); tally(s.unique, sameKey(p, kind), p); if (p.who) tally(s.senders, p.who, p, true); }
       }
       db.total += fresh.length; db.version++; trim();
     },
   };
+  function learn(p) {
+    for (const [k, v] of Object.entries(p.facts)) {
+      let f = db.facts.get(k); if (!f) db.facts.set(k, f = { count: 0, values: new Set(), many: false, numbers: 0 });
+      f.count++; if (!Number.isNaN(numberIn(v))) f.numbers++;
+      if (!f.many) { f.values.add(String(v)); if (f.values.size > DISTINCT) { f.many = true; f.values.clear(); } }
+    }
+  }
   // a few percent at a time: cutting the front off an array is not free
   function trim() { if (db.all.length > keep * 1.05 || (db.all.length > keep && keep < 1000)) { const cut = db.all.length - keep; db.all = db.all.slice(cut); db.dropped += cut; db.version++; } }
   return db;

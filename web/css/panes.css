@@ -21,6 +21,7 @@
   .pane .chart-wrap { flex: none; height: 46vh; min-height: 220px; }
 }
 .chart-wrap[data-view="iqtime"] canvas, .chart-wrap[data-view="constellation"] canvas { cursor: default; }
+.maintabs .btn.on::after { background: var(--err); }
 .tx-warning { border: 1px solid var(--warn); border-radius: var(--radius); padding: 8px 10px; color: var(--warn); font-size: .85rem; margin: 8px 0; }
 /* recording, in the top bar */
 .recbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }

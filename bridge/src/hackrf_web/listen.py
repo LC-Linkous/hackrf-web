@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import threading
 import time
-from collections import deque
 from typing import Any, Callable
 
 import numpy as np
@@ -36,11 +35,36 @@ AUDIO_RATE = 48_000
 CHANNEL_RATE = 250_000          # one broadcast FM station fits
 VOICE_RATE = 50_000
 CHUNK = CHANNEL_RATE // 10      # samples per piece of sound: 0.1 s
-KEEP_SECONDS = 300              # what audio.save can reach back to
+KEEP, MOST_KEPT = 60, 1800      # seconds that audio.save can reach back: usually, and at most
 LOOK_EVERY = 0.1                # seconds, while scanning
 HANG = 5                        # pieces the squelch stays open after the signal has gone
 SQUELCH_HYSTERESIS = 3.0        # dB
 WIDTH = {"wfm": 200e3, "nfm": 15e3, "am": 10e3}         # Hz, the whole channel
+
+
+class Kept:
+    """The newest seconds of sound. It takes its memory once and never grows."""
+
+    def __init__(self, seconds: float) -> None:
+        self._ring = np.zeros(round(seconds * AUDIO_RATE), "<i2")
+        self._at = self._have = 0
+
+    def add(self, pcm: np.ndarray) -> None:
+        size = len(self._ring)
+        pcm = pcm[-size:]
+        first = min(len(pcm), size - self._at)
+        self._ring[self._at:self._at + first] = pcm[:first]
+        self._ring[:len(pcm) - first] = pcm[first:]
+        self._at = (self._at + len(pcm)) % size
+        self._have = min(size, self._have + len(pcm))
+
+    def last(self, seconds: float) -> np.ndarray:
+        """A copy, oldest first."""
+        n = min(self._have, round(seconds * AUDIO_RATE))
+        start = self._at - n
+        if start >= 0:
+            return self._ring[start:self._at].copy()
+        return np.concatenate([self._ring[start:], self._ring[:self._at]])
 
 
 class Receiver:
@@ -99,8 +123,7 @@ class Listener:
         self.send, self.moved = send, moved         # moved: the scan stopped or went on
         self.worker = BlockWorker("listen", rate, self._block, fail)
         self._lock = threading.Lock()               # want, the receiver and what was heard
-        self._heard: deque[np.ndarray] = deque()
-        self._heard_samples = 0
+        self._heard = Kept(want["keep"])
         self._gain, self._carrier, self._hang = 0.0, 0.0, 0
         self._scan: ChannelScan | None = None
         self._looked = 0
@@ -125,11 +148,14 @@ class Listener:
                                     for k in ("freq", "mode", "deemphasis_us"))
         receiver = None if same or scan is not None else self._receiver_for(want, want["freq"])
         with self._lock:
+            resized = want["keep"] != self.want.get("keep")
             self.want, self._scan = want, scan
             if not same:
                 self._use(receiver)
-                self._heard.clear()
-                self._heard_samples = 0
+                self._heard = Kept(want["keep"])
+            elif resized:                           # or shorter: go on with what is there
+                heard, self._heard = self._heard, Kept(want["keep"])
+                self._heard.add(heard.last(want["keep"]))
 
     def skip(self) -> bool:
         """Go on with the scan. False if there is none."""
@@ -207,10 +233,7 @@ class Listener:
         if self._gap:                               # silence, or the rest would play too fast
             pcm = np.concatenate([np.zeros(round(self._gap * AUDIO_RATE), "<i2"), pcm])
             self._gap = 0.0
-        self._heard.append(pcm)
-        self._heard_samples += len(pcm)
-        while self._heard_samples > KEEP_SECONDS * AUDIO_RATE:
-            self._heard_samples -= len(self._heard.popleft())
+        self._heard.add(pcm)
         return pack_frame({"kind": "audio", "seq": seq, "t": time.time(),
                            "sample_rate": AUDIO_RATE, "count": len(pcm),
                            "freq": self.want["freq"], "mode": self.want["mode"],
@@ -221,10 +244,9 @@ class Listener:
     def save(self, folder: str, seconds: float) -> dict[str, Any]:
         """The last seconds that were heard, as a WAV file."""
         with self._lock:
-            heard, want = list(self._heard), dict(self.want)
-        if not heard:
+            sound, want = self._heard.last(seconds), dict(self.want)
+        if not len(sound):
             raise BridgeError("bad_request", "nothing has been heard yet")
-        sound = np.concatenate(heard)[-int(seconds * AUDIO_RATE):]
         name = "scan" if want.get("scan") else f"{want['freq'] / 1e6:g}MHz"
         stem = os.path.join(folder, f"{time.strftime('hackrf-%Y-%m-%d-%H-%M-%S')}"
                                     f"-{name}-{want['mode']}")
@@ -256,7 +278,8 @@ def wanted(p: dict[str, Any], rate: float, center: float) -> dict[str, Any]:
         return freq
 
     want: dict[str, Any] = {"freq": None, "mode": mode, "squelch": squelch,
-                            "deemphasis_us": deemphasis, "scan": None}
+                            "deemphasis_us": deemphasis, "scan": None,
+                            "keep": number(p, "keep", 1, MOST_KEPT, KEEP)}
     if "freqs" in p:
         many = p["freqs"]
         if not isinstance(many, list) or not 0 < len(many) <= MAX_CHANNELS:

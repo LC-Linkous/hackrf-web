@@ -40,7 +40,11 @@ subprocess in the bridge, nothing that imitates hackrfpy, no level math on the p
 
 ```
 web/                       the page — this is what GitHub Pages deploys
-  index.html  bands.json  css/  js/  demo/  media/
+  index.html  bands.json  css/  fonts/  demo/  media/
+  js/main.js               puts the page together
+  js/app/                  the page's parts, one for each job; state.js is what they share
+  js/device/               the connection, and the demo in its place
+  js/plot/  js/ui/         drawing, lists, panels, files: none of them knows the page
 bridge/                    the Python package (uv sync; not on PyPI)
   pyproject.toml  uv.lock  README.md
   src/hackrf_web/
@@ -67,6 +71,7 @@ bridge/                    the Python package (uv sync; not on PyPI)
   tests/                   pytest: the bridge end to end over the WebSocket,
                            and the layering contract (test_layering.py)
 tests/page.test.mjs        the page's arithmetic, with Node's own test runner
+tests/browser.py           every tab of the page in Chromium, with a simulated board
 tools/make_demo.py         makes web/demo/ with the bridge
 docs/USING.md              the guide to the page
 docs/DESIGN.md             this file
@@ -86,6 +91,11 @@ outside. hackrfpy offers that for IQ streams and tones, not for sweeps, so
 `Board` in `device.py` overrides hackrfpy's private `_run` to keep hold of the
 process. A test covers it (`test_stalled_sweep_can_be_stopped`): look there first
 if a hackrfpy update breaks something.
+
+**The page's parts** (`web/js/app/`) call each other freely, so their imports go in circles. That
+works because of two rules. `main.js` loads `parts.js` first, which makes the lists and panels.
+And a part does nothing while it loads: what it has to do at the start is in its `wire()`, which
+`main.js` calls when all of them are there.
 
 **Who may connect.** The page is static and works from anywhere, so the bridge decides: only
 pages from this computer, the one named with `--page` or `--hosted`, and any added with
@@ -160,13 +170,14 @@ noise, and joins neighbours in time and frequency into bursts.
 out for the page. What counts as the same packet is written twice, there and in
 `ui/packets.js`: change both.
 
-**The Packets tab** is in two parts. `ui/packetdb.js` holds the packets of all protocols and
-answers questions about them in one pass, about 40 ms for 50,000; it knows nothing of the
-screen and is tested without one. `ui/explorer.js` draws. Only the rows in view are on the
+**Packets** are held once, in `ui/packetdb.js`, whatever the protocol. It answers questions about
+them in one pass, about 40 ms for 50,000, knows nothing of the screen and is tested without one.
+Two lists draw from it: `ui/packets.js` at the bottom, one kind at a time, and `ui/explorer.js`,
+the Packets tab. In the second, only the rows in view are on the
 page. The text of the filter is the only state of the tick boxes: they read it with
 `clauses()` and write it with `withValues()`, so that typing and ticking cannot disagree.
 
-**Taking turns** (`ui/rounds.js`, and `takeTurn()` in `main.js`) is the page's work, like a
+**Taking turns** (`ui/rounds.js`, and `app/turns.js`) is the page's work, like a
 scan over more than one span: the bridge knows only the monitor that runs now. With `resume`
 it goes on with the counts and the file of the last one of the same kind.
 
@@ -183,7 +194,7 @@ go through the same reader, into a store of their own: what is live goes on coll
 bridge hands out only files that are named like its logs and lie in the recordings folder.
 `ui/labels.js` has the saved filters and the names for addresses.
 
-**Drawing** (`web/js/plot/`, and `renderPane()` in `main.js`): a plot is drawn once for each
+**Drawing** (`web/js/plot/`, and `app/plots.js`): a plot is drawn once for each
 frame, about 12 times a second, and never because the mouse moved. The line under the pointer and
 its text are elements that lie over the canvas. The waterfall keeps its picture as a ring of lines
 and paints only new ones. All of this runs on the same computer as the bridge, so what the page

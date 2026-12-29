@@ -84,14 +84,14 @@ test('waterfall pixels are the palette, opaque', () => {
   assert.equal(`rgb(${px[400]},${px[401]},${px[402]})`, buildLut('viridis')[100]); assert.equal(px[403], 255);
 });
 
+const scripts = readdirSync(new URL('../web/js', import.meta.url), { recursive: true }).map(f => f.replaceAll('\\', '/')).filter(f => f.endsWith('.js')).map(f => [f, root(`web/js/${f}`)]);
 test('nothing from outside goes in as HTML', () => {
-  const main = root('web/js/main.js');
   // lists that this page has in its own code, and nothing else
-  for (const f of readdirSync(new URL('../web/js', import.meta.url), { recursive: true })) if (f.endsWith('.js')) for (const m of root(`web/js/${f.replaceAll('\\', '/')}`).matchAll(/(\S+)\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write/g)) assert.match(m[1] || '', /'(presetSel|sampleRate|fftSize|palette)'/, `${f}: ${m[0]}`);
+  for (const [f, code] of scripts) for (const m of code.matchAll(/(\S+)\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write/g)) assert.match(m[1] || '', /'(presetSel|sampleRate|fftSize|palette)'/, `${f}: ${m[0]}`);
 });
 
 test('page and bridge carry the same version', () => {
-  const page = /APP_VERSION = '([^']+)'/.exec(root('web/js/main.js'))[1], bridge = /^version = "([^"]+)"/m.exec(root('bridge/pyproject.toml'))[1];
+  const page = /APP_VERSION = '([^']+)'/.exec(root('web/js/app/state.js'))[1], bridge = /^version = "([^"]+)"/m.exec(root('bridge/pyproject.toml'))[1];
   assert.equal(page, bridge);
 });
 
@@ -122,7 +122,7 @@ test('documentation links work from the hosted page and from a local copy', asyn
 test('every control the script uses is on the page, once', () => {
   const ids = [...root('web/index.html').matchAll(/ id="([\w-]+)"/g)].map(m => m[1]);
   assert.equal(new Set(ids).size, ids.length);
-  for (const [, id] of root('web/js/main.js').matchAll(/\$\('([\w-]+)'\)/g)) assert.ok(ids.includes(id), id);
+  for (const [f, code] of scripts) if (f.startsWith('app/')) for (const [, id] of code.matchAll(/\$\('([\w-]+)'\)/g)) assert.ok(ids.includes(id), `${f}: ${id}`);
 });
 
 test('top peaks are spread out, not all on one wide signal', () => {
@@ -289,6 +289,17 @@ test('tick boxes and typed filters are the same thing', async () => {
 });
 
 const pkt = (i, x = {}) => ({ t: 1000 + i, type: i % 9 ? 'beacon' : 'data', who: `A${i % 40}`, name: `n${i % 3}`, info: `i${i % 50}`, raw: `0${i % 10}`, level: -30 - i % 60, freq: 2.412e9, facts: { channel: i % 13, temperature: `${(i / 7).toFixed(2)} °C`, security: i % 4 ? 'WPA2' : 'open' }, ...x });
+test('one store for both packet lists: what the bridge counted, repeats, senders, and forgetting one kind', async () => {
+  const { createDb } = await js('ui/packetdb.js'), db = createDb((k, w) => w === 'A1' ? 'mine' : undefined, true); let cleared = 0; db.onClear = () => cleared++;
+  db.add('zigbee', [pkt(0), pkt(1), pkt(50)], { total: 3, lost: 0, bad: 2 }); db.add('ble', [pkt(0)], { total: 1, lost: 0 }); db.add('zigbee', [pkt(1, { t: 2000 })], { total: 9, lost: 0 });
+  assert.equal(db.all.length, 5); const z = db.of('zigbee'); assert.equal(z.total, 9);        // the bridge sends the newest only, and counts all
+  assert.deepEqual([z.senders.get('A1').seen, z.senders.get('A1').label, z.unique.size], [2, 'mine', 3]); assert.equal(db.all.at(-1).seen, 2);
+  db.label('zigbee', 'A0', 'other'); assert.equal(db.all[0].label, 'other'); assert.equal(z.senders.get('A0').label, 'other');
+  db.clear('zigbee'); assert.deepEqual([db.all.length, db.total, db.of('zigbee').total, db.of('ble').total, cleared], [1, 1, 0, 1, 1]); assert.equal(db.facts.get('channel').count, 1);
+  db.add('zigbee', [pkt(2)], { total: 10, lost: 0 }); assert.equal(db.of('zigbee').total, 1);
+  db.add('zigbee', [pkt(3)], { total: 1, lost: 0 }); assert.equal(db.of('zigbee').total, 2);                                                                // the monitor started again
+});
+
 test('the Packets tab counts what it says it counts', async () => {
   const { createDb, facetsOf, query, group, sortBy } = await js('ui/packetdb.js'), db = createDb(), list = Array.from({ length: 5000 }, (_, i) => pkt(i)); db.add('wifi', list);
   const f = 'channel in {1, 6} && security == WPA2 && level >= -70', fields = ['type', ...facetsOf(db, f)]; assert.deepEqual(fields, ['type', 'channel', 'security']);           // a temperature is different every time
