@@ -313,6 +313,18 @@ test('what a file was made with can be read back from it', async () => {
   assert.deepEqual(differences({ a: 1, b: 2 }, { a: '1', c: 3 }), [['b', '2', ''], ['c', '', '3']]); assert.deepEqual(cleanExperiment({ name: ' ', notes: 5, antenna: 'whip', x: 'y' }), { antenna: 'whip' });
 });
 
+test('what is typed on the Transmit tab becomes what the bridge asks for', async () => {
+  const { SIGNALS, toParams, parseRanges, rangesText, forbidden, describe } = await js('ui/txform.js'), usual = k => Object.fromEntries(SIGNALS[k].fields.map(f => [f[0], String(f[3])])), common = { once: false, pause: 0, amplitude: 64, sample_rate: 2e6, offset: 0 };
+  assert.deepEqual(toParams('fm', usual('fm'), common), { signal: { kind: 'fm', tone: 1000, deviation: 5000, sample_rate: 2e6 }, amplitude: 64, once: false });
+  assert.equal(toParams('chirp', usual('chirp'), common).signal.period, 0.01); assert.ok(!('deviation' in toParams('digital', { ...usual('digital'), modulation: 'bpsk' }, common).signal));
+  assert.deepEqual(toParams('file', { from: '1.5', seconds: '2' }, { ...common, file: 'a.iq', remove_dc: true, once: true, pause: 3 }), { file: 'a.iq', from: 1.5, seconds: 2, remove_dc: true, once: true });
+  assert.throws(() => toParams('fm', { tone: 'x', deviation: '5' }, common), /Tone/); assert.throws(() => toParams('file', usual('file'), common), /recording/); assert.throws(() => toParams('morse', { text: ' ', wpm: '15' }, common), /Text/);
+  assert.deepEqual(parseRanges('433.05-434.79, 902 to 928 MHz,'), [[433050000, 434790000], [902e6, 928e6]]); assert.equal(rangesText(parseRanges('433.05-434.79,902-928')), '433.05-434.79, 902-928'); assert.throws(() => parseRanges('928-902'));
+  const l = { ranges: [[902e6, 928e6]], bridge: { ranges: [] }, protected: [[1559e6, 1610e6, 'GPS']] };
+  assert.equal(forbidden(l, 914e6, 915e6), ''); assert.match(forbidden(l, 927.9e6, 928.1e6), /902-928/); assert.match(forbidden({ ...l, ranges: [] }, 1575e6, 1576e6), /GPS/); assert.equal(forbidden(null, 1, 2), '');
+  assert.match(describe({ occupied: 15e3, from: -7500, to: 7500, seconds: 0.1, once: false, pause: 0, peak: 64, mean_dbfs: -9, clipped: 0, made: {} }, 433.92e6), /433.9125 MHz to 433.9275 MHz/);
+});
+
 test('levels in dBm follow the gain', async () => {
   const { calibrate, inDbm } = await js('ui/level.js'), sw = { mode: 'iq', unit: 'dBFS', pts: 5, f: [1, 2, 3, 4, 5], dbm: Float32Array.of(-70, -30, -70, -70, -70), settings: { lna: 32, vga: 28, amp: false } };
   const cal = calibrate(sw, 1, -40, 0), at = (x, c = cal) => inDbm({ ...sw, ...x }, c); assert.equal(at({}).dbm[1], -40); assert.equal(at({}).unit, 'dBm');

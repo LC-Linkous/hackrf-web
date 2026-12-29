@@ -211,13 +211,30 @@ view. Double-click the bar to fit the window again.
 
 ## Transmit
 
-- **Transmit** — the *Transmit* tab has a test tone (`transmit_cw`), locked until you tick
-    *Enable transmit*. That counts for the one page you tick it on, and ends when
-    you untick it, disconnect or close the page. Each tone then has a confirm dialog naming frequency, gain and
-    duration; duration capped (`--tx-max-seconds`, default 30); *ON AIR · Stop* in the top bar, whatever
-    you look at. The tone also ends when you press Stop, untick the box, close the page or end the
-    bridge. `--allow-tx` starts the bridge with transmit enabled; `--no-tx` makes
-    it impossible, for a shared setup. Not available on macOS, where nothing would end a tone if the bridge were killed.
+Everything about it is on the *Transmit* tab. It is locked until you tick *Enable transmit*. That
+counts for the one page you tick it on, and ends when you untick it, disconnect or close the page.
+
+- **Signals** — a steady tone, two tones, a sweep, noise, AM and FM with a tone, digital
+    signals with known bits (OOK, FSK, GFSK, MSK, BPSK, QPSK, 16-QAM), Morse, or a recording.
+    With the patterns prbs9 and prbs15 a receiver can count its bit errors. *Beside the centre*
+    moves the signal away from the spike that every HackRF sends in the middle.
+- **A recording** — any from the recordings folder, or a part of it. *Take out the spike in its
+    centre* is on, because the receiver's own would be sent, too. It is sent as it was recorded:
+    with all that was in the span, and any clipping.
+- **Preview** — shows the spectrum, the first samples, how wide it is and how much of the
+    range it uses. Nothing goes on air. What you see is exactly what is sent afterwards.
+- **Sending** — *Transmit…* asks once more, with frequency, width, time and gain. It goes over
+    and over until the time is up, or *Only once*. While it is on, *ON AIR · Stop* is in the top
+    bar, whatever you look at. It also ends when you untick the box, close the page or end the bridge.
+- **Limits** — which frequencies, how much gain, whether the amplifier, and how long. The bridge
+    checks them, for every page. Lines in `bridge/.env` do the same, and no page can go beyond
+    those: useful for a lab that several people use. Frequencies of aircraft, distress calls and
+    satellite navigation are always refused.
+- **The log** — `transmit-log.csv` in the recordings folder has every transmission: when, where,
+    what, how strong, how long and how it ended.
+
+`--allow-tx` starts the bridge with transmit enabled; `--no-tx` makes it impossible. It is not
+available on macOS, where nothing would end a transmission if the bridge were killed.
 
 ## Everything else
 

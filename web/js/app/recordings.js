@@ -4,6 +4,7 @@ import { fmtHz, fmtHzExact } from '../sa.js';
 import { canvasPng, csvBlob, download, stamp } from '../ui/export.js';
 import { describeHealth } from '../ui/health.js';
 import { sigmfArchive } from '../ui/sigmf.js';
+import { fillTxFiles } from './transmit.js';
 import { detailsNow, detailsOf, save, withDetails } from './experiment.js';
 import { con, panes, recorder } from './parts.js';
 import { renderAll } from './plots.js';
@@ -40,7 +41,7 @@ export async function loadRecordings() {
   const rf = state.rf, ok = !!rf?.has('play'); $('recRefresh').disabled = !ok; if (!rf) { $('recList').replaceChildren(); $('recListNote').textContent = 'Connect to see them.'; return; }
   if (!ok) { $('recListNote').textContent = state.demo ? 'The demo has none.' : OLD_BRIDGE; return; }
   try {
-    const { folder, recordings } = await rf.recordings();
+    const { folder, recordings } = await rf.recordings(); fillTxFiles(recordings);
     $('recListNote').textContent = recordings.length ? `In ${folder}. Playing one needs no board: every tab but Scan works on it.` : `None yet in ${folder}. Press Record while IQ runs.`;
     $('recList').replaceChildren(...recordings.map(r => {
       const li = document.createElement('li'), text = document.createElement('div'), name = document.createElement('b'), what = document.createElement('span'), b = document.createElement('button');

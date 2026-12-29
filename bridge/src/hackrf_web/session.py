@@ -45,9 +45,12 @@ from .pipeline import (
     build,
     noise_width,
 )
+from .prepare import LAUNCH, Prepared, Shelf
 from .recorder import Recorder
 from .replay import find, playing, recordings
+from .sentlog import SentLog
 from .stubtools import make_tools_dir
+from .txlimits import Guard, Limits
 
 START_TIMEOUT = 30.0        # seconds for a child to launch and deliver its first data
 GAIN_TIMEOUT = 120.0        # the same when it has to find the gain first
@@ -63,7 +66,7 @@ class SessionManager:
     def __init__(self, dev: Any, *, emit: Callable[[str, Any], None],
                  send_spectrum: Callable[[bytes], None],
                  send_to: Callable[[object, bytes], None] = lambda owner, data: None,
-                 allow_tx: bool, tx_max_seconds: float,
+                 allow_tx: bool, tx_max_seconds: float = 30.0, limits: Guard | None = None,
                  record_dir: str, fps: float = 12.0, tx_unlock: bool = False,
                  replay: dict[str, Any] | None = None) -> None:
         # emit and send_spectrum are called from the device thread, send_to from the
@@ -73,7 +76,8 @@ class SessionManager:
         # allow_tx: every page may transmit from the start. tx_unlock: a page may
         # switch it on for itself. Either way it is per page, and ends with it.
         self.allow_tx, self.tx_unlock = allow_tx, allow_tx or tx_unlock
-        self.tx_max_seconds = tx_max_seconds
+        self.limits = limits or Guard(Limits(max_seconds=tx_max_seconds))
+        self._shelf, self.sent = Shelf(), SentLog(record_dir)
         self._tx_pages: set[object] = set()
         self.record_dir, self.fps, self.replay = record_dir, fps, replay
         self.state = "idle"
@@ -261,6 +265,7 @@ class SessionManager:
     def left(self, owner: object) -> None:
         """A page has gone. A tone it started must not go on without it."""
         self._tx_off(owner, "the page that started it has closed")
+        self._shelf.forget(owner)
         if owner is self._listen_owner:
             self._end_listening()
 
@@ -819,21 +824,79 @@ class SessionManager:
 
     # ---------------------------------------------------------------- transmit
     def tx_tone(self, p: dict[str, Any], owner: object = None) -> Wait:
+        """A steady carrier, which hackrf_transfer makes itself."""
+        self._may_transmit(p, "tx.tone", owner)
+        # Everything is checked here, before a job exists. The frequency and
+        # duration have no defaults: transmitting is never a guess.
+        rate = number(p, "sample_rate", 2e6, 20e6, 2e6)
+        amplitude = integer(p, "amplitude", 0, 127, 64)
+        want = {**self._on_air(p, 0, 0), "duration": number(p, "duration", 0.1,
+                                                            self.limits.max_seconds)}
+        self.limits.check(want["freq"], want["freq"], want["txvga"], want["amp"], want["duration"])
+
+        def start(dev: Any, freq: float) -> Any:
+            return dev.transmit_cw(freq, rate, amplitude=amplitude, txvga=want["txvga"],
+                                   amp=want["amp"])
+        return self._launch("tx.tone", "tx", self._send_it, {
+            **want, "start": start, "amplitude": amplitude, "made": {"kind": "tone"}}, owner)
+
+    def tx_prepare(self, p: dict[str, Any], owner: object = None) -> dict[str, Any]:
+        """Make the file that tx.send sends, and show what is in it. Nothing is sent."""
+        if not self.tx_unlock:
+            raise BridgeError("not_allowed", "this bridge can't transmit (--no-tx, or macOS)")
+        made = Prepared(self._shelf.folder, self.record_dir, p, self.limits.max_seconds)
+        if getattr(owner, "gone", False):
+            made.drop()
+        else:
+            self._shelf.put(owner, made)
+        return made.about()
+
+    def tx_send(self, p: dict[str, Any], owner: object = None) -> Wait:
+        """Send what tx.prepare made for this page."""
+        self._may_transmit(p, "tx.send", owner)
+        it = self._shelf.get(owner, p.get("id"))
+        want = self._on_air(p, it.lo, it.hi)
+        if it.once:
+            self.limits.check(want["freq"] + it.lo, want["freq"] + it.hi, want["txvga"],
+                              want["amp"], it.seconds)
+            want["duration"] = it.seconds + LAUNCH      # what follows is silence
+        else:
+            want["duration"] = number(p, "duration", 0.1, self.limits.max_seconds)
+            self.limits.check(want["freq"] + it.lo, want["freq"] + it.hi, want["txvga"],
+                              want["amp"], want["duration"])
+
+        def start(dev: Any, freq: float) -> Any:
+            # repeat, also for once: only then is there a handle that can stop it at once
+            return dev.transmit(freq, it.rate, it.path, txvga=want["txvga"], amp=want["amp"],
+                                repeat=True)
+        return self._launch("tx.send", "tx", self._send_it, {
+            **want, "start": start, "amplitude": it.made.get("amplitude"),
+            "made": {**it.made, "once": it.once, "pause": it.pause}}, owner)
+
+    def _may_transmit(self, p: dict[str, Any], what: str, owner: object) -> None:
         if owner not in self._tx_pages:
             raise BridgeError("not_allowed", "transmit is locked: enable it first (tx.enable)")
         if p.get("confirm") is not True:
-            raise BridgeError("not_allowed", "tx.tone needs confirm: true")
-        # Everything is checked here, before a job exists. The frequency and
-        # duration have no defaults: transmitting is never a guess.
-        want = {"freq": number(p, "freq", *FREQ),
-                "duration": number(p, "duration", 0.1, self.tx_max_seconds),
-                "sample_rate": number(p, "sample_rate", 2e6, 20e6, 2e6),
-                "txvga": integer(p, "txvga", 0, C.TXVGA_GAIN[1], 0),
-                "amplitude": integer(p, "amplitude", 0, 127, 64), "amp": switch(p, "amp"),
-                "ppm": _ppm(p)}
-        return self._launch("tx.tone", "tx", self._tone, want, owner)
+            raise BridgeError("not_allowed", f"{what} needs confirm: true")
 
-    def _tone(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
+    def _on_air(self, p: dict[str, Any], lo: float, hi: float) -> dict[str, Any]:
+        freq = number(p, "freq", *FREQ)
+        if freq + lo < FREQ[0] or freq + hi > FREQ[1]:
+            raise BridgeError("bad_request", "part of it would be outside 1 MHz to 6 GHz")
+        return {"freq": freq, "txvga": integer(p, "txvga", 0, C.TXVGA_GAIN[1], 0),
+                "amp": switch(p, "amp"), "ppm": _ppm(p), "details": about.given(p)}
+
+    def set_limits(self, p: dict[str, Any]) -> dict[str, Any]:
+        """What pages may send from now on. bridge/.env goes further than any of them."""
+        job = self._job
+        if job is not None and job.mode == "tx":
+            raise BridgeError("busy", "not while transmitting")
+        d = self.limits.set(p)
+        self.emit("tx_limits", d)
+        self._log("transmit limits changed by a page", "warn")
+        return d
+
+    def _send_it(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
         dev.set_mode("tx")
         try:
             for last in [False] * (BUSY_TRIES - 1) + [True]:
@@ -850,21 +913,22 @@ class SessionManager:
 
     def _transmit(self, dev: Any, job: Job, p: dict[str, Any]) -> str | None:
         """One attempt, start to finish. None if it ended as it should, else the reason."""
-        # No duration here on purpose: with one, transmit_cw() blocks until the
-        # tone is over and returns nothing that could stop it.
+        # No duration here on purpose: with one, hackrfpy blocks until it is over
+        # and returns nothing that could stop it.
         clock = 1 + p["ppm"] / 1e6
-        handle = dev.transmit_cw(p["freq"] / clock, p["sample_rate"], amplitude=p["amplitude"],
-                                 txvga=p["txvga"], amp=p["amp"])
-        launched = time.monotonic()
+        handle = p["start"](dev, p["freq"] / clock)
+        launched, wall = time.monotonic(), time.time()
         end = launched + p["duration"]
         job.force = handle.stop
+        s: dict[str, Any] = {}
+        died = False
         try:
             used: dict[str, Any] = dict(dev.last_params or {})
             s = {"mode": "tx", "freq": round(float(used.get("freq", 0)) * clock),
-                 "ppm": p["ppm"],
-                 "sample_rate": used.get("sample_rate"), "txvga": used.get("txvga"),
-                 "amplitude": used.get("cw"),
-                 "amp": bool(used.get("amp")), "duration": p["duration"]}
+                 "ppm": p["ppm"], "sample_rate": used.get("sample_rate"),
+                 "txvga": used.get("txvga"), "amplitude": p["amplitude"],
+                 "amp": bool(used.get("amp")), "duration": round(p["duration"], 3),
+                 "signal": p["made"]}
             # Say "on air" from the moment it could be. The reply waits a little
             # longer, for a child that is going to fail to have failed.
             self._began(job, s)
@@ -882,6 +946,9 @@ class SessionManager:
         finally:
             _, err, rc = handle.stop()
             self.emit("tx", {"on": False})
+            if s and (job.started.done() or not died):
+                self._note_sent(wall, time.monotonic() - launched, s, p["details"], "failed" if died
+                                else "stopped" if job.stop.is_set() else "done")
         if died:
             return (err.decode(errors="replace").strip()
                     or f"hackrf_transfer ended early (code {rc})")
@@ -893,8 +960,17 @@ class SessionManager:
 
     def _announce_tone(self, job: Job, s: dict[str, Any]) -> None:
         job.started.set_result(s)
-        self._log(f"TRANSMITTING {s['freq'] / 1e6:.4f} MHz, txvga {s['txvga']} amplitude "
-                  f"{s['amplitude']} amp {int(s['amp'])}, at most {s['duration']:g} s", "warn")
+        self._log(f"TRANSMITTING {s['signal']['kind']} at {s['freq'] / 1e6:.4f} MHz, "
+                  f"txvga {s['txvga']} amplitude {s['amplitude']} amp {int(s['amp'])}, "
+                  f"at most {s['duration']:g} s", "warn")
+
+    def _note_sent(self, t: float, seconds: float, s: dict[str, Any],
+                   details: dict[str, Any] | None, ended: str) -> None:
+        try:
+            self.sent.add(t, seconds, s, details, ended)
+        except OSError as e:
+            self._log(f"the transmit log can't be written: {e}", "error")
+        self.emit("tx_log", self.sent.status())
 
 
 def _gains(p: dict[str, Any]) -> dict[str, Any]:

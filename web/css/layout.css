@@ -176,6 +176,10 @@ pre.code { margin: 0 0 12px; padding: 10px 14px; font-family: var(--mono); font-
 .about a.doc b { display: block; } .about a.doc span { color: var(--ink-2); font-size: .92rem; }
 
 .prefs input[type=range] { accent-color: var(--accent); } .prefs code { white-space: nowrap; }
+.prefs .card .two-col .field { margin: 0; } .prefs ul.reclist { padding: 0; }
+.tx .side { display: grid; gap: 16px; }
+@media (max-width: 1080px) { .tx .side { display: contents; } .tx > * , .tx .side > * { order: 3; } .tx #txGate { order: 0; } .tx #txForm { order: 1; } .tx #txPreview { order: 2; } }
+#transmit .chart-wrap { height: 210px; margin-top: 10px; } #transmit canvas { width: 100%; height: 100%; display: block; }
 .prefs .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 16px; align-items: start; max-width: 1220px; }
 .prefs { padding: 8px 14px 24px; } .prefs .chart-head { margin-bottom: 14px; } .prefs > p { max-width: 1220px; } .prefs .card h3 { font-size: 1.08rem; margin: 0 0 6px; } .prefs .card .field { margin: 12px 0; } .prefs .card .row.check { margin: 10px 0; }
 .prefs .saved { list-style: none; margin: 10px 0 0; padding: 0; } .prefs .saved li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--edge); margin: 0; color: var(--ink); } .prefs .saved b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -31,6 +31,7 @@ from .listen import KEEP, MOST_KEPT
 from .measure import KINDS
 from .params import BridgeError, choice, integer, number, switch
 from .session import SessionManager
+from .txlimits import Guard, Limits
 
 LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 MAX_MESSAGE = 64 * 1024         # bytes a page may send in one message
@@ -118,13 +119,15 @@ class Bridge:
     def __init__(self, dev: Any, *, host: str = "127.0.0.1", port: int = 8765,
                  token: str | None = None, allow_tx: bool = False, tx_max_seconds: float = 30.0,
                  record_dir: str = ".", fake: bool = False, fps: float = 12.0,
+                 limits: Guard | None = None,
                  tx_unlock: bool = False, replay: dict[str, Any] | None = None,
                  allow_origins: tuple[str, ...] = (), grace: float = 10.0,
                  on_ready: Callable[[], None] | None = None) -> None:
         self.dev, self.host, self.port = dev, host, port
         self.token = token or secrets.token_urlsafe(18)
         self.replay = replay                # about the recording that stands in for the board
-        self.allow_tx, self.tx_max_seconds = allow_tx and not replay, tx_max_seconds
+        self.allow_tx = allow_tx and not replay
+        self.limits = limits or Guard(Limits(max_seconds=tx_max_seconds))
         self.tx_unlock = (allow_tx or tx_unlock) and not replay
         self.record_dir, self.fake, self.fps = record_dir, fake, fps
         self.allow_origins = tuple(o.rstrip("/") for o in allow_origins)
@@ -242,14 +245,14 @@ class Bridge:
         if not self.replay:
             have += ["sweep", "record", "auto_gain", "select"]
         if self.tx_unlock:
-            have.append("tx")
+            have += ["tx", "tx_send"]
         return have
 
     async def handler(self, ws: Any) -> None:
         assert self.sm is not None
         c = Client(ws)
         c.send(_dumps({"event": "hello", "data": {
-            **self._about(), "tx_max_seconds": self.tx_max_seconds,
+            **self._about(), "tx_max_seconds": self.limits.max_seconds,
             "page_version_expected": "0.3"}}))
         c.send(_dumps({"event": "session", "data": {
             "state": self.sm.state, "mode": self.sm.mode, "settings": self.sm.settings}}))
@@ -337,6 +340,14 @@ class Bridge:
             return sm.start(p, c)
         if method == "tx.tone":
             return sm.tx_tone(p, c)
+        if method == "tx.send":
+            return sm.tx_send(p, c)
+        if method == "tx.prepare":
+            return lambda: sm.tx_prepare(p, c)
+        if method == "tx.limits":
+            return (lambda: sm.set_limits(p)) if p else sm.limits.as_dict
+        if method == "tx.log":
+            return sm.sent.status
         if method == "tx.enable":
             if "enabled" not in p:
                 raise BridgeError("bad_request", "enabled is required")
@@ -445,7 +456,7 @@ class Bridge:
         self._closing = asyncio.Event()
         self.sm = SessionManager(self.dev, emit=self.emit, send_spectrum=self.send_spectrum,
                                  send_to=self.send_to, allow_tx=self.allow_tx,
-                                 tx_max_seconds=self.tx_max_seconds,
+                                 limits=self.limits,
                                  record_dir=self.record_dir, fps=self.fps,
                                  tx_unlock=self.tx_unlock, replay=self.replay)
         async with serve(self.handler, self.host, self.port, process_request=self.process_request,

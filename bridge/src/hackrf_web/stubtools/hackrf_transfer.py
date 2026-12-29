@@ -131,6 +131,8 @@ def main() -> None:
     ap = parser("hackrf_transfer")
     ap.add_argument("-r", dest="rx")
     ap.add_argument("-c", dest="cw", type=int)
+    ap.add_argument("-t", dest="tx")
+    ap.add_argument("-R", dest="repeat", action="store_true")
     ap.add_argument("-f", dest="freq", type=int, default=900_000_000)
     ap.add_argument("-s", dest="rate", type=int, default=10_000_000)
     ap.add_argument("-n", dest="count", type=int)
@@ -142,10 +144,15 @@ def main() -> None:
         print("Usage:\n\t[-B] # Print buffer statistics during transfer")
         return
     args = ap.parse_args()
-    if (args.rx is None) == (args.cw is None):
-        ap.error("this stub needs either -r (receive) or -c (tone)")
+    if sum(x is not None for x in (args.rx, args.cw, args.tx)) != 1 or args.repeat != (
+            args.tx is not None):
+        ap.error("this stub needs one of -r (receive), -c (tone) and -t with -R (a file)")
     open_board(args)
 
+    if args.tx is not None:
+        if not os.path.getsize(args.tx):
+            ap.error("nothing to send")
+        args.cw = 0
     if args.cw is not None:
         unplug = Unplug("hackrf_transfer")
         if not 0 <= args.cw <= 127:

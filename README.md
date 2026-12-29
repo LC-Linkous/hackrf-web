@@ -23,10 +23,10 @@ library. It covers plugging in and looking; scripts cover everything else.
 | **Packets** | all that was decoded in one table: filter, follow one sender, name it, open old logs |
 | **Recordings** | play one again in every view, without a board |
 | **Experiments** | notes and all settings go into every file, and can be read back from it; clock and level correction; any job as a Python script |
-| **Transmit** | a short test tone, locked until you enable it |
+| **Transmit** | test signals and recordings, with a preview, limits and a log; locked until you enable it |
 
-**[How to use all of it](docs/USING.md)** is a guide of its own. Not yet: stereo, single
-sideband, and transmitting a file.
+**[How to use all of it](docs/USING.md)** is a guide of its own. Not yet: stereo and single
+sideband.
 
 ## Ways to use it
 

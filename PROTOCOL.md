@@ -318,14 +318,50 @@ last minute.
 
 ### tx
 
-Transmitting needs all three: transmit enabled for this page, the call with
-`confirm: true`, and a duration.
+Transmitting needs all four: transmit enabled for this page, the call with
+`confirm: true`, a duration (or something that is sent once), and that it is within the
+[limits](#limits).
 
 | Method | Params | Notes |
 |---|---|---|
-| `tx.tone` | `freq` (Hz, required), `duration` (s, required, up to `--tx-max-seconds`), `confirm: true`, `sample_rate` (2 MHz), `txvga` (0 to 47; 0), `amplitude` (0 to 127; 64), `amp` (switch, off), `ppm` | From `idle` only. The reply comes once the tone has run for 0.3 s; until then a failure is an error reply |
-| `tx.stop` | none | Ends the tone. Does nothing to other sessions |
+| `tx.tone` | `freq` (Hz, required), `duration` (s, required, up to `--tx-max-seconds`), `confirm: true`, `sample_rate` (2 MHz), `txvga` (0 to 47; 0), `amplitude` (0 to 127; 64), `amp` (switch, off), `ppm`, [`details`](#details) | From `idle` only. The reply comes once the tone has run for 0.3 s; until then a failure is an error reply |
+| `tx.prepare` | `signal` or `file`, see below; `amplitude` (1 to 127), `once` (switch, off), `pause` (s of silence before it repeats, 0 to 60; 0) | Makes the samples and says what they are. Nothing is sent. `{ id, sample_rate, seconds, once, pause, made, occupied, from, to, reach, peak, clipped, mean_dbfs, spectrum, iq, center }`. A page has one at a time; the next call replaces it |
+| `tx.send` | `id` (of this page's last `tx.prepare`), `freq` (Hz, required), `duration` (as above; not with `once`), `confirm: true`, `txvga`, `amp`, `ppm`, [`details`](#details) | Sends exactly what was prepared, over and over, or once. Replies like `tx.tone` |
+| `tx.limits` | none, or all of `ranges` (list of `[from, to]` in Hz, empty for anywhere), `max_txvga`, `amp` (switch), `max_seconds` | Without parameters: the limits. With them: sets them for every page, and keeps them. Not while transmitting |
+| `tx.log` | none | `{ path, sent }`: the file that has every transmission, and the last 20 since the bridge started |
+| `tx.stop` | none | Ends the transmission. Does nothing to other sessions |
 | `tx.enable` | `enabled` (switch, required) | Unlocks or locks transmit for the page that calls it, and only that page. It is locked again when the page disconnects. Locking ends that page's tone |
+
+`signal` is an object with `kind`, `sample_rate` (2 to 20 MHz; 2 MHz), `offset` (Hz beside the
+centre; 0) and:
+
+| `kind` | Params |
+|---|---|
+| `two_tone` | `spacing` (Hz; 10 kHz) |
+| `chirp` | `width` (Hz; 100 kHz), `period` (s, 0.0001 to 2; 0.01) |
+| `noise` | `width` (Hz; 100 kHz) |
+| `am` | `tone` (Hz; 1 kHz), `depth` (0.01 to 1; 0.5) |
+| `fm` | `tone` (Hz; 1 kHz), `deviation` (Hz; 5 kHz) |
+| `digital` | `modulation` (`ook`, `fsk`, `gfsk`, `msk`, `bpsk`, `qpsk`, `qam16`; `gfsk`), `symbol_rate` (a second; 10,000), `deviation` (Hz, for `fsk` and `gfsk`; half the symbol rate), `pattern` (`prbs9`, `prbs15`, bits like `"1011"`, bytes like `"0xA53C"`; `prbs9`) |
+| `morse` | `text` (up to 60 characters), `wpm` (5 to 40; 15) |
+
+`file` is a name from `record.list`, with `from` and `seconds` for a part of it, `remove_dc`
+(switch, off), and `amplitude` to bring its highest value to that; without, it stays as it is.
+
+In the reply `made` has the values that were really used, because a signal is one loop and has to
+fit. `occupied` is the width in Hz that has 99% of the power, `from` and `to` are its edges beside
+the frequency, and `reach` is what the limits look at: the same, or the whole sample rate for a
+recording. `spectrum` is 1024 levels in dBFS, the highest seen in each bin, and `iq` the first
+2048 samples. `center` is a recording's own frequency.
+
+#### Limits
+
+`tx.limits` replies `{ ranges, max_txvga, amp, max_seconds, problem, bridge, protected }`. The
+first four are what a page has set, `bridge` is the same from `bridge/.env`, and both count.
+`protected` is a list of `[from, to, what]` where nothing is ever sent: aircraft, distress calls
+and satellite navigation. Only `HACKRF_WEB_TX_ANYWHERE=yes` in `bridge/.env` opens those.
+Everything else is answered with `not_allowed`. If the file with the limits is damaged, nothing
+is sent until they are set again; `problem` says so.
 
 With `--allow-tx` every page starts unlocked. With `--no-tx`, and on macOS, no
 page can be unlocked; `hello.tx_unlock` says which it is.
@@ -361,6 +397,8 @@ were killed.
 | `board` | `{ serial }` | another board was chosen |
 | `log` | `{ level, text }` | a line for the page's console |
 | `tx` | `{ on, freq, seconds_left }`, then `{ on: false }` | every second while transmitting |
+| `tx_log` | as `tx.log` | after each transmission |
+| `tx_limits` | as `tx.limits` | a page changed them |
 
 ```jsonc
 // hello
@@ -370,7 +408,7 @@ were killed.
   "features": ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
                "details", "ppm", "filter", "window",
                "ble", "adsb", "ais", "acars", "aprs", "same", "sonde", "lora", "zigbee", "wifi", "pager", "fobs", "meteor",
-               "sweep", "record", "auto_gain", "select", "tx"],
+               "sweep", "record", "auto_gain", "select", "tx", "tx_send"],
   "fake": false, "tx_max_seconds": 30,
   "allow_tx": false,       // transmit is on for this page from the start
   "tx_unlock": true }      // tx.enable may switch it on
@@ -398,7 +436,7 @@ available. `hello.features` leaves them out.
 
 None of this exists yet; calling it gives `bad_request`.
 
-Names reserved: `tx.file`, `unit: "dBm"` with a calibration file. Writing firmware will
+Name reserved: `unit: "dBm"`. Writing firmware will
 not be possible through any call.
 
 ## Versions

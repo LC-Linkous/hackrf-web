@@ -179,11 +179,21 @@ def transmits_only_when_asked_and_stops(a: Page) -> None:
     a.p.locator("#txEnable").check()
     a.until("transmitting being unlocked", lambda: a.p.locator("#txBtn").is_enabled())
     a.fill("txDur", 20)
+    a.choose("txKind", "digital")
+    a.click("txLook")
+    a.until("a preview", lambda: "wide" in a.text("txAbout"))
+    assert a.seen("txSpectrum") and not a.seen("txBadge")
+    a.fill("txFreq", 1575.42)
+    a.click("txBtn")
+    a.until("the refusal", lambda: "satellite" in a.text("txStatus"))
+    a.fill("txFreq", 433.92)
     a.click("txBtn")
     a.until("going on air", lambda: a.seen("txBadge"))
     a.click("plotsTab")
     a.click("txBadge")
-    a.until("the end of the tone", lambda: not a.seen("txBadge"))
+    a.until("the end of it", lambda: not a.seen("txBadge"))
+    a.click("transmitTab")
+    a.until("the log", lambda: "stopped" in a.text("txLogList"))
 
 
 @step

@@ -15,7 +15,7 @@ PREFIX = "HACKRF_WEB_"
 # What may be set. Not here on purpose: the token, which is new at each launch,
 # and --allow-tx, which should be a decision each time.
 NAMES = ("PAGE", "OPEN", "PORT", "TOOLS_DIR", "RECORD_DIR", "FPS", "ALLOW_ORIGIN", "NO_TX",
-         "TX_MAX_SECONDS", "SERIAL")
+         "TX_MAX_SECONDS", "TX_RANGES", "TX_MAX_GAIN", "TX_AMP", "TX_ANYWHERE", "SERIAL")
 SWITCH = {"1": True, "true": True, "yes": True, "on": True,
           "0": False, "false": False, "no": False, "off": False}
 

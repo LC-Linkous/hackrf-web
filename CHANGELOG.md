@@ -12,7 +12,8 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 - `uv run hackrf-web` opens the page from your own copy now. The demo on GitHub Pages opens
   only with `--hosted`, and may connect only then.
 - Transmitting is switched on with a box on the page, for that page only. `--allow-tx` starts
-  with it on, `--no-tx` makes it impossible. It is not available on macOS.
+  with it on, `--no-tx` makes it impossible. It is not available on macOS. Frequencies of
+  aircraft, distress calls and satellite navigation are refused.
 - Scan levels are in dB on `hackrf_sweep`'s own scale. They were labelled dBFS, which is wrong.
 
 ### New
@@ -36,6 +37,9 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 - **IQ mode:** says whether the level is right, finds good gains by itself, and can hide the DC
   spike. 17 sample rates, 4 FFT windows, and the board's
   analog filter by hand.
+- **Transmit:** besides the tone, test signals (two tones, sweep, noise, AM, FM, digital with
+  known bits, Morse) and recordings, with a preview of exactly what will be sent. Limits for
+  frequency, gain and time that the bridge checks, protected frequencies, and a log.
 - **The page:** one card with a tab for each job, small cards for frequency, gain, level and
   reception that are always in view (or hidden), 21 band presets, names of bands over the
   spectrum, plots as tall as you like, a waterfall that goes back up to an hour, light and

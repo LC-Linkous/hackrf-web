@@ -28,7 +28,7 @@ function render(root, version) {
   root.replaceChildren(h('div.grid2', {},
     h('div', {},
       h('h2', {}, 'About hackrf-web'),
-      h('p.lede', {}, 'A bench page for the HackRF One: live spectrum and waterfall up to 6 GHz, IQ views, recording, and a test tone that stays locked until you enable it. The page runs in your browser. A small Python program, the bridge, runs on your computer and talks to the board. Your samples stay on your computer.'),
+      h('p.lede', {}, 'A bench page for the HackRF One: live spectrum and waterfall up to 6 GHz, IQ views, recording, and test signals to send, which stay locked until you enable them. The page runs in your browser. A small Python program, the bridge, runs on your computer and talks to the board. Your samples stay on your computer.'),
 
       h('h3', { id: 'about-setup' }, 'Quick start'),
       h('ol.steps', {},
@@ -60,6 +60,7 @@ function render(root, version) {
         row(b('Scan'), 'Writes every pass to a CSV file and prints the strongest signal'),
         row(b('IQ'), 'Records SigMF, then lists the noise floor and what stands out'),
         row(b('Listen'), 'Records the channel and turns it into a WAV file, step by step'),
+        row(b('Transmit'), 'Sends the signal or recording after you typed yes. It keeps clear of the protected frequencies, but not of the limits you set here'),
         row(b('Monitor'), 'Prints bursts or decoded packets as JSON, one per line, with this project\'s own decoders')),
       soft('Press Disconnect or end the bridge first, because only one program can use the board. Then:'),
       pre('uv run hackrf-scan.py'),

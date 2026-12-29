@@ -15,6 +15,7 @@ from . import __version__, config
 from .device import Board
 from .replay import about_recording
 from .server import WEB_DIR, Bridge
+from .txlimits import Guard, Limits, parse_ranges
 
 HOSTED_PAGE = "https://lc-linkous.github.io/hackrf-web/"      # the demo; only with --hosted
 
@@ -114,6 +115,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.allow_tx and sys.platform == "darwin" and not args.fake:
         ap.error("--allow-tx is not available on macOS. If the bridge were killed there, nothing "
                  "would stop the transmitter; Linux and Windows do that by themselves.")
+    try:
+        gain = int(env.get("TX_MAX_GAIN", 47))
+        if not 0 <= gain <= 47:
+            raise ValueError(f"{config.PREFIX}TX_MAX_GAIN must be 0 to 47")
+        args.limits = Guard(
+            Limits(parse_ranges(env.get("TX_RANGES", "")), gain,
+                   config.switch(env, "TX_AMP", True), args.tx_max_seconds),
+            anywhere=config.switch(env, "TX_ANYWHERE", False),
+            file=None if args.fake or args.replay else config.ENV_FILE.with_name("tx-limits.json"))
+    except ValueError as e:
+        ap.error(f"limits for transmitting: {e}")
     if env_no_tx and not args.allow_tx:
         args.no_tx = True
     if args.allow_tx and args.replay:
@@ -136,7 +148,7 @@ def build_bridge(args: argparse.Namespace) -> Bridge:
                      "recordings folder.")
     return Bridge(build_device(args), replay=replay, port=args.port, token=args.token,
                   allow_tx=args.allow_tx,
-                  tx_unlock=args.tx_unlock, tx_max_seconds=args.tx_max_seconds,
+                  tx_unlock=args.tx_unlock, limits=args.limits,
                   record_dir=args.record_dir, fake=args.fake,
                   fps=args.fps, allow_origins=tuple(args.allow_origin))
 

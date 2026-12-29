@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from hackrfpy.sigmf import write_sigmf_meta
 
 UI = Path(__file__).resolve().parents[2] / "web" / "js" / "ui"
 NODE = shutil.which("node")
@@ -25,18 +26,19 @@ IQ = {**GAINS, "center": 98.5e6, "sample_rate": 2e6, "seconds": 0.5}
 ABOUT = {"made": "0.3", "experiment": [["Notes", 'a "quoted" \\ line\nand """ another']]}
 
 
-def run(job: dict[str, Any], folder: Path, tools: str) -> str:
+def run(job: dict[str, Any], folder: Path, tools: str, typed: str = "",
+        code: int = 0) -> str:
     """Let the page's code write the script, and run it with the simulated board."""
-    code = (f"import {{ script }} from {json.dumps((UI / 'pyscript.js').as_uri())};"
-            f"process.stdout.write(script({json.dumps(job)}, {json.dumps(ABOUT)}).text)")
-    made = subprocess.run([str(NODE), "--input-type=module", "-e", code], capture_output=True,
+    js = (f"import {{ script }} from {json.dumps((UI / 'pyscript.js').as_uri())};"
+          f"process.stdout.write(script({json.dumps(job)}, {json.dumps(ABOUT)}).text)")
+    made = subprocess.run([str(NODE), "--input-type=module", "-e", js], capture_output=True,
                           text=True, encoding="utf-8", check=True).stdout
     (folder / "it.py").write_text(made, encoding="utf-8")
     assert max(map(len, made.splitlines())) <= 130
     done = subprocess.run([sys.executable, "it.py"], cwd=folder, capture_output=True, text=True,
-                          encoding="utf-8", timeout=120,
+                          encoding="utf-8", timeout=120, input=typed,
                           env={**os.environ, "HACKRFPY_TOOLS_DIR": tools, "PYTHONUTF8": "1"})
-    assert not done.returncode, done.stderr
+    assert done.returncode == code, done.stderr
     return done.stdout
 
 
@@ -75,3 +77,30 @@ def test_monitor(decode: str, tmp_path: Path, stub_tools: str) -> None:
                 "above": 10, "gap_ms": 5, "freq": 2402e6}, tmp_path, stub_tools)
     found = [json.loads(line) for line in said.splitlines() if line.startswith("{")]
     assert found and (decode == "bursts" or found[0]["who"])
+
+
+SEND = {"kind": "transmit", "name": "Test", "freq": 433.92e6, "duration": 1, "txvga": 3,
+        "amp": False, "ppm": 0, "amplitude": 50}
+
+
+@pytest.mark.parametrize("what", [
+    {"what": "tone"}, {"what": "fm", "signal": {"kind": "fm", "tone": 1000, "deviation": 5000}},
+    {"what": "digital", "once": True, "signal": {"kind": "digital", "pattern": "0xA5"}},
+    {"what": "file", "file": "rec.iq", "from": 0, "seconds": 0.1, "remove_dc": True}],
+    ids=lambda w: w["what"])
+def test_transmit(what: dict[str, Any], tmp_path: Path, stub_tools: str, radio_log: Any) -> None:
+    np.full(800_000, 9, np.int8).tofile(tmp_path / "rec.iq")
+    write_sigmf_meta(str(tmp_path / "rec.iq"), 433.92e6, 2e6)
+    assert "done" not in run({**SEND, **what}, tmp_path, stub_tools, "no\n", 1)
+    assert radio_log("hackrf_transfer") == []
+    assert "done" in run({**SEND, **what}, tmp_path, stub_tools, "yes\n")
+    (got,) = radio_log("hackrf_transfer")
+    assert (got["-f"], got["-x"], got["-a"]) == (433_920_000, 3, 0)
+    if what["what"] == "file":
+        assert not np.fromfile(tmp_path / "send.iq", np.int8).any()     # it was only DC
+
+
+def test_transmit_not_where_lives_depend_on_it(tmp_path: Path, stub_tools: str,
+                                               radio_log: Any) -> None:
+    run({**SEND, "what": "tone", "freq": 121.5e6}, tmp_path, stub_tools, "yes\n", 1)
+    assert radio_log("hackrf_transfer") == []

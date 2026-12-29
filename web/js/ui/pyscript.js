@@ -3,7 +3,7 @@
 
 const REPO = 'https://github.com/LC-Linkous/hackrf-web';
 /** Any value as Python writes it. */
-export const py = v => v == null ? 'None' : v === true ? 'True' : v === false ? 'False' : typeof v === 'string' ? JSON.stringify(v) : Number.isInteger(v) && Math.abs(v) >= 1e6 && v % 1000 === 0 ? `${v / 1e6}e6` : String(v);
+export const py = v => v && typeof v === 'object' ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${py(x)}`).join(', ')}}` : v == null ? 'None' : v === true ? 'True' : v === false ? 'False' : typeof v === 'string' ? JSON.stringify(v) : Number.isInteger(v) && Math.abs(v) >= 1e6 && v % 1000 === 0 ? `${v / 1e6}e6` : String(v);
 /** Text for a docstring or a comment: one line, and nothing that could end it. */
 const plain = s => String(s).replace(/[\\"\r\n]+/g, ' ').trim();
 const MHZ = f => +(f / 1e6).toFixed(6);
@@ -142,6 +142,61 @@ def main() -> None:
     print("wrote", IQ, "and", WAV)
 
 
+`],
+  transmit: j => [`Transmit: ${j.name}, at ${MHZ(j.freq)} MHz.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `import numpy as np
+from hackrfpy import HackRF
+from hackrf_web.signals import look, make, to_int8
+from hackrf_web.txlimits import Guard
+
+FREQ = ${py(j.freq)}            # Hz
+SECONDS = ${py(j.duration)}             # at most this long
+TX_VGA = ${py(j.txvga)}              # dB, 0 to 47
+AMP = ${py(!!j.amp)}             # the RF amplifier, +14 dB
+AMPLITUDE = ${py(j.amplitude ?? null)}          # the highest value, up to 127${j.what === 'file' ? '; None leaves it as it was recorded' : ''}
+PPM = ${py(j.ppm || 0)}               # how many millionths this board's clock is too fast
+${j.what === 'tone' ? '' : `ONCE, PAUSE = ${py(!!j.once)}, ${py(j.pause || 0)}      # or over and over, with this many seconds of silence between
+`}${j.what === 'file' ? `RECORDING = ${py(j.file)}        # with its .sigmf-meta beside it
+FROM, LENGTH = ${py(j.from)}, ${py(j.seconds)}          # seconds of it
+` : j.what === 'tone' ? '' : `SIGNAL = {
+${Object.entries(j.signal).map(([k, v]) => `    ${JSON.stringify(k)}: ${py(v)},`).join('\n')}
+}
+`}
+
+def ask(lo: float, hi: float) -> None:
+    """Nothing is sent by accident, or where lives depend on it."""
+    Guard().check(FREQ + lo, FREQ + hi, TX_VGA, AMP, SECONDS)
+    print(f"{(FREQ + lo) / 1e6:.4f} to {(FREQ + hi) / 1e6:.4f} MHz, TX VGA {TX_VGA} dB, "
+          f"amplifier {'ON' if AMP else 'off'}")
+    print("Is a dummy load connected, or an antenna you may use on this frequency?")
+    if input("Type yes to transmit: ").strip() != "yes":
+        raise SystemExit("nothing was sent")
+
+
+def main() -> None:
+    board, tuned = HackRF(), FREQ / (1 + PPM / 1e6)
+${j.what === 'tone' ? `    ask(0, 0)
+    board.set_mode("tx")
+    board.transmit_cw(tuned, 2e6, amplitude=AMPLITUDE, txvga=TX_VGA, amp=AMP, duration=SECONDS)
+` : `${j.what === 'file' ? `    from sdr_dsp.sources import FileSource
+    rate = FileSource(RECORDING).sample_rate
+    raw = np.fromfile(RECORDING, np.int8, count=2 * int(LENGTH * rate), offset=2 * int(FROM * rate))
+    pairs = raw.reshape(-1, 2).astype(np.float32)
+${j.remove_dc ? '    pairs -= pairs.mean(axis=0)                     # the spike of the receiver that made it\n' : ''}    if AMPLITUDE is not None:
+        pairs *= AMPLITUDE / np.abs(pairs).max()
+    codes = np.clip(np.rint(pairs), -127, 127).astype(np.int8).reshape(-1)
+    lo, hi = -rate / 2, rate / 2
+` : `    x, rate, made = make(SIGNAL)
+    codes = to_int8(x, AMPLITUDE)
+    seen = look(codes, rate)
+    lo, hi = seen["from"], seen["to"]
+    print(made)
+`}    seconds = len(codes) / 2 / rate + 1.5 if ONCE else SECONDS     # it takes a moment to start
+    quiet = np.zeros(2 * int((3 if ONCE else PAUSE) * rate), np.int8)
+    np.concatenate([codes, quiet]).tofile("send.iq")
+    ask(lo, hi)
+    board.set_mode("tx")
+    board.transmit(tuned, rate, "send.iq", txvga=TX_VGA, amp=AMP, repeat=True, duration=seconds)
+`}    print("done")
 `],
   monitor: j => [`${j.decode === 'bursts' ? 'List every burst' : `Decode ${j.label || j.decode}`} at ${MHZ(j.center)} MHz for ${py(j.seconds)} s.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `import json
 import time

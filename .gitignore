@@ -13,3 +13,6 @@ bridge/src/hackrf_web/web/
 
 # personal preferences; .env.example is the one in the repository
 .env
+
+# what a page set as limits for transmitting
+bridge/tx-limits.json

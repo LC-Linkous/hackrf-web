@@ -62,6 +62,10 @@ bridge/                    the Python package (uv sync; not on PyPI)
     channel.py             cuts one channel out of the span
     files.py               new files that never replace an old one
     details.py             what a file was made with, kept in the file
+    signals.py             test signals to send, as loops without a seam
+    prepare.py             the file that is sent, made before it is asked about
+    txlimits.py            where, how strong and how long; the one check for all of it
+    sentlog.py             transmit-log.csv
     measure.py             how far a known signal is from where it should be
     worker.py              threads for work that must not hold up the board
     replay.py              the recordings folder, and playing from it
@@ -103,6 +107,12 @@ And a part does nothing while it loads: what it has to do at the start is in its
 pages from this computer, the one named with `--page` or `--hosted`, and any added with
 `--allow-origin`, and each needs the token. It reaches the page behind the `#` of the address,
 which browsers never send to a server.
+
+**Transmitting** has two steps. `tx.prepare` makes a file and describes it; `tx.send` can only send
+that file. So what a person said yes to is what goes out. It is always started as an endless
+repeat, also when it is to be sent once (then silence follows): only so does hackrfpy return a
+handle that ends it at once. `Guard.check()` is the only place that decides about frequency, gain
+and time.
 
 **Order is decided on arrival.** Starts and stops take effect in the order they
 reach the event loop; only the waiting happens elsewhere. Otherwise a stop could

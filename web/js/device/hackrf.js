@@ -96,7 +96,14 @@ export class HackRF {
   }
   async txEnable(enabled) { this.txOn = (await this.link.call('tx.enable', { enabled })).enabled; }
   /** transmit_cw. The bridge enforces the lock, confirm and the duration cap; the page asks the user first. */
-  txTone({ freq, sample_rate = 2e6, txvga = 0, amp = false, amplitude = 64, duration, ppm = 0 }) { return this.link.call('tx.tone', { freq, sample_rate, txvga: Math.max(0, Math.min(LIMITS.txvgaMax, txvga)), amp: !!amp, amplitude, duration, ...(ppm && { ppm }), confirm: true }); }
+  txTone({ freq, sample_rate = 2e6, txvga = 0, amp = false, amplitude = 64, duration, ppm = 0, details }) { return this.link.call('tx.tone', { freq, sample_rate, txvga: Math.max(0, Math.min(LIMITS.txvgaMax, txvga)), amp: !!amp, amplitude, duration, ...(ppm && { ppm }), ...(details && { details }), confirm: true }); }
+  /** Make what is to be sent, and say what it is. Nothing goes on air. p: { signal | file, … } as in PROTOCOL.md. */
+  txPrepare(p) { return this.link.call('tx.prepare', p); }
+  /** Send what txPrepare made: { id, freq, duration, txvga, amp, ppm }. */
+  txSend(p) { return this.link.call('tx.send', { ...p, confirm: true }); }
+  /** p: new limits, or nothing to ask for those that count. */
+  txLimits(p = {}) { return this.link.call('tx.limits', p); }
+  txLog() { return this.link.call('tx.log'); }
   txStop() { return this.link.call('tx.stop'); }
   raw(method, params) { return this.link.call(method, params); }
 }

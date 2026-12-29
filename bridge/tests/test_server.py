@@ -187,7 +187,7 @@ def test_transmit_is_off_unless_asked_for(tmp_path: Path) -> None:
     b = cli.build_bridge(cli.parse_args([*base, "--no-tx"]))
     assert b.allow_tx is False and b.tx_unlock is False
     b = cli.build_bridge(cli.parse_args([*base, "--allow-tx", "--tx-max-seconds", "4"]))
-    assert b.allow_tx is True and b.tx_max_seconds == 4 and b.host == "127.0.0.1"
+    assert b.allow_tx is True and b.limits.max_seconds == 4 and b.host == "127.0.0.1"
 
 
 def test_fake_uses_the_stand_in_tools(tmp_path: Path) -> None:

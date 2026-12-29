@@ -139,30 +139,63 @@ uv run hackrf-web</pre>
     <!-- transmit: the third tab -->
     <section class="about prefs" id="transmit" aria-label="Transmit" hidden>
       <div class="chart-head" data-tabs></div>
-      <div class="cards">
-        <section class="card">
+      <div class="cards tx">
+        <div class="side">
+        <section class="card" id="txGate">
           <h3>Transmitter <span class="badge" id="txState">locked</span></h3>
           <label class="row check"><input type="checkbox" id="txEnable" disabled> <span><b>Enable transmit</b></span></label>
           <div class="tx-warning" id="txWarning">Transmitting into the wrong load, band or power level can damage equipment or break the law. Check what is on the antenna port before you tick this. It stays on until you untick it, disconnect or close this page.</div>
           <p class="hint" id="txWhy"></p>
+          <p class="hint">It ends at its time limit, when you press Stop here or in the top bar, when you take the tick away, and when this page closes or loses the bridge. The board can't receive while it transmits, so check with a second receiver.</p>
         </section>
         <section class="card">
-          <h3>Test tone</h3>
-          <p>One steady carrier (<code>hackrf_transfer -c</code>). Stop any session first.</p>
+          <h3>Limits</h3>
+          <p>The bridge refuses everything beyond these, whatever a page asks for. A saved setup doesn't change them.</p>
+          <div class="field"><label for="limRanges">Only between (MHz)</label><input type="text" id="limRanges" placeholder="anywhere, or e.g. 433.05-434.79, 902-928" style="width:100%" spellcheck="false"></div>
+          <div class="two-col">
+            <div class="field"><label for="limGain">Highest TX VGA (dB)</label><input type="number" id="limGain" min="0" max="47" step="1" value="47"></div>
+            <div class="field"><label for="limSecs">Longest (s)</label><input type="number" id="limSecs" min="0.1" max="600" step="any" value="30"></div>
+          </div>
+          <label class="row check"><input type="checkbox" id="limAmp" checked> <span>The RF amplifier may be used</span></label>
+          <div class="tools"><button type="button" class="btn" id="limSave" disabled>Save limits</button></div>
+          <p class="hint" id="limSaid" role="status"></p>
+          <p class="hint" id="limNote"></p>
+          <p class="hint" id="limNever"></p>
+        </section>
+        <section class="card">
+          <h3>Sent</h3>
+          <ul class="reclist" id="txLogList"></ul>
+          <p class="hint" id="txLogPath"></p>
+        </section>
+        </div>
+        <form class="card" id="txForm" novalidate>
+          <h3>Signal</h3>
+          <div class="field"><label for="txKind">What to send</label><select id="txKind" style="width:100%"></select></div>
+          <p class="hint" id="txHint"></p>
+          <div class="field" id="txFileField" hidden><label for="txFile">Recording</label><select id="txFile" style="width:100%"></select></div>
+          <div class="two-col" id="txFields"></div>
           <div class="two-col">
             <div class="field"><label for="txFreq">Frequency (MHz)</label><input type="number" id="txFreq" value="433.92" min="1" step="any"></div>
-            <div class="field"><label for="txDur">Duration (s)</label><input type="number" id="txDur" value="5" min="1" max="30" step="1"></div>
+            <div class="field" id="txDurField"><label for="txDur">For at most (s)</label><input type="number" id="txDur" value="5" min="0.1" max="600" step="any"></div>
+            <div class="field" id="txPauseField"><label for="txPause">Silence between (s)</label><input type="number" id="txPause" value="0" min="0" max="60" step="any"></div>
+            <div class="field" id="txRateField"><label for="txRate">Sample rate</label><select id="txRate" style="width:100%"></select></div>
+            <div class="field" id="txOffsetField"><label for="txOffset" title="Moves the signal away from the board's own spike in the centre">Beside the centre (kHz)</label><input type="number" id="txOffset" value="0" step="any"></div>
           </div>
+          <div id="txTimes"><label class="row check"><input type="checkbox" id="txOnce"> <span>Only once</span></label></div>
+          <div id="txDcField" hidden><label class="row check"><input type="checkbox" id="txDc" checked> <span>Take out the spike in its centre</span></label></div>
+          <div id="txScaleField" hidden><label class="row check"><input type="checkbox" id="txScale"> <span>Make its highest value as set below</span></label></div>
+          <div class="field" id="txAmplField"><label for="txAmpl">DAC amplitude <span class="suffix"><span id="txAmplOut">64</span> / 127</span></label><input type="range" id="txAmpl" min="1" max="127" step="1" value="64" style="width:100%"></div>
           <div class="field"><label for="txvga">TX VGA <span class="suffix"><span id="txvgaOut">0</span> dB</span></label><input type="range" id="txvga" min="0" max="47" step="1" value="0" style="width:100%"></div>
-          <div class="field"><label for="txAmpl">DAC amplitude <span class="suffix"><span id="txAmplOut">64</span> / 127</span></label><input type="range" id="txAmpl" min="1" max="127" step="1" value="64" style="width:100%"></div>
-          <div class="stack"><label class="row check"><input type="checkbox" id="txAmp"> <span>RF amplifier on transmit (+14 dB)</span></label></div>
-          <div class="tools" style="margin-top:14px"><button type="button" class="btn" id="txBtn" disabled>Transmit tone…</button></div>
+          <label class="row check"><input type="checkbox" id="txAmp"> <span>RF amplifier on transmit (+14 dB)</span></label>
+          <div class="tools" style="margin-top:14px"><button type="submit" class="btn" id="txLook" disabled>Preview</button><button type="button" class="btn" id="txBtn" disabled>Transmit…</button><button type="button" class="btn small" id="txPy" title="This as a Python script for hackrfpy">Python</button></div>
           <p class="hint" id="txStatus" role="status"></p>
-        </section>
-        <section class="card">
-          <h3>How it ends</h3>
-          <p>A tone ends at its time limit, when you press <b>Stop</b> here or in the top bar, when you take the tick away, and when this page closes or loses the bridge.</p>
-          <p>The board can't receive while it transmits, so check the tone with a second receiver.</p>
+        </form>
+        <section class="card" id="txPreview" hidden>
+          <h3>What would be sent</h3>
+          <p class="hint err" id="txNo" hidden></p>
+          <p id="txAbout"></p>
+          <div class="chart-wrap" hidden><canvas id="txSpectrum" role="img" aria-label="Spectrum of the signal"></canvas></div>
+          <div class="chart-wrap" hidden><canvas id="txTime" role="img" aria-label="Its first samples, I and Q over time"></canvas></div>
         </section>
       </div>
     </section>
