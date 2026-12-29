@@ -12,13 +12,14 @@ import time
 from typing import Any, Callable, Iterator
 
 import numpy as np
-from sdr_dsp.core import capture_health, get_window, remove_dc
-from sdr_dsp.stream import Pipeline, StreamingPSD
+from sdr_dsp.core import capture_health, get_window, psd, remove_dc
+from sdr_dsp.stream import Pipeline
 
 BLOCK = 65536                   # samples per read
 HEALTH_SAMPLES = 262144         # contiguous samples per health check
 HEALTH_EVERY = 2.0              # seconds
 WINDOWS = ("hann", "hamming", "blackman", "rect")
+OVERLAPS = {0: 1, 50: 2, 75: 4}  # percent: how many times over the samples are used
 
 
 def noise_width(window: str) -> float:
@@ -60,19 +61,40 @@ class DcRemoval:
         return remove_dc(block) if self.on else block
 
 
+def spectrum(iq: np.ndarray, rate: float, nfft: int, window: str, overlap: int = 0,
+             highest: bool = False) -> np.ndarray:
+    """dBFS per bin: the average of all FFTs that fit into iq, or the highest of them.
+
+    psd() puts its FFTs side by side. Overlap is the same again on a later start, so
+    that what falls between two windows is in the middle of another.
+    """
+    times = OVERLAPS[overlap]
+    starts = [k * nfft // times for k in range(times)]
+    many = [psd(iq[a:], rate, nfft=nfft, window=window, scaling="dbfs",
+                average="max" if highest else "mean")[1] for a in starts if len(iq) - a >= nfft]
+    if len(many) == 1:
+        return many[0]
+    if highest:
+        out: np.ndarray = np.max(many, axis=0)
+        return out
+    level: np.ndarray = 10 * np.log10(np.mean([10 ** (m / 10) for m in many], axis=0))
+    return level
+
+
 class SpectrumTap:
     """Hands on_spectrum a dBFS spectrum at most `fps` times a second.
 
-    Each one is psd() over avg * nfft contiguous samples. Only those samples
+    Each one is spectrum() over about avg * nfft contiguous samples. Only those samples
     are transformed: doing every sample of a 20 Msps stream would take most of
     a core to make spectra nobody sees.
     """
 
     def __init__(self, nfft: int, avg: int, fps: float, sample_rate: float,
-                 on_spectrum: Callable[[np.ndarray], None], window: str = "hann") -> None:
-        self.psd = StreamingPSD(nfft=nfft, avg=avg, window=window, scaling="dbfs",
-                                sample_rate=sample_rate)
-        self.need = nfft * avg
+                 on_spectrum: Callable[[np.ndarray], None], window: str = "hann",
+                 overlap: int = 0) -> None:
+        self.rate, self.nfft, self.window, self.overlap = sample_rate, nfft, window, overlap
+        self.need = nfft * avg + nfft - nfft // OVERLAPS[overlap]
+        self._parts: list[np.ndarray] = []
         self.period = 1.0 / fps
         self.on_spectrum = on_spectrum
         self.skipped = 0                # blocks that no spectrum used
@@ -85,11 +107,13 @@ class SpectrumTap:
             self.skipped += 1
             return
         part = block[:self.need - self._have]
+        self._parts.append(part)
         self._have += len(part)
-        out = self.psd(part)
-        if out is None:
+        if self._have < self.need:
             return
-        self._have = 0
+        out = spectrum(np.concatenate(self._parts), self.rate, self.nfft, self.window,
+                       self.overlap)
+        self._parts, self._have = [], 0
         # keep to the beat, unless we have fallen a whole frame behind
         self._due = max(self._due + self.period, now)
         self.on_spectrum(out)
@@ -159,7 +183,8 @@ class HealthTap:
 
 def build(source: HackRFSource, *, record: Callable[[np.ndarray], None],
           latest: Callable[[np.ndarray], None], listen: Callable[[np.ndarray], None],
-          health: HealthTap, dc: DcRemoval, spectrum: SpectrumTap) -> Pipeline:
+          health: HealthTap, dc: DcRemoval,
+          spectrum: Callable[[np.ndarray], None]) -> Pipeline:
     return (Pipeline(source)
             .tap(record, "record")
             .tap(latest, "latest block (snapshots)")

@@ -240,7 +240,8 @@ class Bridge:
     def features(self) -> list[str]:
         """What this bridge can do, so that the page needn't offer the rest."""
         have = ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
-                "details", "ppm", "filter", "window",
+                "details", "ppm", "filter", "window", "peak",
+                "stereo", "sideband", "zoom",
                 *DECODERS]
         if not self.replay:
             have += ["sweep", "record", "auto_gain", "select", "runs"]
@@ -397,6 +398,10 @@ class Bridge:
             if "f_min" not in p and "freqs" not in p:
                 raise BridgeError("bad_request", "f_min or freqs is required")
             return lambda: sm.audio_start(p, c)
+        if method == "zoom.start":
+            return lambda: sm.zoom_start(p, c)
+        if method == "zoom.stop":
+            return lambda: sm.zoom_stop(c)
         if method == "audio.next":
             return sm.audio_next
         if method == "monitor.start":

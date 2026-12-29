@@ -4,6 +4,7 @@ import { MONITORS } from '../ui/monitors.js';
 import { stretchable } from '../ui/panes.js';
 import { applyTheme, flipTheme, onComputerTheme, settings, theme } from '../ui/settings.js';
 import { refreshFlow, refreshHealth, refreshTune, showGains } from './cards.js';
+import { refreshCloser } from './closer.js';
 import { refreshBase } from './hunting.js';
 import { refreshListen } from './listening.js';
 import { about, con, dock, explorer, panes, recorder, sigList } from './parts.js';
@@ -76,7 +77,7 @@ export function refreshSessionUi() {
   refreshHealth(); refreshListen(); refreshTune(); refreshFlow(); refreshBase(); sigList.draw(true);
   $('snapBtn').disabled = !iqRun; $('tuneBtn').disabled = !on || !state.markers.length || recording || s.state === 'tx';
   ['preflightBtn', 'detectBtn'].forEach(id => $(id).disabled = !on || run || !!state.checking); $('diagHint').hidden = !(on && run);
-  refreshTransmit(); refreshRuns();
+  refreshTransmit(); refreshRuns(); refreshCloser();
   if (running()) { $('runBtn').textContent = 'Stop the run'; $('runBtn').disabled = !!state.busy; $('runBtn').classList.add('running'); $('runBtn').title = ''; $('applyBtn').hidden = true; $('tuneBtn').disabled = $('scanBtn').disabled = true; }
   // A replayed recording has its own frequency, rate and gains.
   const replay = replaying(), only = state.hello?.replay; $('replayNote').hidden = !only; if (only) $('replayNote').textContent = `Replaying ${replay.name}, ${replay.seconds} s, over and over. Its frequency and gains can't be changed.`;
@@ -87,6 +88,7 @@ export function refreshSessionUi() {
   for (const o of $('decodeSel').options) { o.disabled = on && o.value !== 'bursts' && !state.rf.has(o.value); o.hidden = !!MONITORS[o.value].regions && !MONITORS[o.value].regions.includes(settings.region); }
   $('modeSweep').disabled = on && !state.rf.has('sweep');
   $('dcBox').disabled = on && !state.rf.has('dc'); $('dcBox').title = $('dcBox').disabled ? (state.demo ? 'The demo shows frames as they were made.' : OLD_BRIDGE) : '';
+  const peak = !on || state.rf.has('peak'); $('detSel').disabled = $('overlapSel').disabled = !peak; $('avgN').disabled = $('detSel').value === 'peak'; $('detSel').title = peak ? '' : state.demo ? 'Not in the demo.' : OLD_BRIDGE;
   const boards = on ? state.rf.boards : []; $('boardField').hidden = !(on && state.rf.has('select') && boards.length > 1); $('boardSel').disabled = run;
   refreshRecBar();
   const auto = iqRun && settings.autoSnapshot && state.view === 'plots' && panes.panes.some(p => ['iqtime', 'constellation'].includes(p.view));      // only if somebody looks

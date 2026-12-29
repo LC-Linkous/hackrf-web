@@ -3,7 +3,7 @@
 import { fmtHzExact } from '../sa.js';
 import { h } from './dom.js';
 
-const HEADS = ['Name', 'Frequency', 'Kind', 'Squelch', 'When scanning', ''], KINDS = { wfm: 'FM radio', nfm: 'Narrow FM', am: 'AM' };
+const HEADS = ['Name', 'Frequency', 'Kind', 'Squelch', 'When scanning', ''], KINDS = { wfm: 'FM radio', nfm: 'Narrow FM', am: 'AM', usb: 'USB', lsb: 'LSB' };
 
 /** listen(station); canListen() ; onChange() after anything was changed here. */
 export function createStationList({ table, note }, stations, { listen, canListen, onChange }) {

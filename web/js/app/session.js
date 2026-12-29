@@ -32,11 +32,11 @@ export function formParams() { return paramsOf(state.form); }
 /** The same for one of the two modes. */
 export function paramsOf(form) {
   const num = (id, what) => { const v = parseFloat($(id).value) * 1e6; if (!(v >= LIMITS.freqMin && v <= LIMITS.freqMax)) throw new Error(`${what} must be ${fmtHzExact(LIMITS.freqMin)} to ${fmtHzExact(LIMITS.freqMax)}.`); return v; };
-  if (form === 'iq') return { center: num('center', 'Centre'), sample_rate: +$('sampleRate').value, fft_size: +$('fftSize').value, avg: +$('avgN').value, dc: $('dcBox').checked, window: $('windowSel').value, baseband_bw: +$('filterSel').value || null, ...gains() };
+  if (form === 'iq') return { center: num('center', 'Centre'), sample_rate: +$('sampleRate').value, fft_size: +$('fftSize').value, avg: +$('avgN').value, detector: $('detSel').value, overlap: +$('overlapSel').value, dc: $('dcBox').checked, window: $('windowSel').value, baseband_bw: +$('filterSel').value || null, ...gains() };
   const f_min = num('fMin', 'Start'), f_max = num('fMax', 'Stop'); if (!(f_min < f_max)) throw new Error('Start must be below Stop.');
   return { f_min, f_max, bin_width: $('binWidth').value ? +$('binWidth').value : null, ...gains() };
 }
-const FORM = { sweep: ['fMin', 'fMax', 'binWidth', 'lna', 'vga'], iq: ['center', 'sampleRate', 'fftSize', 'avgN', 'windowSel', 'filterSel', 'lna', 'vga'] };
+const FORM = { sweep: ['fMin', 'fMax', 'binWidth', 'lna', 'vga'], iq: ['center', 'sampleRate', 'fftSize', 'avgN', 'detSel', 'overlapSel', 'windowSel', 'filterSel', 'lna', 'vga'] };
 /** ppm: the clock correction it runs with. */
 export const formKey = (ppm = settings.ppm) => [state.form, ...FORM[state.form].map(id => { const v = $(id).value; return Number.isNaN(+v) ? v : +v; }), $('amp').checked, ppm].join();
 /** Which mode is needed now. The tab follows, unless it already uses that mode. */
@@ -84,7 +84,7 @@ async function switchDc() {
 export function joinSession() {
   const { state: mode, settings: g } = state.session; setForm(mode);
   const set = (id, v) => { if (v == null) return; if ($(id).tagName === 'SELECT') setSelect(id, v); else $(id).value = String(v); };
-  if (mode === 'iq') { set('center', g.center / 1e6); set('sampleRate', g.sample_rate); set('fftSize', g.fft_size); set('avgN', g.avg); $('windowSel').value = g.window || 'hann'; $('filterSel').value = g.filter || ''; }
+  if (mode === 'iq') { set('center', g.center / 1e6); set('sampleRate', g.sample_rate); set('fftSize', g.fft_size); set('avgN', g.avg); $('detSel').value = g.detector || 'average'; $('overlapSel').value = g.overlap || 0; $('windowSel').value = g.window || 'hann'; $('filterSel').value = g.filter || ''; }
   else { set('fMin', g.f_min / 1e6); set('fMax', g.f_max / 1e6); set('binWidth', g.bin_width); }
   set('lna', g.lna); set('vga', g.vga); $('amp').checked = !!g.amp; $('presetSel').value = '';
   showGains(); updateRbw(); state.applied = formKey(g.replay ? undefined : g.ppm ?? 0);

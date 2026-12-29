@@ -88,7 +88,8 @@ frequency:
   "dropped": 0,             // passes or blocks not shown since the session began
   "rbw": 5859.375,          // Hz, IQ mode only
   "tuned_offset": 0,        // IQ mode only; always 0 for now
-  "dc_removed": false }     // IQ mode only
+  "dc_removed": false,      // IQ mode only
+  "share": 1.0 }            // with detector "peak": the part of the samples it comes from
 ```
 
 `start` and `stop` are the **outer edges** of the first and last bins, in both
@@ -105,17 +106,33 @@ HackRF sends them:
   "tuned_offset": 0, "settings": { … } }
 ```
 
+**A channel from close by** (`zoom.start`), payload `Float32Array[points]`, its spectrum in dBFS per
+bin, and then `Float32Array[eye.count]`, a piece of the demodulated wave: Hz beside `freq` for
+`"fm"`, the strength for `"am"`:
+
+```jsonc
+{ "kind": "zoom", "seq": 7, "t": …, "freq": 915200000, "width": 100000, "wave": "fm",
+  "start": 915150000, "stop": 915250000, "points": 512, "rbw": 293, "power": -41.3,
+  "sample_rate": 200000, "lost": 0,
+  // null if no symbol clock is found. Sample i is at i / per_symbol + first symbols;
+  // levels change at whole numbers, and are steady halfway between
+  "eye": { "symbol_rate": 20000, "found": true, "per_symbol": 20, "first": 0.36,
+           "symbols": 93, "clear": 24.1, "count": 1860 } }
+```
+
 **Part of a recording or a log**, payload: the bytes as they are in the file:
 
 ```jsonc
 { "kind": "file", "offset": 4194304, "bytes": 4194304 }
 ```
 
-**Sound**, payload `Int16Array[count]`, little-endian, mono; ten a second:
+**Sound**, payload `Int16Array[count · channels]`, little-endian; ten a second:
 
 ```jsonc
 { "kind": "audio", "seq": 12, "t": …, "sample_rate": 48000, "count": 4800,
   "freq": 98100000, "mode": "wfm",
+  "channels": 2,            // left and right take turns then; count is of pairs
+  "stereo": true,           // a pilot tone is there, and clean enough to use
   "level": -28.4,           // the channel's power, dBFS
   "open": true,             // false while the squelch keeps it silent
   "lost": 0,
@@ -158,7 +175,7 @@ One session at a time; every change goes through `idle`.
 | Method | Params | Notes |
 |---|---|---|
 | `session.start` | `mode: "sweep"`, `f_min`, `f_max` (Hz, 1 MHz to 6 GHz; 88 and 108 MHz), `bin_width` (Hz, 2445 to 5 MHz; the tool's own), `ppm`, gains | One spectrum per complete pass. Edges move outward to whole MHz, and `hackrf_sweep` may cover more than asked: read `start` and `stop`. A pass with a part missing is counted in `dropped`, not shown |
-| `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `dc` (switch, off), `auto_gain` (switch, off), `window` (`"hann"`, `"hamming"`, `"blackman"`, `"rect"`; `"hann"`), `baseband_bw` (Hz, one of the board's filters, or `null` to fit the rate), `ppm`, `file` and `from` (see [Playing a recording](#playing-a-recording)), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording |
+| `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `detector` (`"average"` of `avg` FFTs, or `"peak"`; `"average"`), `overlap` (0, 50 or 75 percent; 0), `dc` (switch, off), `auto_gain` (switch, off), `window` (`"hann"`, `"hamming"`, `"blackman"`, `"rect"`; `"hann"`), `baseband_bw` (Hz, one of the board's filters, or `null` to fit the rate), `ppm`, `file` and `from` (see [Playing a recording](#playing-a-recording)), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording. With `peak` a frame is the highest level that each bin had since the frame before, from every sample; `avg` does not count then |
 | `session.stop` | none | Ends any session, including a tone. Forces it after 2 s |
 | `session.kill` | none | The same, without the 2 s |
 | `session.status` | none | `{ state, mode, settings, seq, fps, dropped, since, recording, audio, monitor, run, health, last_error }` |
@@ -272,8 +289,8 @@ spectrum and recordings are not affected.
 
 | Method | Params | Notes |
 |---|---|---|
-| `audio.start` | `freq` (Hz, required), `mode` (`"wfm"` broadcast FM, `"nfm"` narrow FM, `"am"`; `"wfm"`), `squelch` (dBFS, -140 to 0, or `null` for none), `deemphasis_us` (75; 50 in Europe. For `wfm` only), `keep` (s, 1 to 1800; 60): how far back `audio.save` can reach, 6 MB a minute | Replies as `audio.status` would. Calling it again changes the channel, or only `keep` or the squelch without a break. `bad_request` if the channel is not inside the span, `busy` if another page is listening |
-| `audio.scan` | `f_min`, `f_max`, `step` (Hz), or `freqs`: a list of channels in Hz; `stay` (s, 0 to 3600; 5), `mode`, `squelch`, `deemphasis_us`, `keep` | Goes from one active channel to the next, up to 4000 channels, all inside the span. It leaves a channel after 2 s of quiet, or after `stay` seconds; `stay: 0` waits for the quiet. Without a `squelch`, a channel is active when it is 10 dB above the noise |
+| `audio.start` | `freq` (Hz, required), `mode` (`"wfm"` broadcast FM, `"nfm"` narrow FM, `"am"`, `"usb"` and `"lsb"` single sideband with `freq` where its carrier would be; `"wfm"`), `stereo` (switch, off. For `wfm` only), `squelch` (dBFS, -140 to 0, or `null` for none), `deemphasis_us` (75; 50 in Europe. For `wfm` only), `keep` (s, 1 to 1800; 60): how far back `audio.save` can reach, 6 MB a minute, 12 in stereo | Replies as `audio.status` would. Calling it again changes the channel, or only `keep` or the squelch without a break. `bad_request` if the channel is not inside the span, `busy` if another page is listening |
+| `audio.scan` | `f_min`, `f_max`, `step` (Hz), or `freqs`: a list of channels in Hz; `stay` (s, 0 to 3600; 5), `mode` (not a sideband), `stereo`, `squelch`, `deemphasis_us`, `keep` | Goes from one active channel to the next, up to 4000 channels, all inside the span. It leaves a channel after 2 s of quiet, or after `stay` seconds; `stay: 0` waits for the quiet. Without a `squelch`, a channel is active when it is 10 dB above the noise |
 | `audio.next` | none | Leaves the channel the scan has stopped on |
 | `audio.stop` | none | `{ on: false }` |
 | `audio.save` | `seconds` (1 to 1800; 60), [`details`](#details) | Writes the last seconds heard, as far as `keep` reaches, to `<dir>/hackrf-<stamp>-<freq>MHz-<mode>.wav` (`-scan-` in place of the frequency after a scan): `{ path, seconds, bytes }`. Works after listening has stopped too, until it starts again. Changing the channel forgets what was heard |
@@ -282,6 +299,16 @@ The page that called `audio.start` gets the sound, as `audio` frames. Listening
 ends with the session, or when that page disconnects. The sample rate has to be a
 multiple of 250 kHz (`unsupported` otherwise). If the computer is too slow, sound
 is lost, not recorded samples: `lost` in the frames counts the blocks.
+
+### zoom
+
+One channel from close by, for the page that asks: up to four pages at a time. It needs a running
+IQ session and ends with it. Nothing restarts.
+
+| Method | Params | Result |
+|---|---|---|
+| `zoom.start` | `freq` (Hz, required), `width` (Hz, 1 kHz to half the sample rate; 200 kHz), `kind` (`"fm"` if the bits are in the frequency, `"am"` if in the strength; `"fm"`), `symbol_rate` (a second, or `null` to find it) | `{ on: true, freq, width, kind, symbol_rate }`, then `zoom` frames, about six a second. Again: another channel |
+| `zoom.stop` | none | `{ on: false }` |
 
 ### monitor
 
@@ -413,7 +440,7 @@ were killed.
 | `device` | `{ status: "lost" \| "unresponsive", stderr }` | a session ended by itself |
 | `health` | as `health` in `session.status` | every 2 s in IQ mode |
 | `gain` | `{ try, lna, vga }` | before each try of the gain search |
-| `audio` | `{ on: true, freq, mode, squelch, deemphasis_us, scan }` or `{ on: false }` | listening started, changed or ended, or a scan has moved; for every page. `scan` is `null` or `{ f_min, f_max, step, stay, channels, passes }` (`step` is `null` for a list); `freq` is `null` while it is between channels. `passes` counts how often it has gone through them all |
+| `audio` | `{ on: true, freq, mode, stereo, squelch, deemphasis_us, scan }` or `{ on: false }` | listening started, changed or ended, or a scan has moved; for every page. `scan` is `null` or `{ f_min, f_max, step, stay, channels, passes }` (`step` is `null` for a list); `freq` is `null` while it is between channels. `passes` counts how often it has gone through them all |
 | `monitor` | `{ on: true, … }` as `monitor.start` replies, or `{ on: false }` | the monitor started, changed or ended |
 | `bursts` | `{ bursts, total, lost }`, with `log` if there is one | at most four times a second, with the bursts that ended since |
 | `packets` | `{ packets, total, bad, lost, decode }`, with `log` if there is one | the same, for decoded packets. At most 200 in one event |
@@ -430,7 +457,8 @@ were killed.
   "source": "hackrf",      // "stub" for the simulated board of --fake, "replay" for --replay
   "replay": null,          // with --replay: { name, center, sample_rate, seconds }
   "features": ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
-               "details", "ppm", "filter", "window",
+               "details", "ppm", "filter", "window", "peak",
+               "stereo", "sideband", "zoom",
                "ble", "adsb", "ais", "acars", "aprs", "same", "sonde", "lora", "zigbee", "wifi", "pager", "fobs", "meteor",
                "sweep", "record", "auto_gain", "select", "runs", "tx", "tx_send"],
   "fake": false, "tx_max_seconds": 30,

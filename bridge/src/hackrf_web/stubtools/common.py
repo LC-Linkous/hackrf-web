@@ -11,9 +11,13 @@ import sys
 import time
 from typing import IO, Any, Callable
 
+from .orphan import follow_launcher
+
 SERIAL = "0000000000000000f4ke0000deadbeef"
 
 SIGNALS = [  # (centre Hz, level dBFS, kind, bandwidth Hz)
+    (7.15e6, -34.0, "lsb", 3e3),         # two tones each, 700 and 1900 Hz
+    (14.2e6, -34.0, "usb", 3e3),
     (98.1e6, -22.0, "wfm", 180e3),
     (103.7e6, -30.0, "wfm", 180e3),
     (101.3e6, -42.0, "wfm", 180e3),
@@ -87,6 +91,7 @@ def released() -> None:
 
 
 def open_board(args: argparse.Namespace) -> None:
+    follow_launcher()
     log = _place("argv.log")
     if log is not None:
         with open(log, "a") as fh:

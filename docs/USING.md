@@ -38,8 +38,8 @@ view. Double-click the bar to fit the window again.
     to whole MHz.
 - **IQ** — `hackrf_transfer -r -` at a centre frequency and sample rate
     (2–20 Msps), with the FFT size and averaging done in the bridge.
-- **Listen** — plays one channel through your speakers: FM radio, narrow FM or AM,
-    with squelch. It needs no second program and no restart; if the frequency is
+- **Listen** — plays one channel through your speakers: FM radio, narrow FM, AM or
+    a single sideband, with squelch. It needs no second program and no restart; if the frequency is
     outside the span, IQ mode moves there first. *Listen here* in the right-click menu
     and *Listen to marker 1* pick the kind from the band. *Start scanning* goes
     through a range and stops at each channel where something is sent. It looks at the
@@ -49,7 +49,14 @@ view. Double-click the bar to fit the window again.
     under *Scan a range* scans only those, and *Always pass by* keeps scans from stopping
     at a channel again. *Save as WAV* writes the last minute you heard to the
     recordings folder. *Settings*, *Sound and packets*, keeps up to 30 minutes; each takes 6 MB of
-    memory.
+    memory, or 12 in stereo.
+- **Stereo** — for FM radio, when *Stereo* is ticked and the station's signal is clean; the line
+    under the fields says so. A weaker one fades to mono, which has much less noise.
+- **Single sideband** — voice on the amateur bands below 30 MHz: *lower* below 10 MHz, *upper*
+    above. The frequency is where the carrier would be, and 50 Hz off already sounds odd: turn it
+    with the arrow keys (100 Hz each), and set the clock correction under *Settings*,
+    *Accuracy*. Scans can't stop at a sideband. The HackRF is not very sensitive down there: use a
+    long antenna.
 - **Station names** — in *Listen*, FM stations that send them (RDS) show their name
     and often what is playing. It takes a few seconds and a clear signal.
 - **Monitor** — lists what is sent in the span, live or from a recording:
@@ -156,6 +163,17 @@ view. Double-click the bar to fit the window again.
     line and the DC bin marked in IQ mode), waterfall, IQ time (I and Q as
     int8, mean power, clipping count), constellation (log-density histogram
     with rings at 32/64/96/127).
+- **One channel from close by** — three more views, in IQ mode. Right-click a signal in the
+    spectrum and choose *Look at this channel closely*, or type its frequency over the plots.
+    *The one I hear* follows what you listen to.
+    - *Channel*: its own spectrum, 1024 bins over about twice its width, so a 12.5 kHz channel
+        shows details of some 40 Hz.
+    - *Eye*: pieces of the demodulated signal, two symbols long, drawn over each other. If the
+        bits are clean, there is a clear opening in the middle; noise, a wrong width or a
+        neighbour closes it. The symbol rate is found by itself, down to about 14 dB of signal
+        over noise, or you type it. For FSK, GFSK and MSK (*frequency*) and on-off keying
+        (*strength*). Not for PSK and QAM.
+    - *Sound*: what you hear, over the last 5 ms to 10 s, with left and right if it is stereo.
 - **Trace math on the page** — max hold, min hold, power average, Hold.
 - **Hide the DC spike** — in the plots, without a restart. Recordings keep it.
 
@@ -203,6 +221,13 @@ view. Double-click the bar to fit the window again.
 - **Levels in dBm** — put marker 1 on a carrier whose strength you know, from a signal
     generator for example, and type that strength. IQ levels are then shown in dBm for all
     gains. Expect a few dB of error. The squelch, the Monitor and scans stay as they were.
+- **Short signals** — on the IQ tab. Usually a frame shows a few thousand samples and skips the
+    rest, which at 8 MHz is about 99 of 100: a short burst is mostly missed. With *Each frame is:
+    the highest, for short signals* the bridge looks at every sample and keeps the highest level
+    of each bin. Noise reads 8 to 10 dB higher then, so don't compare levels with the average.
+    *Overlap* uses each sample two or four times, so that a burst between two FFTs doesn't look
+    weaker; it also makes the average smoother. It costs computing time: the line beside the button
+    says if not every sample could be looked at.
 - **Window and filter** — on the IQ tab. *Blackman* shows weak signals beside strong ones,
     *none* is the sharpest. The filter is the board's own, before the converter: a narrow one
     keeps strong neighbours out.

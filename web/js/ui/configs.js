@@ -9,9 +9,9 @@ const KEY = 'hackrf-web.configs', LAST = 'hackrf-web.last', FORMAT = 'hackrf-web
  * decides which channels there are. Left out on purpose: everything that transmits, the RF
  * amplifier, and showing what pagers say. Those are for a person to switch on.
  */
-export const FIELDS = ['fMin', 'fMax', 'binWidth', 'center', 'sampleRate', 'fftSize', 'avgN', 'windowSel', 'filterSel', 'dcBox', 'lna', 'vga',
+export const FIELDS = ['fMin', 'fMax', 'binWidth', 'center', 'sampleRate', 'fftSize', 'avgN', 'detSel', 'overlapSel', 'windowSel', 'filterSel', 'dcBox', 'lna', 'vga',
   'decodeSel', 'monChannel', 'monFreq', 'loraWidth', 'above', 'gapMs', 'monMin', 'monMax', 'packetView',
-  'listenFreq', 'listenMode', 'squelch', 'volume', 'scanMin', 'scanMax', 'scanStep', 'stay', 'saveSecs', 'recMax', 'standOut', 'onlyNew', 'hideSaved',
+  'listenFreq', 'listenMode', 'stereoBox', 'squelch', 'volume', 'scanMin', 'scanMax', 'scanStep', 'stay', 'saveSecs', 'recMax', 'standOut', 'onlyNew', 'hideSaved',
   'runCount', 'runSecs', 'runEvery', 'runWait', 'runSettle', 'stepVary', 'stepFrom', 'stepTo', 'stepBy', 'stepFreq', 'stepWidth', 'stepSecs', 'stepSettle', 'stepWait'];
 
 export function readFields(byId) { return Object.fromEntries(FIELDS.map(id => [id, byId(id)]).filter(([, el]) => el).map(([id, el]) => [id, el.type === 'checkbox' ? el.checked : el.value])); }

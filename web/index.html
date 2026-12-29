@@ -399,7 +399,7 @@ uv run hackrf-web</pre>
           <h3 id="set-keep-h">Sound and packets</h3>
           <div class="setbox">
           <div class="set">
-            <div class="what"><label for="keepSound">Sound kept for <b>Save as WAV</b></label><p class="hint">In the bridge's memory while you listen, 6 MB for each minute. Changing the channel starts again from nothing.</p></div>
+            <div class="what"><label for="keepSound">Sound kept for <b>Save as WAV</b></label><p class="hint">In the bridge's memory while you listen, 6 MB for each minute, 12 in stereo. Changing the channel starts again from nothing.</p></div>
             <div class="ctl"><select id="keepSound" name="keepSound"></select></div>
           </div>
           <div class="set">
@@ -491,6 +491,15 @@ uv run hackrf-web</pre>
           <button class="btn small" data-layout="4">4</button>
         </div>
       </div>
+      <div class="chart-head zoombar" id="zoomBar" hidden>
+        <label data-zoom="channel eye">Channel at <input type="number" id="zoomFreq" min="1" max="6000" step="any" aria-label="Middle of the channel in MHz"> MHz</label>
+        <label data-zoom="channel eye"><select id="zoomWidth" aria-label="Width of the channel"><option value="2500">2.5 kHz</option><option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option><option value="50000">50 kHz</option><option value="100000">100 kHz</option><option value="200000" selected>200 kHz</option><option value="500000">500 kHz</option><option value="1000000">1 MHz</option><option value="2000000">2 MHz</option></select> wide</label>
+        <button type="button" class="btn small" data-zoom="channel eye" id="zoomFollow" title="Goes along with the channel you listen to">The one I hear</button>
+        <label data-zoom="eye">Bits as <select id="zoomKind"><option value="fm">frequency (FSK, GFSK, MSK)</option><option value="am">strength (on and off)</option></select></label>
+        <label data-zoom="eye" title="Empty: found by itself">Symbol rate <input type="number" id="zoomRate" min="0.05" max="10000" step="any" placeholder="auto" aria-label="Symbol rate in thousands a second"> thousand/s</label>
+        <label data-zoom="sound">Sound of the last <select id="soundSecs"><option value="0.005">5 ms</option><option value="0.02" selected>20 ms</option><option value="0.1">100 ms</option><option value="1">1 s</option><option value="10">10 s</option></select></label>
+        <span class="suffix" id="zoomAbout" data-zoom="channel"></span>
+      </div>
       <div class="panes" id="panes"></div>
       <!-- the Packets tab: ui/explorer.js -->
       <section class="explorer" id="explorer" aria-label="Packets" hidden>
@@ -556,6 +565,8 @@ uv run hackrf-web</pre>
           <div class="group" id="iqMore" hidden>
             <div class="field"><label for="fftSize">FFT size</label><select id="fftSize"></select></div>
             <div class="field"><label for="avgN">Average</label><select id="avgN"><option value="1">1 (none)</option><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option><option value="16">16</option></select></div>
+            <div class="field"><label for="detSel" title="The highest looks at every sample, so that nothing short is missed. Noise reads higher, too">Each frame is</label><select id="detSel"><option value="average" selected>the average</option><option value="peak">the highest, for short signals</option></select></div>
+            <div class="field"><label for="overlapSel" title="Uses each sample more than once, so that nothing falls between two FFTs">Overlap</label><select id="overlapSel"><option value="0" selected>none</option><option value="50">50%</option><option value="75">75%</option></select></div>
             <div class="field"><label for="windowSel" title="What the FFT does with the edges of each piece">Window</label><select id="windowSel"><option value="hann" selected>Hann</option><option value="hamming">Hamming</option><option value="blackman">Blackman</option><option value="rect">none</option></select></div>
             <div class="field"><label for="filterSel" title="The board's own analog filter, before the converter">Filter</label><select id="filterSel"><option value="" selected>auto</option><option value="1750000">1.75 MHz</option><option value="2500000">2.5 MHz</option><option value="3500000">3.5 MHz</option><option value="5000000">5 MHz</option><option value="5500000">5.5 MHz</option><option value="6000000">6 MHz</option><option value="7000000">7 MHz</option><option value="8000000">8 MHz</option><option value="9000000">9 MHz</option><option value="10000000">10 MHz</option><option value="12000000">12 MHz</option><option value="14000000">14 MHz</option><option value="15000000">15 MHz</option><option value="20000000">20 MHz</option><option value="24000000">24 MHz</option><option value="28000000">28 MHz</option></select></div>
             <label class="row check" title="Takes the offset in the centre out of the plots. Recordings keep it."><input type="checkbox" id="dcBox"> <span>Hide the DC spike</span></label>
@@ -590,7 +601,8 @@ uv run hackrf-web</pre>
           <div class="group" id="listenFields" hidden>
             <div class="field"><label for="stationSel">Station</label><select id="stationSel"></select></div>
             <div class="field num"><label for="listenFreq">Frequency (MHz)</label><input type="number" id="listenFreq" value="98.1" min="1" max="6000" step="0.1"></div>
-            <div class="field"><label for="listenMode">Kind</label><select id="listenMode"><option value="wfm">FM radio</option><option value="nfm">Narrow FM</option><option value="am">AM</option></select></div>
+            <div class="field"><label for="listenMode">Kind</label><select id="listenMode"><option value="wfm">FM radio</option><option value="nfm">Narrow FM</option><option value="am">AM</option><option value="usb">Upper sideband</option><option value="lsb">Lower sideband</option></select></div>
+            <div id="stereoField"><label class="row check"><input type="checkbox" id="stereoBox" checked> <span title="With a clean signal. A weak station plays in mono, which has less noise">Stereo</span></label></div>
             <div class="field slide"><label for="volume">Volume</label><input type="range" id="volume" min="0" max="100" step="1" value="80"></div>
             <div class="field slide"><label for="squelch">Squelch <span id="squelchOut">off</span></label><input type="range" id="squelch" min="-100" max="0" step="1" value="-100" title="Silence below this level. All the way left is off."></div>
           </div>

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
+import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -117,3 +119,18 @@ def test_unplugged_at_once_means_before_any_sample(name: str,
     monkeypatch.setattr(common.time, "monotonic", lambda: next(clock))
     with pytest.raises(Gone):
         common.Unplug("hackrf_transfer").check()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="elsewhere the launcher becomes the stand-in")
+@pytest.mark.parametrize("wait", [0.0, 0.2, 1.5])
+def test_no_stand_in_outlives_its_launcher(dev: HackRF, stub_tools: str, wait: float) -> None:
+    # Regression: killing cmd.exe left Python behind, which kept the board for minutes
+    tool = str(Path(stub_tools, "hackrf_transfer.bat"))
+    p = subprocess.Popen([tool, "-c", "64", "-f", "433920000", "-s", "2000000"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(wait)
+    p.kill()
+    p.wait(5)
+    time.sleep(3)                                   # if it was still starting, it has by now
+    with dev.open_receiver(98.1e6, 2e6) as rx:
+        assert len(rx.read(1000)) == 1000

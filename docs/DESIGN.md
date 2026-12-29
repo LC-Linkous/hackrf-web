@@ -53,9 +53,12 @@ bridge/                    the Python package (uv sync; not on PyPI)
     session.py             idle/sweep/iq/tx state machine, TX gates
     device.py              the one thread that touches the board
     pipeline.py            the sdr_dsp pipeline: health, DC removal, spectrum
+    peak.py                the spectrum that looks at every sample
     gain.py                auto gain: sdr_dsp decides, this opens the board
     listen.py              one channel as live sound, and WAV files
+    stereo.py              left minus right of an FM station, in step with left plus right
     scan.py                which channel to listen to next
+    zoom.py                one channel from close by: its spectrum and eye diagram
     monitor.py             the list of bursts, or of decoded packets
     packetlog.py           counts repeats, writes the log file and reads it back
     decode/                one file for each kind, and rds.py for station names
@@ -116,6 +119,18 @@ the moment between two steps; any stop ends the whole run. It is checked complet
 begins. A timed run keeps one session open for all its recordings. A measurement is
 `ChannelMeter` in `measure.py`: the mean power density in the channel against the median beside
 it, from at most 60 blocks however long it takes. The exported scripts use the same class.
+
+**The eye diagram** (`zoom.py`) needs the symbol clock. A level only changes at the edge of a
+symbol, so the squared steps of the demodulated wave have a line in their spectrum at the symbol
+rate, whatever the bits are; its phase says where symbols begin. Noise is dealt with by trying four
+lowpasses and taking the clearest line. The bridge sends one piece of the wave and where its symbols
+begin; the page lays the pieces over each other. Each page has its own channel.
+
+**Stereo** (`stereo.py`) is made in pieces, because sdr_dsp's `fm_stereo_decode` needs a whole
+recording; a test compares the two. The pilot is mixed to 0 Hz and thinned out before its phase is
+read, so it costs 3 ms for each 100 ms of sound. How steady the pilot is decides how much stereo
+there is. **A single sideband** is the voice's 200 to 2900 Hz moved to the middle, filtered and
+moved back. The oscillator of a channel can be 150 Hz off, for speed; here the rest is corrected.
 
 **Transmitting** has two steps. `tx.prepare` makes a file and describes it; `tx.send` can only send
 that file. So what a person said yes to is what goes out. It is always started as an endless
@@ -286,7 +301,7 @@ ends it.
 **Next decoders,** if someone asks: fobs and tyre sensors that use FSK, other
 weather sensors, the 80,000 symbol mode of Meteor-M, 2.4 GHz remote controls.
 
-**Later, maybe:** stereo, single sideband, levels in dBm with a calibration file, transmit from
+**Later, maybe:** levels in dBm with a calibration file, transmit from
 a file, measuring how sweep and IQ levels relate, other boards (`HackRFSource` in
 `pipeline.py` and `Board` are where that would start).
 

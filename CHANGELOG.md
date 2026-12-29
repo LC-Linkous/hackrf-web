@@ -18,7 +18,7 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 
 ### New
 
-- **Listen:** FM radio with station names (RDS), narrow FM and AM. Scan a range, save
+- **Listen:** FM radio in stereo with station names (RDS), narrow FM, AM and single sideband. Scan a range, save
   stations and scan only those, pass by the ones you don't want, save the sound as WAV.
 - **Monitor:** a list of every burst, or decoded packets: Bluetooth LE, Wi-Fi beacons, key
   fobs, weather sensors, LoRa, Zigbee and Thread, ADS-B, ACARS, AIS, NOAA alerts, weather
@@ -34,9 +34,12 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 - **Doing it again:** what an experiment is about, what is connected and every setting go into
   each file, and can be read back from it. The board's clock can be measured and corrected,
   levels shown in dBm, and any job saved as a Python script for hackrfpy and sdr_dsp.
-- **IQ mode:** says whether the level is right, finds good gains by itself, and can hide the DC
+- **IQ mode:** can look at every sample and show the highest level, so that short signals are
+  not missed; overlap of 50 or 75%. It says whether the level is right, finds good gains by itself, and can hide the DC
   spike. 17 sample rates, 4 FFT windows, and the board's
   analog filter by hand.
+- **Channel, Eye and Sound:** views of one channel from close by. The eye diagram finds the
+  symbol rate of FSK, GFSK, MSK and on-off keying by itself.
 - **Runs:** the same recording several times on a schedule; or one setting (frequency, gain,
   sample rate, filter) in steps, with signal, noise and their distance at each. The bridge does
   them without a page. Two files can be compared: their traces, and which settings differ.

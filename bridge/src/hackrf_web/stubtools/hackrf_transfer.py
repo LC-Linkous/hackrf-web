@@ -76,8 +76,10 @@ def synth(freq: float, rate: float, seed: int = 0, lna: int = 32, vga: int = 28,
             dev = 75e3 if kind == "wfm" else 2.5e3
             audio = np.sin(2 * np.pi * 1e3 * t) + 0.5 * np.sin(2 * np.pi * 3.3e3 * t)
             if kind == "wfm":                       # the pilot of a stereo station
-                audio += 0.13 * np.sin(2 * np.pi * 19e3 * t)
-            phase += 2 * np.pi * (dev / 1.5) * np.cumsum(audio) / rate
+                audio += 0.13 * np.sin(2 * np.pi * 19e3 * t)        # 1 kHz left, 3.3 right
+                audio += np.sin(2 * np.pi * 38e3 * t) * (
+                    np.sin(2 * np.pi * 1e3 * t) - 0.5 * np.sin(2 * np.pi * 3.3e3 * t))
+            phase += 2 * np.pi * (dev / (3.2 if kind == "wfm" else 1.5)) * np.cumsum(audio) / rate
         elif kind == "wide":
             phase += rng.uniform(0, 2 * np.pi, n)
         x = scale * 10 ** (level / 20) * np.exp(1j * phase)
@@ -87,6 +89,10 @@ def synth(freq: float, rate: float, seed: int = 0, lna: int = 32, vga: int = 28,
             bits = np.where((t * 20e3).astype(int) * 7 % 11 < 6, 1.0, -1.0)
             x = x * np.exp(1j * 2 * np.pi * 25e3 * np.cumsum(bits) / rate)
             x[~(((t >= 0.010) & (t < 0.015)) | ((t >= 0.060) & (t < 0.062)))] = 0
+        if kind in ("usb", "lsb"):
+            side = 1 if kind == "usb" else -1
+            x = x * (np.exp(2j * np.pi * side * 700 * t)
+                     + 0.5 * np.exp(2j * np.pi * side * 1900 * t)) / 1.5
         if kind == "ook":
             keyed += x
         else:

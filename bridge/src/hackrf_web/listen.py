@@ -19,6 +19,7 @@ from sdr_dsp.stream import (
     StreamingFIR,
     StreamingFMDemod,
     StreamingIIR,
+    StreamingMixer,
     StreamingResampler,
 )
 
@@ -26,9 +27,10 @@ from .channel import Step, down, narrow_down, oscillator
 from .decode.rds import Rds
 from .files import create
 from .frames import clean, pack_frame
-from .params import BridgeError, number
+from .params import BridgeError, number, switch
 from .pipeline import BLOCK
 from .scan import MAX_CHANNELS, ChannelScan
+from .stereo import Difference
 from .worker import BlockWorker
 
 AUDIO_RATE = 48_000
@@ -39,14 +41,19 @@ KEEP, MOST_KEPT = 60, 1800      # seconds that audio.save can reach back: usuall
 LOOK_EVERY = 0.1                # seconds, while scanning
 HANG = 5                        # pieces the squelch stays open after the signal has gone
 SQUELCH_HYSTERESIS = 3.0        # dB
-WIDTH = {"wfm": 200e3, "nfm": 15e3, "am": 10e3}         # Hz, the whole channel
+# Hz, the whole channel. A sideband lies to one side of its frequency, so this is both
+WIDTH = {"wfm": 200e3, "nfm": 15e3, "am": 10e3, "usb": 6e3, "lsb": 6e3}
+SIDE = {"usb": 1, "lsb": -1}
+VOICE = (200.0, 2900.0)         # Hz of a sideband that are kept
+QUIETEST = 10 ** (-75 / 20)     # a sideband is made louder until this is full
 
 
 class Kept:
     """The newest seconds of sound. It takes its memory once and never grows."""
 
-    def __init__(self, seconds: float) -> None:
-        self._ring = np.zeros(round(seconds * AUDIO_RATE), "<i2")
+    def __init__(self, seconds: float, channels: int = 1) -> None:
+        size = round(seconds * AUDIO_RATE)
+        self._ring = np.zeros(size if channels == 1 else (size, channels), "<i2")
         self._at = self._have = 0
 
     def add(self, pcm: np.ndarray) -> None:
@@ -70,8 +77,10 @@ class Kept:
 class Receiver:
     """Blocks of the whole span in, pieces of sound out."""
 
-    def __init__(self, rate: float, offset: float, mode: str, deemphasis_us: float) -> None:
+    def __init__(self, rate: float, offset: float, mode: str, deemphasis_us: float,
+                 stereo: bool = False) -> None:
         self.mode = mode
+        self.stereo = Difference(CHANNEL_RATE) if stereo and mode == "wfm" else None
         self.oscillator = oscillator(rate, offset)
         # Two stages: the first can be short, because only what would land on the
         # channel has to go. It sees every sample, so this is what the speed hangs on.
@@ -80,12 +89,25 @@ class Receiver:
         self.narrow: list[Step] = []
         self.rds = Rds(CHANNEL_RATE) if mode == "wfm" else None
         if mode == "wfm":
-            self.sound = [StreamingFMDemod(CHANNEL_RATE, 75e3),
-                          StreamingDeemphasis(CHANNEL_RATE, deemphasis_us),
-                          # Straight to 48 kHz takes four times as long as by way of 50
-                          *down(CHANNEL_RATE, CHANNEL_RATE // VOICE_RATE, 15.5e3, 34.5e3),
-                          StreamingResampler(AUDIO_RATE, VOICE_RATE),
-                          StreamingFIR(design_lowpass(AUDIO_RATE, 15.5e3, num_taps=101))]
+            def finish() -> list[Step]:
+                return [StreamingDeemphasis(CHANNEL_RATE, deemphasis_us),
+                        # Straight to 48 kHz takes four times as long as by way of 50
+                        *down(CHANNEL_RATE, CHANNEL_RATE // VOICE_RATE, 15.5e3, 34.5e3),
+                        StreamingResampler(AUDIO_RATE, VOICE_RATE),
+                        StreamingFIR(design_lowpass(AUDIO_RATE, 15.5e3, num_taps=101))]
+            self.sound, self.side = [StreamingFMDemod(CHANNEL_RATE, 75e3), *finish()], finish()
+            return
+        if mode in SIDE:
+            # Its middle to 0 Hz, a filter as wide as the voice, and back. The oscillator
+            # above is up to 150 Hz off, which only a sideband would show.
+            step = rate / BLOCK
+            middle = SIDE[mode] * sum(VOICE) / 2
+            fine = offset - round(offset / step) * step
+            taps = design_lowpass(VOICE_RATE, (VOICE[1] - VOICE[0]) / 2, num_taps=551)
+            self.narrow = [*down(CHANNEL_RATE, CHANNEL_RATE // VOICE_RATE, 3.5e3, 10e3),
+                           StreamingMixer(VOICE_RATE, -(fine + middle)), StreamingFIR(taps)]
+            self.sound = [StreamingMixer(VOICE_RATE, middle), np.real,
+                          StreamingResampler(AUDIO_RATE, VOICE_RATE)]
             return
         half = WIDTH[mode] / 2
         self.narrow = down(CHANNEL_RATE, CHANNEL_RATE // VOICE_RATE, half, half + 5e3)
@@ -103,7 +125,7 @@ class Receiver:
         return x
 
     def audio(self, channel: np.ndarray) -> tuple[np.ndarray, float]:
-        """The sound, around -1 to 1, and the channel's power in dBFS."""
+        """The sound, around -1 to 1, and the channel's power in dBFS. Stereo has two columns."""
         x = channel
         for step in self.narrow:
             x = step(x)
@@ -112,6 +134,12 @@ class Receiver:
             x = step(x)
             if i == 0 and self.rds is not None:     # straight from the demodulator
                 self.rds.feed(x)
+                if self.stereo is not None:
+                    x, side = self.stereo(x)
+        if self.stereo is not None:
+            for step in self.side:
+                side = step(side)
+            x = np.stack([x + side, x - side], axis=1)
         return x, level
 
 
@@ -123,7 +151,7 @@ class Listener:
         self.send, self.moved = send, moved         # moved: the scan stopped or went on
         self.worker = BlockWorker("listen", rate, self._block, fail)
         self._lock = threading.Lock()               # want, the receiver and what was heard
-        self._heard = Kept(want["keep"])
+        self._heard = self._keeper(want)
         self._gain, self._carrier, self._hang = 0.0, 0.0, 0
         self._scan: ChannelScan | None = None
         self._looked = 0
@@ -145,16 +173,16 @@ class Listener:
         if plan is not None:
             scan = ChannelScan(self.rate, self.center, plan, WIDTH[want["mode"]], want["squelch"])
         same = scan is None and all(want[k] == self.want.get(k)
-                                    for k in ("freq", "mode", "deemphasis_us"))
+                                    for k in ("freq", "mode", "deemphasis_us", "stereo"))
         receiver = None if same or scan is not None else self._receiver_for(want, want["freq"])
         with self._lock:
             resized = want["keep"] != self.want.get("keep")
             self.want, self._scan = want, scan
             if not same:
                 self._use(receiver)
-                self._heard = Kept(want["keep"])
+                self._heard = self._keeper(want)
             elif resized:                           # or shorter: go on with what is there
-                heard, self._heard = self._heard, Kept(want["keep"])
+                heard, self._heard = self._heard, self._keeper(want)
                 self._heard.add(heard.last(want["keep"]))
 
     def skip(self) -> bool:
@@ -177,7 +205,12 @@ class Listener:
             return d
 
     def _receiver_for(self, want: dict[str, Any], freq: float) -> Receiver:
-        return Receiver(self.rate, freq - self.center, want["mode"], want["deemphasis_us"])
+        return Receiver(self.rate, freq - self.center, want["mode"], want["deemphasis_us"],
+                        want["stereo"])
+
+    @staticmethod
+    def _keeper(want: dict[str, Any]) -> Kept:
+        return Kept(want["keep"], 2 if want["stereo"] else 1)
 
     def _use(self, receiver: Receiver | None) -> None:
         self._receiver = receiver                   # None while a scan is between channels
@@ -219,6 +252,11 @@ class Listener:
             carrier = 10 ** (level / 20) + 1e-9
             sound = sound / np.linspace(self._carrier or carrier, carrier, len(sound))
             self._carrier = carrier
+        if self.want["mode"] in SIDE:               # a sideband has no carrier to go by
+            loud = max(float(np.abs(sound).max()), 0.85 * self._carrier, QUIETEST)
+            sound = 0.8 * sound / np.interp(np.arange(len(sound)), [0, 240],
+                                            [self._carrier or loud, loud])
+            self._carrier = loud
         # While scanning, the scan decides what is worth hearing.
         limit = self.want["squelch"] if self._scan is None else None
         if limit is None or level >= limit - (SQUELCH_HYSTERESIS if self._hang else 0):
@@ -226,17 +264,21 @@ class Listener:
         else:
             self._hang = max(0, self._hang - 1)
         gain = 1.0 if limit is None or self._hang else 0.0
-        sound = sound * np.linspace(self._gain, gain, len(sound))       # no click at the edges
+        ramp = np.linspace(self._gain, gain, len(sound))                # no click at the edges
+        sound = sound * (ramp if sound.ndim == 1 else ramp[:, None])
         self._gain = gain
         # Half of full scale for full deviation: stations go over it, and it must not clip.
         pcm = np.clip(np.rint(sound * 16384), -32768, 32767).astype("<i2")
         if self._gap:                               # silence, or the rest would play too fast
-            pcm = np.concatenate([np.zeros(round(self._gap * AUDIO_RATE), "<i2"), pcm])
+            pcm = np.concatenate([np.zeros((round(self._gap * AUDIO_RATE), *pcm.shape[1:]), "<i2"),
+                                  pcm])
             self._gap = 0.0
         self._heard.add(pcm)
         return pack_frame({"kind": "audio", "seq": seq, "t": time.time(),
                            "sample_rate": AUDIO_RATE, "count": len(pcm),
                            "freq": self.want["freq"], "mode": self.want["mode"],
+                           "channels": pcm.shape[1] if pcm.ndim == 2 else 1,
+                           "stereo": receiver.stereo is not None and receiver.stereo.blend > 0.3,
                            "level": clean(level), "open": bool(gain), "lost": self.lost,
                            "station": receiver.rds.facts if receiver.rds is not None else {}},
                           pcm.tobytes())
@@ -261,7 +303,9 @@ def wanted(p: dict[str, Any], rate: float, center: float) -> dict[str, Any]:
     """Check what audio.start or audio.scan asks for against the stream that is running."""
     mode = p.get("mode", "wfm")
     if mode not in WIDTH:
-        raise BridgeError("bad_request", "mode must be 'wfm', 'nfm' or 'am'")
+        raise BridgeError("bad_request", f"mode must be one of {', '.join(WIDTH)}")
+    if mode in SIDE and ("freqs" in p or "f_min" in p):
+        raise BridgeError("bad_request", "a scan can't tune in a single sideband")
     squelch = None if p.get("squelch") is None else number(p, "squelch", -140, 0)
     deemphasis = number(p, "deemphasis_us", 1, 1000, 75)
     if rate % CHANNEL_RATE:
@@ -279,6 +323,7 @@ def wanted(p: dict[str, Any], rate: float, center: float) -> dict[str, Any]:
 
     want: dict[str, Any] = {"freq": None, "mode": mode, "squelch": squelch,
                             "deemphasis_us": deemphasis, "scan": None,
+                            "stereo": switch(p, "stereo") and mode == "wfm",
                             "keep": number(p, "keep", 1, MOST_KEPT, KEEP)}
     if "freqs" in p:
         many = p["freqs"]

@@ -16,8 +16,8 @@ library. It covers plugging in and looking; scripts cover everything else.
 | | |
 |---|---|
 | **Scan** | any span from 1 MHz to 6 GHz, with 21 band presets |
-| **IQ** | one centre frequency, up to 20 MHz wide: spectrum, waterfall, time and constellation views, recording to SigMF |
-| **Listen** | FM radio with station names, narrow FM and AM; scan a range or your saved stations; save as WAV |
+| **IQ** | one centre frequency, up to 20 MHz wide: spectrum, waterfall, time and constellation views; one channel from close by with its own spectrum, eye diagram and sound; recording to SigMF |
+| **Listen** | FM radio in stereo with station names, narrow FM, AM and single sideband; scan a range or your saved stations; save as WAV |
 | **Monitor** | lists every burst, or decodes Bluetooth LE, Wi-Fi beacons, key fobs and weather sensors, LoRa, Zigbee, aircraft (ADS-B, ACARS), ships (AIS), weather alerts, weather balloons, APRS, pagers and Meteor-M pictures; several in turn |
 | **Signals** | everything that stands out, and what is new since a baseline |
 | **Packets** | all that was decoded in one table: filter, follow one sender, name it, open old logs |
@@ -26,8 +26,7 @@ library. It covers plugging in and looking; scripts cover everything else.
 | **Runs** | timed recordings in numbered files; one setting in steps, with a table and plot of signal and noise; compare two files |
 | **Transmit** | test signals and recordings, with a preview, limits and a log; locked until you enable it |
 
-**[How to use all of it](docs/USING.md)** is a guide of its own. Not yet: stereo and single
-sideband.
+**[How to use all of it](docs/USING.md)** is a guide of its own.
 
 ## Ways to use it
 

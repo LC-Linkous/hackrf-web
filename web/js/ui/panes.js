@@ -56,9 +56,11 @@ export function createPanes(container, handle, viewSlot, views, onChange) {
     }
     if (!initial) onChange();
   }
+  /** Put a view into the last window; if there is only one, beside it. */
+  function show(view) { if (st.layout === 1 || st.layout === 'sw') { st.layout = 2; st.views[1] = view; } else st.views[st.layout - 1] = view; save(); build(); }
   function setLayout(n) { if (!LAYOUTS.includes(n)) return; st.layout = n; save(); build(); }
   build(true);
-  return { get panes() { return st.panes; }, get layout() { return st.layout; }, setLayout, state,
+  return { get panes() { return st.panes; }, get layout() { return st.layout; }, setLayout, show, state,
     /** From a saved setup. What it doesn't have, or has wrong, stays as it is. */
     restore(s) { if (Array.isArray(s.views)) st.views = st.views.map((d, i) => Object.hasOwn(views, s.views[i]) ? s.views[i] : d); st.heights = {}; for (const n of LAYOUTS) if (height(s.heights?.[n])) st.heights[n] = height(s.heights[n]); if (LAYOUTS.includes(s.layout)) st.layout = s.layout; save(); build(); } };
 }

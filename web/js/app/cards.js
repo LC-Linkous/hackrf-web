@@ -25,7 +25,7 @@ export function refreshHealth() {
   $('autoGainBtn').title = !rf ? '' : !can ? (state.demo || replaying() ? 'A recording\'s gain can\'t be changed.' : OLD_BRIDGE) : recording ? 'Stop the recording first.' : 'Tries LNA and VGA settings and keeps the best. It never touches the RF amplifier.';
 }
 const short = f => f >= 1e6 ? `${+(f / 1e6).toFixed(3)} MHz` : `${+(f / 1e3).toFixed(2)} kHz`;
-const STEP = { wfm: () => settings.region === 'us' ? 200e3 : 100e3, nfm: () => 12.5e3, am: () => 25e3 };      // one channel
+const STEP = { wfm: () => settings.region === 'us' ? 200e3 : 100e3, nfm: () => 12.5e3, am: () => 25e3, usb: () => 100, lsb: () => 100 };      // one channel
 /** What the Frequency card moves: the channel that plays, or else the centre of the span. { f, step, what } */
 function tuned() {
   const s = state.session, set = s.settings, num = id => parseFloat($(id).value) * 1e6;

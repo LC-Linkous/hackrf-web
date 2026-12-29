@@ -18,6 +18,7 @@ const DEFAULTS = {
   ppm: 0,                        // how many millionths the board's clock is too fast
   cal: null, dbm: false,         // what a known signal said about levels, and whether to use it
   keepSound: 60,                 // seconds of sound that Save as WAV can go back
+  stereo: true,                  // FM radio with left and right
   volume: 80, squelch: -100,     // squelch: -100 is off
   removeDc: false,               // hide the DC spike
   waterfallSecs: 60,             // how far back the waterfall goes
@@ -45,7 +46,7 @@ const OK = {
   cal: v => v === null || (typeof v === 'object' && ['k', 'freq', 'dbm', 't'].every(k => Number.isFinite(v[k]))),
   keepSound: v => SOUNDS.some(([n]) => n === v), zoomIq: v => typeof v === 'boolean', packetLog: v => typeof v === 'boolean', remember: v => typeof v === 'boolean',
   avgCount: v => Number.isInteger(v) && v >= 2 && v <= 64, snapshotCount: v => [4096, 16384, 65536].includes(v),
-  bands: v => typeof v === 'boolean', region: v => ['us', 'eu'].includes(v), removeDc: v => typeof v === 'boolean',
+  bands: v => typeof v === 'boolean', stereo: v => typeof v === 'boolean', region: v => ['us', 'eu'].includes(v), removeDc: v => typeof v === 'boolean',
   volume: v => Number.isInteger(v) && v >= 0 && v <= 100, squelch: v => Number.isInteger(v) && v >= -100 && v <= 0,
   autoSnapshot: v => typeof v === 'boolean', rawFrames: v => typeof v === 'boolean', bridgeAddr: v => typeof v === 'string' && isLoopback(v),
 };

@@ -12,7 +12,8 @@ import { MONITORS } from '../ui/monitors.js';
 import { levelRange, save as saveSettings, settings, theme } from '../ui/settings.js';
 import { isNew, mismatch } from '../ui/signals.js';
 import { lookForSignals, stopTaking } from './hunting.js';
-import { WIDTH, listenAt, listenHere } from './listening.js';
+import { drawCloser, isCloser, lookCloser } from './closer.js';
+import { heardAt, listenAt, listenHere } from './listening.js';
 import { addMarker, renderMarkers } from './markers.js';
 import { moveMonitor, setMonitorFreq, startMonitor } from './monitoring.js';
 import { con, dock, panes, recorder, signals } from './parts.js';
@@ -45,6 +46,7 @@ function renderPane(pane) {
   if ((v === 'iqtime' || v === 'constellation') && !state.snap) { ctx.font = '13px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-2'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(state.session.state === 'iq' ? 'Waiting for a snapshot…' : 'This view needs IQ mode.', W / 2, H / 2); return null; }
   if (v === 'iqtime') { renderIqTime(ctx, W, H, state.snap, Math.min(2048, state.snap?.count || 2048)); return null; }
   if (v === 'constellation') { renderConstellation(ctx, W, H, state.snap, state.lut, settings.zoomIq); return null; }
+  if (isCloser(v)) { const t = drawCloser(ctx, W, H, v); if (t) { ctx.font = '13px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-2'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const words = t.split(' ').reduce((l, w) => { if (ctx.measureText(`${l.at(-1)} ${w}`).width > W - 40) l.push(w); else l[l.length - 1] = `${l.at(-1)} ${w}`.trim(); return l; }, ['']); words.forEach((x, i) => ctx.fillText(x, W / 2, H / 2 + 18 * (i - (words.length - 1) / 2))); } return null; }
   if (!sw) { ctx.font = '13px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-3'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(state.session.state === 'idle' ? 'Press Start in the card below.' : 'Waiting for the first frame…', W / 2, H / 2); return null; }
   let g;
   if (v === 'waterfall') g = renderWaterfall(ctx, W, H, sw, state.history, state.markers, state.pixels, levelRange(), sw.unit, settings.waterfallSecs, panes.layout !== 'sw');
@@ -52,7 +54,7 @@ function renderPane(pane) {
   if (!isLive(sw)) drawStopped(ctx, H, g, sw);
   return g;
 }
-function listenChannel() { const a = state.audio; return a.on ? { lo: a.freq - WIDTH[a.mode] / 2, hi: a.freq + WIDTH[a.mode] / 2 } : null; }
+function listenChannel() { const a = state.audio; return a.on && a.freq ? heardAt(a) : null; }
 export const isLive = sw => !!state.rf && state.session.state === sw.mode;
 /** An old trace must not pass for the current one. */
 function drawStopped(ctx, H, g, sw) {
@@ -106,6 +108,7 @@ export function wirePanes() {
       e.preventDefault(); const f = state.sweep.f[i], { freq, mode } = listenAt(f), kind = $('listenMode').querySelector(`[value=${mode}]`).textContent, rf = state.rf, off = !rf || !!state.busy || state.session.state === 'tx';
       showMenu(e.clientX, e.clientY, [
         { text: `Listen here: ${+(freq / 1e6).toFixed(4)} MHz, ${kind}`, disabled: off || !rf.has('audio') || (state.audio.on && !state.listening), run: () => listenHere(f) },
+        { text: 'Look at this channel closely', disabled: off || state.session.state !== 'iq' || !rf.has('zoom'), run: () => { if (!panes.panes.some(p => ['channel', 'eye'].includes(p.view))) panes.show('channel'); lookCloser(f); } },
         ...(state.tab === 'monitor' && MONITORS[$('decodeSel').value].free ? [{ text: `Decode here: ${+(f / 1e6).toFixed(3)} MHz`, disabled: off, run: () => { $('monChannel').value = ''; setMonitorFreq(Math.round(f / 1e3) * 1e3); moveMonitor().then(() => { if (!state.monitor.on) startMonitor(); }); } }] : []),
         { text: 'Centre IQ here', disabled: off || !!state.iqRec || recorder.on || !!replaying(), run: () => tuneTo(f) },
         { text: 'Place a marker here', run: () => addMarker(f) },

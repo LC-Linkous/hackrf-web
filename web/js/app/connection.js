@@ -9,6 +9,7 @@ import { save as saveSettings, settings } from '../ui/settings.js';
 import { inDbm } from '../ui/level.js';
 import { limitsChanged, loadTransmit, showSent } from './transmit.js';
 import { refreshFlow, refreshHealth } from './cards.js';
+import { soundFrame, zoomFrame } from './closer.js';
 import { lossOf, refreshListen, scanMoved } from './listening.js';
 import { renderMarkers } from './markers.js';
 import { fillChannels, setMonitorFreq, showPacketTools } from './monitoring.js';
@@ -156,16 +157,17 @@ function onEvent(name, data) {
 }
 function onFrame(fr) {
   if (settings.rawFrames) con.dim(`frame ${fr.kind} #${fr.seq} ${fr.kind === 'spectrum' ? `${fr.points} pts ${fmtHz(fr.start)}–${fmtHz(fr.stop)}` : `${fr.count} samples`}`);
-  if (fr.kind !== 'audio') { state.lastHeaders.push({ ...fr, level: undefined, iq: undefined, settings: undefined }); if (state.lastHeaders.length > 20) state.lastHeaders.shift(); }
+  if (fr.kind !== 'audio' && fr.kind !== 'zoom') { state.lastHeaders.push({ ...fr, level: undefined, iq: undefined, settings: undefined }); if (state.lastHeaders.length > 20) state.lastHeaders.shift(); }
   if (fr.kind === 'iq') { state.snap = fr; $('snapStat').textContent = `${fr.count} samples @ ${fmtHz(fr.sample_rate)} · ${new Date(fr.t * 1000).toLocaleTimeString()}`; $('iqCsvBtn').disabled = false; chart.dirty = true; return; }
-  if (fr.kind === 'audio') { if (state.listening) { player.play(fr); state.loss = lossOf(fr); state.hearing = fr; refreshListen(); refreshFlow(); } return; }
+  if (fr.kind === 'zoom') { zoomFrame(fr); return; }
+  if (fr.kind === 'audio') { if (state.listening) { soundFrame(fr); player.play(fr); state.loss = lossOf(fr); state.hearing = fr; refreshListen(); refreshFlow(); } return; }
   if (fr.kind !== 'spectrum') return;
   if (fr.mode === 'iq' && !state.settingDc && !state.demo) $('dcBox').checked = !!fr.dc_removed;      // another tab may have changed it
   acceptSweep(inDbm(frameToSweep(fr), settings.dbm && settings.cal));
   const now = performance.now(); state.fpsWin.push([now, fr.seq]); state.fpsWin = state.fpsWin.filter(([t]) => now - t < 2000);
   const [t0, seq0] = state.fpsWin[0], secs = (now - t0) / 1000, rate = n => secs > 0.5 ? (n / secs).toFixed(n / secs < 20 ? 1 : 0) : '…';
   const shown = rate(state.fpsWin.length - 1);
-  $('runStat').textContent = fr.mode === 'sweep' ? `${rate(fr.seq - seq0)} scans/s, ${shown} shown/s · ${fr.points} bins of ${fmtHz(fr.bin_width)}` : `${shown} frames/s · ${fr.points} bins · RBW ≈ ${fmtHz(fr.rbw || fr.bin_width)}`;
+  $('runStat').textContent = fr.mode === 'sweep' ? `${rate(fr.seq - seq0)} scans/s, ${shown} shown/s · ${fr.points} bins of ${fmtHz(fr.bin_width)}` : `${shown} frames/s · ${fr.points} bins · RBW ≈ ${fmtHz(fr.rbw || fr.bin_width)}${fr.share == null ? '' : fr.share > 0.995 ? ' · every sample' : ` · ${Math.round(100 * fr.share)}% of the samples`}`;
 }
 export async function sendManual(line) {
   if (!state.rf) { con.err('not connected'); return; }

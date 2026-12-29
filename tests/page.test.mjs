@@ -478,3 +478,21 @@ test('the line that says how an export was made is not a row of it', async () =>
   const got = await readPackets({ name: 'x.csv', bytes: all.length, read: async (at, n) => all.slice(at, at + n).buffer }, 100);
   assert.equal(got.packets.length, 2); assert.equal(got.odd, 0); assert.equal(got.packets[1][1].who, 'B, "C"');
 });
+test('sound with two channels is played as two', async () => {
+  const { createPlayer } = await js('ui/player.js'), made = [], node = { connect() {}, start() {}, gain: {} };
+  globalThis.AudioContext = class { currentTime = 0; destination = {}; createGain() { return node; } resume() {} createBufferSource() { return { ...node }; } createBuffer(n, count, rate) { const b = { duration: count / rate, data: Array.from({ length: n }, () => new Float32Array(count)), getChannelData: c => b.data[c] }; made.push(b); return b; } };
+  try { const p = createPlayer(); p.start(); p.play({ count: 2, channels: 2, sample_rate: 48000, pcm: Int16Array.of(16384, -16384, 8192, 0) }); p.play({ count: 2, sample_rate: 48000, pcm: Int16Array.of(3277, 0) }); } finally { delete globalThis.AudioContext; }
+  assert.deepEqual(made.map(b => b.data.map(d => Array.from(d))).slice(0, 1), [[[0.5, 0.25], [-0.5, 0]]]); assert.equal(made[1].data.length, 1);
+});
+test('a channel from close by: its frame, the eye and the sound are drawn', async () => {
+  const { parseBinaryFrame } = await js('device/bridge-link.js'), { renderEye, renderSound } = await js('plot/closer.js'), n = 320, per = 16, head = new TextEncoder().encode(JSON.stringify({ kind: 'zoom', points: 3, wave: 'fm', power: -20, eye: { count: n, per_symbol: per, first: 0.25, symbols: 20, symbol_rate: 9600, found: true } }).padEnd(260));
+  const buf = new ArrayBuffer(4 + head.length + 4 * (3 + n)); new DataView(buf).setUint32(0, head.length, true); new Uint8Array(buf, 4).set(head); const body = new Float32Array(3 + n).map((_, i) => i < 3 ? -50 - i : 5e3 * Math.sin(i)); new Uint8Array(buf, 4 + head.length).set(new Uint8Array(body.buffer));
+  const z = parseBinaryFrame(buf); assert.deepEqual(Array.from(z.level), [-50, -51, -52]); assert.equal(z.wavePoints.length, n); assert.equal(z.power, -20);
+  const was = globalThis.getComputedStyle, doc = globalThis.document, said = [], xs = []; globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' }); globalThis.document = { documentElement: {} };
+  const ctx = new Proxy({}, { get: (o, k) => k in o ? o[k] : k === 'measureText' ? s => ({ width: 6 * s.length }) : k === 'fillText' ? s => said.push(String(s)) : k === 'lineTo' || k === 'moveTo' ? (x, y) => { assert.ok(Number.isFinite(x) && Number.isFinite(y)); if (k === 'lineTo') xs.push(x); } : () => {}, set: (o, k, v) => { o[k] = v; return true; } });
+  try {
+    renderEye(ctx, 500, 300, z, 5); assert.ok(said.some(s => /9.6 thousand symbols\/s, found · 20 of them · 5 s ago/.test(s))); assert.ok(Math.max(...xs) <= 485 + 30);
+    for (const [secs, have] of [[0.02, 48000], [10, 48000], [0.005, 100]]) for (const c of [1, 2]) renderSound(ctx, 500, 300, { data: Array.from({ length: c }, () => new Float32Array(48000).map((_, i) => Math.sin(i / 9))), at: 60000, have }, 4800, secs);
+    assert.ok(said.includes('left in front, right behind'));
+  } finally { globalThis.getComputedStyle = was; globalThis.document = doc; }
+});

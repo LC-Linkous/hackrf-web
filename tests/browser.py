@@ -171,6 +171,57 @@ def says_how_a_file_was_made(a: Page) -> None:
 
 
 @step
+def hears_stereo_and_a_sideband(a: Page) -> None:
+    a.click("tabListen")
+    a.fill("listenFreq", 98.1)
+    a.click("runBtn")
+    a.button("Stop listening")
+    a.until("stereo", lambda: "in stereo" in a.text("listenText"))
+    a.choose("listenMode", "usb")
+    a.fill("listenFreq", 14.2)
+    a.p.keyboard.press("Tab")
+    a.until("the sideband", lambda: "14.2 MHz" in a.text("listenText")
+            and "Playing" in a.text("listenText"))
+    assert not a.seen("stereoField")
+    a.click("runBtn")
+    a.button("Listen")
+    a.choose("listenMode", "wfm")
+    a.fill("listenFreq", 98.1)
+
+
+@step
+def looks_at_one_channel_closely(a: Page) -> None:
+    a.click("modeIq")
+    a.fill("center", 915.5)
+    a.choose("sampleRate", "2000000")
+    a.click("runBtn" if a.text("runBtn") == "Start IQ" else "applyBtn")
+    a.frames()
+    a.p.locator('button[data-layout="2"]').click()
+    for pane, view in ((0, "channel"), (1, "eye")):
+        a.p.locator(f'[data-pane="{pane}"] [data-view={view}]').click()
+    a.fill("zoomFreq", 915.2)
+    a.choose("zoomWidth", "100000")
+    a.until("the channel", lambda: "dBFS in the channel" in a.text("zoomAbout"))
+    a.p.locator('[data-pane="0"] [data-view=spectrum]').click()
+    a.p.locator('[data-pane="1"] [data-view=waterfall]').click()
+    assert not a.seen("zoomBar")
+    a.p.locator('button[data-layout="1"]').click()
+
+
+@step
+def looks_at_every_sample(a: Page) -> None:
+    a.click("modeIq")
+    a.choose("detSel", "peak")
+    a.choose("overlapSel", "50")
+    a.click("applyBtn")
+    a.until("every sample", lambda: re.search(r"every sample|% of the", a.text("runStat")))
+    a.choose("detSel", "average")
+    a.click("applyBtn")
+    a.until("the average", lambda: re.search(r"\d.*bins", a.text("runStat"))
+            and "sample" not in a.text("runStat"))
+
+
+@step
 def steps_a_setting_and_compares(a: Page) -> None:
     a.click("runsTab")                      # IQ is running: the run ends that first
     for field, value in (("stepFrom", 20), ("stepTo", 30), ("stepBy", 10), ("stepSecs", 0.2),

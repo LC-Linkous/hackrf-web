@@ -12,6 +12,7 @@ export function parseBinaryFrame(buf) {
   if (head.kind === 'spectrum') head.level = new Float32Array(body);
   else if (head.kind === 'iq') head.iq = new Int8Array(body);
   else if (head.kind === 'audio') head.pcm = new Int16Array(body);
+  else if (head.kind === 'zoom') { head.level = new Float32Array(body, 0, head.points); head.wavePoints = new Float32Array(body, 4 * head.points); }
   else head.payload = new Uint8Array(body);
   return head;
 }

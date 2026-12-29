@@ -48,10 +48,13 @@ export class HackRF {
     return this.link.call('session.start', { mode: 'sweep', f_min, f_max, bin_width, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp, ...(ppm && { ppm }) });
   }
   /** hackrf_transfer -r -: centre/sample_rate in Hz; the bridge does the FFT. */
-  startIq({ center, sample_rate, fft_size = 2048, avg = 4, lna = 32, vga = 28, amp = false, dc = false, window = 'hann', baseband_bw = null, ppm = 0, auto_gain = false, file = null, from = 0 }) {
+  startIq({ center, sample_rate, fft_size = 2048, avg = 4, detector = 'average', overlap = 0, lna = 32, vga = 28, amp = false, dc = false, window = 'hann', baseband_bw = null, ppm = 0, auto_gain = false, file = null, from = 0 }) {
     center = Math.max(LIMITS.freqMin, Math.min(LIMITS.freqMax, center)); sample_rate = Math.max(LIMITS.srMin, Math.min(LIMITS.srMax, sample_rate));
-    return this.link.call('session.start', { mode: 'iq', center, sample_rate, fft_size, avg, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp, dc: !!dc, ...(window !== 'hann' && { window }), ...(baseband_bw && { baseband_bw }), ...(ppm && { ppm }), ...(auto_gain && { auto_gain }), ...(file && { file, from }) });
+    return this.link.call('session.start', { mode: 'iq', center, sample_rate, fft_size, avg, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp, dc: !!dc, ...(window !== 'hann' && { window }), ...(detector !== 'average' && { detector }), ...(overlap && { overlap }), ...(baseband_bw && { baseband_bw }), ...(ppm && { ppm }), ...(auto_gain && { auto_gain }), ...(file && { file, from }) });
   }
+  /** Frames of one channel, for this page: { freq, width, kind, symbol_rate }. */
+  zoom(p) { return this.link.call('zoom.start', p, { quiet: true }); }
+  zoomStop() { return this.link.call('zoom.stop', {}, { quiet: true }); }
   setDc(on) { return this.link.call('iq.dc', { on }); }
   stop() { return this.link.call('session.stop'); }
   /** Ask for the latest IQ block; it arrives as an 'iq' frame on link.onFrame. */

@@ -18,8 +18,8 @@ export function createPlayer() {
     play(frame) {
       if (!ctx || !frame.count) return;
       const at = startAt(ctx.currentTime, next); if (at == null) return;
-      const buf = ctx.createBuffer(1, frame.count, frame.sample_rate), to = buf.getChannelData(0), pcm = frame.pcm;
-      for (let i = 0; i < frame.count; i++) to[i] = pcm[i] / 32768;
+      const n = frame.channels || 1, buf = ctx.createBuffer(n, frame.count, frame.sample_rate), pcm = frame.pcm;
+      for (let c = 0; c < n; c++) { const to = buf.getChannelData(c); for (let i = 0; i < frame.count; i++) to[i] = pcm[n * i + c] / 32768; }
       const src = ctx.createBufferSource(); src.buffer = buf; src.connect(gain);
       src.start(at); next = at + buf.duration;
     },

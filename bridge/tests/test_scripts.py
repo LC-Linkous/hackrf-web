@@ -57,6 +57,8 @@ def test_iq(tmp_path: Path, stub_tools: str) -> None:
     (made,) = tmp_path.glob("iq-*.iq")
     assert made.stat().st_size == 2e6 and made.with_suffix(".sigmf-meta").exists()
     assert "98.1" in said
+    assert "noise floor" in run({"kind": "iq", **IQ, "fft_size": 1024, "baseband_bw": None,
+                                 "detector": "peak"}, tmp_path, stub_tools)
 
 
 @pytest.mark.parametrize(("mode", "freq"), [("wfm", 98.1e6), ("nfm", 98.9e6), ("am", 98.9e6)])
@@ -70,6 +72,26 @@ def test_listen(mode: str, freq: float, tmp_path: Path, stub_tools: str) -> None
         level = np.abs(np.fft.rfft(x[4800:] * np.hanning(len(x) - 4800)))
         loudest = np.argmax(level) * 48000 / (len(x) - 4800)
         assert abs(loudest - 1000) < 20
+
+
+def test_listen_in_stereo_and_to_a_sideband(tmp_path: Path, stub_tools: str) -> None:
+    def heard(f: float, x: np.ndarray) -> float:
+        n = np.arange(len(x))
+        return float(abs(np.sum(x * np.hanning(len(x)) * np.exp(-2j * np.pi * f * n / 48000))))
+
+    run({"kind": "listen", **IQ, "freq": 98.1e6, "mode": "wfm", "deemphasis_us": 75,
+         "stereo": True}, tmp_path, stub_tools)
+    with wave.open(str(tmp_path / "channel.wav")) as w:
+        assert w.getnchannels() == 2
+        x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2)[4800:]
+    assert heard(1000, x[:, 0]) > 20 * heard(3300, x[:, 0])
+    assert heard(3300, x[:, 1]) > 5 * heard(1000, x[:, 1])
+    for mode, freq in (("usb", 14.2e6), ("lsb", 7.15e6)):
+        run({"kind": "listen", **IQ, "center": freq - 3e5, "freq": freq, "mode": mode,
+             "deemphasis_us": 75}, tmp_path, stub_tools)
+        with wave.open(str(tmp_path / "channel.wav")) as w:
+            x = np.frombuffer(w.readframes(w.getnframes()), "<i2")[4800:]
+        assert heard(700, x) > 1.5 * heard(1900, x) > 20 * heard(1300, x)
 
 
 @pytest.mark.parametrize("decode", ["bursts", "ble"])

@@ -15,7 +15,8 @@ from hackrfpy import HackRF, encode_iq, read_sigmf_meta
 from sdr_dsp.core import HEALTH_VERDICTS, psd
 from sdr_dsp.sources import FileSource
 
-from hackrf_web.pipeline import HEALTH_SAMPLES, HealthTap, SpectrumTap
+from hackrf_web.peak import PeakTap
+from hackrf_web.pipeline import BLOCK, HEALTH_SAMPLES, HealthTap, SpectrumTap, spectrum
 from hackrf_web.recorder import Recorder
 
 from conftest import Client, RunningBridge
@@ -62,6 +63,59 @@ def test_spectrum_keeps_to_the_frame_rate(monkeypatch: pytest.MonkeyPatch) -> No
         clock[0] += 65536 / 2e6
     assert 118 <= len(got) <= 122
     assert tap.skipped + len(got) == 305
+
+
+@pytest.mark.parametrize("overlap,count", [(50, 7), (75, 13)])
+def test_overlap_is_every_window_on_a_finer_grid(overlap: int, count: int) -> None:
+    iq, step = noise(4 * 1024), 1024 - 1024 * overlap // 100
+    each = [psd(iq[a:a + 1024], 8e6, nfft=1024, scaling="dbfs")[1]
+            for a in range(0, 3 * 1024 + 1, step)]
+    assert len(each) == count
+    got = spectrum(iq, 8e6, 1024, "hann", overlap, highest=True)
+    assert np.allclose(got, np.max(each, axis=0))
+    # and with it less noise in the average of the same samples
+    plain = spectrum(noise(65536), 8e6, 1024, "hann")
+    assert np.std(spectrum(noise(65536), 8e6, 1024, "hann", overlap)) < 0.85 * np.std(plain)
+
+
+def peaks(iq: np.ndarray, overlap: int, nfft: int = 1024) -> tuple[np.ndarray, float]:
+    got: list[tuple[np.ndarray, float]] = []
+    tap = PeakTap(nfft, 1e-9, 8e6, "hann", overlap, lambda a, s: got.append((a, s)), print)
+    tap._due = time.monotonic() + 1e9
+    for block in iq.reshape(-1, BLOCK):
+        tap._block(tap._next, block)
+    tap.stop()
+    assert tap._held is not None
+    return tap._held, tap._used / tap._next
+
+
+@pytest.mark.parametrize("overlap", [0, 50, 75])
+def test_peak_sees_a_burst_wherever_it_is(overlap: int) -> None:
+    worst = 0.0
+    for at in (3 * BLOCK + 100, 2 * BLOCK - 300, 2 * BLOCK - 512, BLOCK - 900, 5 * BLOCK - 1):
+        iq = noise(6 * BLOCK, 0.001)
+        n = np.arange(600)                                  # 75 us, also across two blocks
+        iq[at:at + 600] += 0.1 * np.exp(2j * np.pi * 0.25 * n).astype(np.complex64)
+        level, share = peaks(iq, overlap)
+        assert share == 1 and abs(int(level.argmax()) - 768) <= 2
+        worst = min(worst, float(level.max()))
+        usual: list[np.ndarray] = []
+        SpectrumTap(1024, 4, 1e-9, 8e6, usual.append)(iq)
+        assert usual[0][768] < -50                          # which has looked at the start only
+    # -20 dBFS for a tone that lasts, a little less for this one. Without overlap it can
+    # fall between two windows
+    assert worst > {0: -38, 50: -26.5, 75: -24.5}[overlap]
+
+
+def test_peak_over_the_wire(client: Client) -> None:
+    s = client.result("session.start", {**IQ, "sample_rate": 2e6, "detector": "peak",
+                                        "overlap": 50})["settings"]
+    assert s["detector"] == "peak" and s["overlap"] == 50
+    h = client.spectrum_frames(6)[-1].header
+    assert h["share"] > 0.9 and h["points"] == 2048
+    client.result("session.stop")
+    assert client.error("session.start", {**IQ, "overlap": 30})["code"] == "bad_request"
+    assert client.error("session.start", {**IQ, "detector": "max"})["code"] == "bad_request"
 
 
 def test_spectrum_frame_over_the_wire(client: Client) -> None:

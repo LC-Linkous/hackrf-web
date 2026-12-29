@@ -36,7 +36,9 @@ from .listen import Listener, wanted
 from .measure import ChannelMeter, Meter, OffsetMeter
 from .monitor import Monitor
 from .params import BridgeError, choice, integer, number, switch
+from .peak import PeakTap
 from .pipeline import (
+    OVERLAPS,
     WINDOWS,
     DcRemoval,
     HackRFSource,
@@ -52,6 +54,8 @@ from .runs import Run
 from .sentlog import SentLog
 from .stubtools import make_tools_dir
 from .txlimits import Guard, Limits
+from .zoom import Zoom, Zooms
+from .zoom import wanted as closer
 
 START_TIMEOUT = 30.0        # seconds for a child to launch and deliver its first data
 GAIN_TIMEOUT = 120.0        # the same when it has to find the gain first
@@ -108,6 +112,7 @@ class SessionManager:
         self._listen_owner: object = None
         self._heard_in: dict[str, Any] = {}         # the session the sound is from
         self._listen_lock = threading.Lock()
+        self._zooms = Zooms()
         self._monitor: Monitor | None = None
         self._monitored: dict[str, tuple[packetlog.Seen, packetlog.PacketLog | None]] = {}
         self._rec_told = 0.0
@@ -228,6 +233,7 @@ class SessionManager:
                 self._end_recording()               # nobody can start listening after this
                 self._end_listening()
                 self.monitor_stop()
+                self._zooms.clear()
             finally:
                 self._pipeline = self._health = self._latest = None
                 self._job = None
@@ -284,6 +290,7 @@ class SessionManager:
         """A page has gone. A tone it started must not go on without it."""
         self._tx_off(owner, "the page that started it has closed")
         self._shelf.forget(owner)
+        self._zooms.drop(owner)
         if owner is self._listen_owner:
             self._end_listening()
 
@@ -447,6 +454,8 @@ class SessionManager:
             raise BridgeError("bad_request", f"fft_size must be a power of two, got {nfft}")
         window = choice(p, "window", WINDOWS, "hann")
         width = choice(p, "baseband_bw", C.BASEBAND_FILTER_BW_HZ, None)
+        overlap = choice(p, "overlap", tuple(OVERLAPS), 0)
+        detector = choice(p, "detector", ("average", "peak"), "average")
         ppm = 0.0 if replay else _ppm(p)            # a recording's frequency is right already
         clock = 1 + ppm / 1e6
         dc, gains, found = switch(p, "dc"), _gains(p), None
@@ -465,6 +474,7 @@ class SessionManager:
                 job, lambda: self._open_receiver(dev, job, center / clock, rate,
                                                  {**gains, "baseband_bw": width}))
         recorded: list[Recorder] = []
+        peak: PeakTap | None = None
         try:
             used: dict[str, Any] = dict(dev.last_params or {})
             source.sample_rate = rate = float(used.get("sample_rate", rate))
@@ -475,21 +485,23 @@ class SessionManager:
                 "amp": bool(used.get("amp")), "baseband_bw": used.get("baseband_bw"),
                 "filter": width,                        # what was asked for; None: to fit the rate
                 "fft_size": nfft, "avg": avg,
+                "overlap": overlap, "detector": detector,
                 "window": window, "rbw": noise_width(window) * rate / nfft, "ppm": ppm,
                 "auto_gain": found, "replay": replay}
             if replay:                              # the gains it was made with aren't known here
                 settings.update(lna=None, vga=None, amp=None)
             self._dc.on = dc
 
-            def show(level: np.ndarray) -> None:
-                self.dropped = spectrum.skipped
+            def show(level: np.ndarray, share: float | None = None) -> None:
+                self.dropped = spectrum.skipped if peak is None else peak.worker.lost
                 # start and stop are the outer edges of the first and last bins. An
                 # FFT's bins are centred on multiples of the bin width, so the
                 # edges sit half a bin below that.
                 bw = rate / nfft
                 self._send(level, self.seq + 1, start=center - rate / 2 - bw / 2,
                            stop=center + rate / 2 - bw / 2, bin_width=bw,
-                           rbw=settings["rbw"], tuned_offset=0, dc_removed=self._dc.on)
+                           rbw=settings["rbw"], tuned_offset=0, dc_removed=self._dc.on,
+                           **({} if share is None else {"share": round(share, 3)}))
 
             def record(block: np.ndarray) -> None:
                 self._record(block, recorded)
@@ -497,10 +509,13 @@ class SessionManager:
             def latest(block: np.ndarray) -> None:
                 self._latest = block
 
-            spectrum = SpectrumTap(nfft, avg, self.fps, rate, show, window)
+            spectrum = SpectrumTap(nfft, avg, self.fps, rate, show, window, overlap)
+            if detector == "peak":
+                peak = PeakTap(nfft, self.fps, rate, window, overlap, show, lambda e: self._log(
+                    f"the spectrum stopped: {type(e).__name__}: {e}", "error"))
             self._health = HealthTap(rate, lambda h: self.emit("health", clean(h)))
             self._pipeline = build(source, record=record, latest=latest, listen=self._listen,
-                                   health=self._health, dc=self._dc, spectrum=spectrum)
+                                   health=self._health, dc=self._dc, spectrum=peak or spectrum)
             self._latest = first
             self._recordable = True                 # before anyone can hear that we began
             self._began(job, settings)
@@ -518,6 +533,8 @@ class SessionManager:
                     raise RuntimeError("receive stream ended (child exited)")
                 self._pipeline.process_block(block)
         finally:
+            if peak is not None:
+                peak.stop()
             rx.close()                              # at once: a gap here counts as an overrun
             self._end_recording()
             self._report_overruns(rx.transfer_stats, recorded)
@@ -827,6 +844,7 @@ class SessionManager:
         mon = self._monitor
         if mon is not None:
             mon.worker.push(block)
+        self._zooms.push(block)
 
     def _end_listening(self) -> None:
         with self._listen_lock:
@@ -841,6 +859,28 @@ class SessionManager:
             return                                  # it was replaced meanwhile
         self._log(f"listening stopped: {type(e).__name__}: {e}", "error")
         self._end_listening()
+
+    # ---------------------------------------------------------------- one channel from close by
+    def zoom_start(self, p: dict[str, Any], owner: object = None) -> dict[str, Any]:
+        """Frames of one channel for this page. Again: another one."""
+        self._require_iq("zoom.start")
+        rate, center = self.settings["sample_rate"], self.settings["center"]
+        want = closer(p, rate, center)
+        with self._listen_lock:
+            if not self._recordable:
+                raise BridgeError("busy", "the IQ session just ended")
+
+            def failed(e: Exception) -> None:
+                self._log(f"the channel view stopped: {type(e).__name__}: {e}", "error")
+            self._zooms.put(owner, Zoom(rate, center, want, fail=failed,
+                                        send=lambda data: self.send_to(owner, data)))
+        if getattr(owner, "gone", False):
+            self._zooms.drop(owner)
+        return {"on": True, **want}
+
+    def zoom_stop(self, owner: object = None) -> dict[str, Any]:
+        self._zooms.drop(owner)
+        return {"on": False}
 
     # ---------------------------------------------------------------- monitor
     def monitor_start(self, p: dict[str, Any]) -> dict[str, Any]:

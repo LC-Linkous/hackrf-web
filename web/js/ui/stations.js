@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import { LIMITS } from '../device/models.js';
 
-const KEY = 'hackrf-web.stations', MOST = 500, KINDS = ['wfm', 'nfm', 'am'];
-const NEAR = { wfm: 60e3, nfm: 4e3, am: 4e3 };             // Hz: closer than this is the same one
+const KEY = 'hackrf-web.stations', MOST = 500, KINDS = ['wfm', 'nfm', 'am', 'usb', 'lsb'];
+const NEAR = { wfm: 60e3, nfm: 4e3, am: 4e3, usb: 900, lsb: 900 };             // Hz: closer than this is the same one
 
 /** One station as it should be, or null: { name, freq, mode, squelch: dBFS or null, skip }. */
 export function clean(s) {

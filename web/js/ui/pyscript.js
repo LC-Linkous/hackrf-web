@@ -87,14 +87,15 @@ def main() -> None:
     write_sigmf_meta(OUT, CENTER, RATE, lna=LNA, vga=VGA, amp=AMP, start_time=began)
     print("wrote", OUT, "and its .sigmf-meta")
     if len(last):
-        freqs, level = psd(last, RATE, nfft=FFT, window=WINDOW, center_freq=CENTER, scaling="dbfs")
+        freqs, level = psd(last, RATE, nfft=FFT, window=WINDOW, center_freq=CENTER, scaling="dbfs"${j.detector === 'peak' ? `,
+                           average="max"` : ''})
         print(f"noise floor {np.median(level):.1f} dBFS")
         for i in np.argsort(level)[-5:][::-1]:
             print(f"{freqs[i] / 1e6:.4f} MHz  {level[i]:.1f} dBFS")
 `],
-  listen: j => [`Record ${py(j.seconds)} s at ${MHZ(j.freq)} MHz and turn it into sound (${{ wfm: 'FM radio', nfm: 'narrow FM', am: 'AM' }[j.mode]}).`, [HACKRFPY, DSP], `import numpy as np
+  listen: j => [`Record ${py(j.seconds)} s at ${MHZ(j.freq)} MHz and turn it into sound (${{ wfm: 'FM radio', nfm: 'narrow FM', am: 'AM', usb: 'upper sideband', lsb: 'lower sideband' }[j.mode]}).`, [HACKRFPY, DSP], `import numpy as np
 from hackrfpy import HackRF, write_sigmf_meta
-from sdr_dsp import design_iir, design_lowpass
+from sdr_dsp import design_iir, design_lowpass, fm_stereo_decode, ssb_demod
 from sdr_dsp.sinks import write_wav
 from sdr_dsp.sources import FileSource
 from sdr_dsp.stream import (StreamingDecimator, StreamingDeemphasis, StreamingFIR, StreamingFMDemod,
@@ -103,7 +104,8 @@ from sdr_dsp.stream import (StreamingDecimator, StreamingDeemphasis, StreamingFI
 FREQ = ${py(j.freq)}            # Hz, the channel
 CENTER = ${py(j.center)}          # Hz. Beside the channel, because of the spike in the centre
 RATE = ${py(j.sample_rate)}             # samples per second, a multiple of 250 kHz
-MODE = ${py(j.mode)}             # "wfm" FM radio, "nfm" narrow FM, "am"
+MODE = ${py(j.mode)}             # "wfm" FM radio, "nfm" narrow FM, "am", "usb" or "lsb"
+STEREO = ${py(!!j.stereo)}         # FM radio only. A weak station has less noise in mono
 DEEMPHASIS = ${py(j.deemphasis_us)}         # microseconds: 75 in the Americas, 50 in Europe
 ${gains(j)}
 SECONDS = ${py(j.seconds)}
@@ -119,26 +121,36 @@ def lower(rate: float, factor: int, keep: float) -> list:
             StreamingDecimator(factor)]
 
 
+def through(steps: list, x: np.ndarray) -> np.ndarray:
+    for step in steps:
+        x = step(x)
+    return x
+
+
 def main() -> None:
     HackRF().capture(CENTER / (1 + PPM / 1e6), RATE, out=IQ, num_samples=int(SECONDS * RATE),
                      lna=LNA, vga=VGA, amp=AMP)
     write_sigmf_meta(IQ, CENTER, RATE, lna=LNA, vga=VGA, amp=AMP)
-    half = {"wfm": 15.5e3, "nfm": 7.5e3, "am": 5e3}[MODE]
-    steps = [StreamingMixer(RATE, CENTER - FREQ), *lower(RATE, round(RATE / CHANNEL), 100e3)]
+    half = {"wfm": 15.5e3, "nfm": 7.5e3, "am": 5e3, "usb": 3.5e3, "lsb": 3.5e3}[MODE]
+    channel = [StreamingMixer(RATE, CENTER - FREQ), *lower(RATE, round(RATE / CHANNEL), 100e3)]
     if MODE == "wfm":
-        steps += [StreamingFMDemod(CHANNEL, 75e3), StreamingDeemphasis(CHANNEL, DEEMPHASIS),
-                  *lower(CHANNEL, CHANNEL // SOUND, half)]
+        channel.append(StreamingFMDemod(CHANNEL, 75e3))
     else:
-        steps += lower(CHANNEL, CHANNEL // SOUND, half)
-        steps += ([StreamingFMDemod(SOUND, 5e3)] if MODE == "nfm" else
-                  [np.abs, StreamingIIR(design_iir(SOUND, 100.0, order=2, btype="highpass"))])
-    steps.append(StreamingResampler(24, 25))                # 50 to 48 kHz
-    sound = []
-    for block in FileSource(IQ).blocks():
-        for step in steps:
-            block = step(block)
-        sound.append(block)
-    write_wav(WAV, np.concatenate(sound), 48_000)
+        channel += lower(CHANNEL, CHANNEL // SOUND, half)
+    x = np.concatenate([through(channel, block) for block in FileSource(IQ).blocks()])
+    if MODE == "wfm":
+        sides = fm_stereo_decode(x, CHANNEL) if STEREO else [x]
+        sound = [through([StreamingDeemphasis(CHANNEL, DEEMPHASIS),
+                          *lower(CHANNEL, CHANNEL // SOUND, half)], side) for side in sides]
+    elif MODE == "nfm":
+        sound = [StreamingFMDemod(SOUND, 5e3)(x)]
+    elif MODE == "am":
+        sound = [StreamingIIR(design_iir(SOUND, 100.0, order=2, btype="highpass"))(np.abs(x))]
+    else:
+        voice = design_lowpass(SOUND, 2900.0, num_taps=501)
+        sound = [StreamingFIR(voice)(ssb_demod(x, SOUND, MODE))]
+    sound = [StreamingResampler(24, 25)(side) for side in sound]        # 50 to 48 kHz
+    write_wav(WAV, np.stack(sound, axis=1) if len(sound) > 1 else sound[0], 48_000)
     print("wrote", IQ, "and", WAV)
 
 
