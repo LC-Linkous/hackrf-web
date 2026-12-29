@@ -6,12 +6,13 @@ hackrfpy, so everything above it is the code that a real board goes through.
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
-import json
 import os
 from contextlib import contextmanager
 from typing import Any, Iterator
 
 from sdr_dsp.sources import FileSource
+
+from .details import of_recording
 
 
 def about_recording(path: str) -> dict[str, Any]:
@@ -41,7 +42,10 @@ def recordings(folder: str) -> list[dict[str, Any]]:
         about: dict[str, Any] = {"name": entry.name, "bytes": stat.st_size, "t": stat.st_mtime}
         try:
             about |= about_recording(entry.path)
-        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as e:
+            made = of_recording(entry.path)
+            title = made.get("experiment", {}).get("name") if made else None
+            about |= {"details": bool(made), "title": title if isinstance(title, str) else ""}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             about["problem"] = str(e)
         out.append(about)
     return sorted(out, key=lambda a: -a["t"])

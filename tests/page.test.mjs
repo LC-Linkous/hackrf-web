@@ -300,6 +300,26 @@ test('one store for both packet lists: what the bridge counted, repeats, senders
   db.add('zigbee', [pkt(3)], { total: 1, lost: 0 }); assert.equal(db.of('zigbee').total, 2);                                                                // the monitor started again
 });
 
+test('what a file was made with can be read back from it', async () => {
+  const { inCsv, inPng, readDetails, crc32, differences, cleanExperiment } = await js('ui/details.js'), { sigmfArchive } = await js('ui/sigmf.js');
+  const d = { format: 'hackrf-web-details', version: 1, experiment: { name: 'Zoë', notes: 'a "b"\nc, d' }, setup: { fields: { lna: '24' } } }, same = async f => assert.deepEqual((await readDetails(f)).experiment, d.experiment);
+  assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+  await same(inCsv(new Blob(['a,b\n1,2\n'.repeat(20000)]), d)); await same(new Blob([JSON.stringify(d)])); await same(new Blob([JSON.stringify({ global: { 'hackrf-web:details': d } })]));
+  await same(sigmfArchive('x', { global: { 'hackrf-web:details': d } }, [new Uint8Array(10)], 10));
+  const end = new Uint8Array([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]), png = await inPng(new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 2, 73, 68, 65, 84, 1, 2, 0, 0, 0, 0]), end]), d);
+  await same(png); const all = new Uint8Array(await png.arrayBuffer()); assert.deepEqual(all.slice(-12), end);
+  const size = new DataView(all.buffer).getUint32(22), body = all.slice(26, 30 + size); assert.equal(new DataView(all.buffer).getUint32(30 + size), crc32(body));
+  await assert.rejects(readDetails(new Blob(['a,b\n'])), /does not say/); await assert.rejects(readDetails(new Blob(['{"x"'])), /damaged/);
+  assert.deepEqual(differences({ a: 1, b: 2 }, { a: '1', c: 3 }), [['b', '2', ''], ['c', '', '3']]); assert.deepEqual(cleanExperiment({ name: ' ', notes: 5, antenna: 'whip', x: 'y' }), { antenna: 'whip' });
+});
+
+test('levels in dBm follow the gain', async () => {
+  const { calibrate, inDbm } = await js('ui/level.js'), sw = { mode: 'iq', unit: 'dBFS', pts: 5, f: [1, 2, 3, 4, 5], dbm: Float32Array.of(-70, -30, -70, -70, -70), settings: { lna: 32, vga: 28, amp: false } };
+  const cal = calibrate(sw, 1, -40, 0), at = (x, c = cal) => inDbm({ ...sw, ...x }, c); assert.equal(at({}).dbm[1], -40); assert.equal(at({}).unit, 'dBm');
+  assert.equal(at({ settings: { lna: 24, vga: 28, amp: true } }).dbm[1], -46); assert.equal(calibrate(at({}), 1, -40, 0).k, cal.k);           // also from a frame that is in dBm
+  assert.equal(at({ mode: 'sweep' }).unit, 'dBFS'); assert.equal(at({ settings: { lna: null } }).unit, 'dBFS'); assert.equal(at({}, null).unit, 'dBFS');
+});
+
 test('the Packets tab counts what it says it counts', async () => {
   const { createDb, facetsOf, query, group, sortBy } = await js('ui/packetdb.js'), db = createDb(), list = Array.from({ length: 5000 }, (_, i) => pkt(i)); db.add('wifi', list);
   const f = 'channel in {1, 6} && security == WPA2 && level >= -70', fields = ['type', ...facetsOf(db, f)]; assert.deepEqual(fields, ['type', 'channel', 'security']);           // a temperature is different every time

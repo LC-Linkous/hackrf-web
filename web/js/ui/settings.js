@@ -13,6 +13,10 @@ const DEFAULTS = {
   autoSnapshot: true,            // ask for an IQ snapshot every second while an IQ session runs
   snapshotCount: 16384,
   bands: true, region: /^(America|US|Pacific\/Honolulu)/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '') ? 'us' : 'eu',
+  experiment: {},                // notes and hardware, see details.js
+  details: true, detailsSerial: true,       // files say how they were made; with the board's serial number
+  ppm: 0,                        // how many millionths the board's clock is too fast
+  cal: null, dbm: false,         // what a known signal said about levels, and whether to use it
   keepSound: 60,                 // seconds of sound that Save as WAV can go back
   volume: 80, squelch: -100,     // squelch: -100 is off
   removeDc: false,               // hide the DC spike
@@ -36,6 +40,9 @@ const OK = {
   palette: v => Object.hasOwn(PALETTES, v),
   refDbm: v => TOPS.includes(v), floorDbm: v => FLOORS.includes(v),
   waterfallSecs: v => WATERFALLS.some(([n]) => n === v), keepPackets: v => [20000, 50000, 100000, 200000].includes(v),
+  experiment: v => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(x => typeof x === 'string' && x.length <= 4000),
+  details: v => typeof v === 'boolean', detailsSerial: v => typeof v === 'boolean', dbm: v => typeof v === 'boolean', ppm: v => Number.isFinite(v) && Math.abs(v) <= 100,
+  cal: v => v === null || (typeof v === 'object' && ['k', 'freq', 'dbm', 't'].every(k => Number.isFinite(v[k]))),
   keepSound: v => SOUNDS.some(([n]) => n === v), zoomIq: v => typeof v === 'boolean', packetLog: v => typeof v === 'boolean', remember: v => typeof v === 'boolean',
   avgCount: v => Number.isInteger(v) && v >= 2 && v <= 64, snapshotCount: v => [4096, 16384, 65536].includes(v),
   bands: v => typeof v === 'boolean', region: v => ['us', 'eu'].includes(v), removeDc: v => typeof v === 'boolean',
@@ -44,9 +51,11 @@ const OK = {
 };
 for (const k of Object.keys(settings)) if (!OK[k]?.(settings[k])) { if (k in DEFAULTS) settings[k] = DEFAULTS[k]; else delete settings[k]; }
 
+// These belong to this computer and its board, not to a setup
+export const OWN = ['bridgeAddr', 'ppm', 'cal', 'dbm', 'experiment'];
 /** Take over settings from elsewhere, as far as they make sense. */
-export function adopt(from) { for (const k of Object.keys(DEFAULTS)) if (k !== 'bridgeAddr' && k in from && OK[k]?.(from[k])) settings[k] = from[k]; save(); }
-export function resetSettings() { Object.assign(settings, DEFAULTS, { bridgeAddr: settings.bridgeAddr }); save(); }
+export function adopt(from) { for (const k of Object.keys(DEFAULTS)) if (!OWN.includes(k) && k in from && OK[k]?.(from[k])) settings[k] = from[k]; save(); }
+export function resetSettings() { Object.assign(settings, DEFAULTS, Object.fromEntries(OWN.map(k => [k, settings[k]]))); save(); }
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {} }
 const light = globalThis.matchMedia?.('(prefers-color-scheme: light)');
 const computer = () => light?.matches ? 'light' : 'dark';
@@ -57,7 +66,7 @@ export const onComputerTheme = fn => light?.addEventListener('change', fn);
 export function applyTheme() { const r = document.documentElement; r.setAttribute('data-theme', theme()); r.setAttribute('data-traces', settings.traces); forgetColors(); }
 export const levelRange = () => [Math.min(settings.floorDbm, settings.refDbm - 10), settings.refDbm];
 
-const NUMBERS = ['refDbm', 'floorDbm', 'snapshotCount', 'waterfallSecs', 'keepPackets', 'keepSound'], CHECKS = ['autoSnapshot', 'rawFrames', 'zoomIq', 'packetLog', 'remember', 'bands'];
+const NUMBERS = ['refDbm', 'floorDbm', 'snapshotCount', 'waterfallSecs', 'keepPackets', 'keepSound'], CHECKS = ['autoSnapshot', 'rawFrames', 'zoomIq', 'packetLog', 'remember', 'bands', 'details', 'detailsSerial', 'dbm'];
 export const fillOptions = (sel, list) => sel.replaceChildren(...list.map(v => { const [value, text] = Array.isArray(v) ? v : [v, `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} dB`]; return new Option(text, value); }));
 /** onChange(name) after a change. → refresh(), for when the settings changed elsewhere. */
 export function initSettingsPanel(form, onChange) {

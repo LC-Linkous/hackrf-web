@@ -186,6 +186,29 @@ view. Double-click the bar to fit the window again.
 - **Export** — frame CSV, a picture of every window (PNG), snapshot CSV (int8
     I,Q rows).
 
+## Doing it again
+
+- **Experiment** — a card in *Settings*. Write down what you are doing and what is connected:
+    antenna, cable, attenuator. That goes into every recording, WAV, monitor log, CSV and picture,
+    with all settings, the board, the versions and how good the signal was. *Settings from a
+    file…* opens any of these, shows what is different now, and sets everything the same again.
+    In the list of recordings, the button is *Settings*. If you share files, know that the
+    board's serial number and your notes are in them; both can be switched off.
+    A CSV has it in its last line, which starts with `#`. pandas skips that with
+    `read_csv(…, comment="#")`.
+- **Clock correction** — under *Accuracy*. A HackRF's clock is off by some millionths (ppm),
+    so everything shows up a little too high or low. Type the frequency of a station you know,
+    press *Measure*, then *Correct for it*. It is as good as the station: try a few, or a steady
+    carrier. It belongs to one board; measure again if you change boards.
+- **Levels in dBm** — put marker 1 on a carrier whose strength you know, from a signal
+    generator for example, and type that strength. IQ levels are then shown in dBm for all
+    gains. Expect a few dB of error. The squelch, the Monitor and scans stay as they were.
+- **Window and filter** — on the IQ tab. *Blackman* shows weak signals beside strong ones,
+    *none* is the sharpest. The filter is the board's own, before the converter: a narrow one
+    keeps strong neighbours out.
+- **Python** — the button on the card makes a script of what the tab is set to, for hackrfpy
+    and sdr_dsp. `uv run hackrf-scan.py` runs it. The *About* page has more.
+
 ## Transmit
 
 - **Transmit** — the *Transmit* tab has a test tone (`transmit_cw`), locked until you tick
@@ -220,7 +243,8 @@ view. Double-click the bar to fit the window again.
 The HackRF is not a calibrated instrument, and levels depend on the gains. The
 two modes also use different scales, so don't compare one with the other:
 
-- **IQ mode** is in dBFS: a tone that fills the 8-bit range reads 0.
+- **IQ mode** is in dBFS: a tone that fills the 8-bit range reads 0. Or in dBm, see
+  [Doing it again](#doing-it-again).
 - **Scan mode** is in dB on `hackrf_sweep`'s own scale.
 
 The unit is on the axis, in the markers table and in every export.

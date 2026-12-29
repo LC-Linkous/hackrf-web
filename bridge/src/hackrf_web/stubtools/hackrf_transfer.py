@@ -75,6 +75,8 @@ def synth(freq: float, rate: float, seed: int = 0, lna: int = 32, vga: int = 28,
         if kind in ("wfm", "nfm"):
             dev = 75e3 if kind == "wfm" else 2.5e3
             audio = np.sin(2 * np.pi * 1e3 * t) + 0.5 * np.sin(2 * np.pi * 3.3e3 * t)
+            if kind == "wfm":                       # the pilot of a stereo station
+                audio += 0.13 * np.sin(2 * np.pi * 19e3 * t)
             phase += 2 * np.pi * (dev / 1.5) * np.cumsum(audio) / rate
         elif kind == "wide":
             phase += rng.uniform(0, 2 * np.pi, n)
@@ -177,8 +179,9 @@ def main() -> None:
         replay(recording, fd, args.rate, total, unplug, count)
         summary()
         return
+    clock = 1 + float(os.environ.get("HACKRF_WEB_STUB_PPM", 0)) / 1e6      # a crystal that is off
     off_loop, on_loop = (memoryview(b) for b in synth(
-        args.freq, args.rate, lna=32 if args.l is None else args.l,
+        args.freq * clock, args.rate, lna=32 if args.l is None else args.l,
         vga=28 if args.g is None else args.g, amp=bool(args.a)))
     unplug = Unplug("hackrf_transfer")              # its clock starts with the samples
     pos, t0, clocked = 0, time.monotonic(), 0

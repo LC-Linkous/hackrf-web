@@ -5,6 +5,7 @@ import { bandsAt } from '../plot/bands.js';
 import { fmtHzExact } from '../sa.js';
 import { RANGES, channelsIn, listWindows, scanWindows } from '../ui/scanplan.js';
 import { save as saveSettings, settings } from '../ui/settings.js';
+import { withDetails } from './experiment.js';
 import { con, dock, player, recorder, refreshDock, sigList, stationList, stations } from './parts.js';
 import { run, setForm, setTab } from './session.js';
 import { $, OLD_BRIDGE, chart, replaying, say, state } from './state.js';
@@ -149,7 +150,7 @@ export function refreshListen() {
 }
 async function saveAudio() {
   const secs = parseInt($('saveSecs').value, 10); if (!(secs >= 1 && secs <= settings.keepSound)) { $('savedText').textContent = `Choose 1 to ${settings.keepSound} seconds. To go further back, keep more under Settings, Sound.`; return; }
-  try { const d = await state.rf.saveAudio(secs); $('savedText').textContent = `Saved ${d.seconds} s: ${d.path}`; } catch (e) { $('savedText').textContent = e.message; }
+  try { const d = await state.rf.saveAudio(withDetails({ seconds: secs })); $('savedText').textContent = `Saved ${d.seconds} s: ${d.path}`; } catch (e) { $('savedText').textContent = e.message; }
 }
 export function fillRanges() { $('rangeSel').replaceChildren(new Option('your own', ''), new Option('saved stations', 'saved'), ...RANGES[settings.region].map((r, i) => new Option(r.name, i))); $('rangeSel').value = '0'; chooseRange(false); fillStations(); fillRounds(); }
 function chooseRange(kind = true) { const r = RANGES[settings.region][$('rangeSel').value]; if (!r) { refreshListen(); return; } $('scanMin').value = r.f_min / 1e6; $('scanMax').value = r.f_max / 1e6; $('scanStep').value = String(r.step); if (kind) { $('listenMode').value = r.mode; tuningStep(); } refreshListen(); }

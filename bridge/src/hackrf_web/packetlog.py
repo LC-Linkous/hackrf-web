@@ -16,6 +16,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, TextIO
 
+from .details import beside
 from .files import create
 
 MOST_KEYS = 100_000             # different packets that are counted at a time
@@ -73,7 +74,9 @@ class PacketLog:
     after: an earlier log of the same kind. This one goes on in its file, if it has one.
     """
 
-    def __init__(self, folder: str, decode: str, after: PacketLog | None = None) -> None:
+    def __init__(self, folder: str, decode: str, after: PacketLog | None = None,
+                 details: dict[str, Any] | None = None) -> None:
+        self._details = details
         self.bursts = decode == "bursts"
         stem = os.path.join(folder, time.strftime(f"monitor-{decode}-%Y-%m-%d-%H-%M-%S"))
         self._stem, self.path = stem, stem + ".csv"
@@ -94,6 +97,8 @@ class PacketLog:
         f: TextIO = create(self._stem, ".csv", "x", newline="", encoding="utf-8")
         self.path, self.made = f.name, True
         csv.writer(f).writerow(BURSTS if self.bursts else PACKETS)
+        if self._details is not None:
+            beside(self.path, self._details)
         return f
 
     def write(self, found: list[dict[str, Any]]) -> None:

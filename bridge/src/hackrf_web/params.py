@@ -37,6 +37,17 @@ def integer(p: dict[str, Any], name: str, lo: int, hi: int, default: int | None 
     return int(v)
 
 
+def choice(p: dict[str, Any], name: str, allowed: tuple[Any, ...], default: Any) -> Any:
+    """p[name], which has to be one of `allowed`. null means the default, too."""
+    v = p.get(name)
+    if v is None:
+        return default
+    if isinstance(v, bool) or not isinstance(v, (str, int, float)) or v not in allowed:
+        raise BridgeError("bad_request", f"{name} must be one of "
+                                         f"{', '.join(map(str, allowed))}, got {v!r}")
+    return v
+
+
 def switch(p: dict[str, Any], name: str) -> bool:
     v = p.get(name, False)
     if not isinstance(v, bool):

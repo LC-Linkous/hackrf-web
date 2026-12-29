@@ -136,7 +136,7 @@ def records_and_plays_it_again(a: Page) -> None:
     a.button("Stop recording")
     a.button("Record")
     a.until("the file in the list", lambda: a.p.locator("#recList li").count() == 1)
-    a.p.locator("#recList li button").click()
+    a.p.locator("#recList li button", has_text="Play").click()
     a.until("playing", lambda: a.seen("player"))
     with a.p.expect_download() as d:
         a.click("pngBtn")
@@ -146,7 +146,34 @@ def records_and_plays_it_again(a: Page) -> None:
 
 
 @step
+def says_how_a_file_was_made(a: Page) -> None:
+    a.click("prefsTab")
+    a.fill("exp-name", "Attic")
+    a.click("plotsTab")
+    a.click("modeIq")
+    a.fill("center", 98.5)
+    a.click("runBtn")
+    a.button("Stop IQ")
+    a.frames()
+    a.click("tabRecord")
+    with a.p.expect_download() as d:
+        a.click("csvBtn")
+    a.click("modeIq")
+    a.fill("center", 433.9)
+    a.p.locator("#detailsFile").set_input_files(d.value.path())
+    a.until("what it was made with", lambda: a.seen("details"))
+    assert a.text("detailsTitle") == "Attic" and "98.5" in a.text("detailsTable")
+    a.click("detailsUse")
+    assert a.p.input_value("#center") == "98.5"
+    a.click("pyBtn")
+    assert "CENTER = 98.5e6" in a.text("scriptText")
+    a.p.locator("#script [data-close]").click()
+
+
+@step
 def transmits_only_when_asked_and_stops(a: Page) -> None:
+    a.click("runBtn")                       # IQ is still running
+    a.button("Start IQ")
     a.click("transmitTab")
     assert a.p.locator("#txBtn").is_disabled()
     a.p.locator("#txEnable").check()

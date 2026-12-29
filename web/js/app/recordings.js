@@ -4,6 +4,7 @@ import { fmtHz, fmtHzExact } from '../sa.js';
 import { canvasPng, csvBlob, download, stamp } from '../ui/export.js';
 import { describeHealth } from '../ui/health.js';
 import { sigmfArchive } from '../ui/sigmf.js';
+import { detailsNow, detailsOf, save, withDetails } from './experiment.js';
 import { con, panes, recorder } from './parts.js';
 import { renderAll } from './plots.js';
 import { run, setSelect, setTab, updateRbw } from './session.js';
@@ -45,7 +46,9 @@ export async function loadRecordings() {
       const li = document.createElement('li'), text = document.createElement('div'), name = document.createElement('b'), what = document.createElement('span'), b = document.createElement('button');
       name.textContent = name.title = r.name; what.textContent = r.problem || `${fmtHzExact(r.center)} · ${fmtHz(r.sample_rate)} · ${r.seconds} s · ${mb(r.bytes)}`;
       b.type = 'button'; b.className = 'btn small'; b.textContent = 'Play'; b.disabled = !!r.problem; b.addEventListener('click', () => playRecording(r.name));
-      text.append(name, what); li.append(text, b); return li;
+      if (r.title) { name.textContent = r.title; what.textContent = `${r.name} · ${what.textContent}`; }
+      const how = document.createElement('button'); how.type = 'button'; how.className = 'btn small'; how.textContent = 'Settings'; how.title = 'What it was made with'; how.hidden = !r.details; how.addEventListener('click', () => detailsOf(r.name));
+      text.append(name, what); li.append(text, how, b); return li;
     }));
   } catch (e) { $('recListNote').textContent = e.message; }
 }
@@ -72,7 +75,7 @@ export async function startRec() {
   if (kind === 'frames') { state.saved = null; recorder.clear(); recorder.start(); con.dim('recording spectrum frames on this page'); refreshSessionUi(); return; }
   const h = state.health && describeHealth(state.health);
   if (h && h.level !== 'ok') con.err(`recording, but: ${h.title.toLowerCase()}. ${h.text}`);
-  try { await rf.recordStart(+$('recMax').value); state.saved = null; refreshRecBar(); } catch (e) { fault(e.message); }
+  try { await rf.recordStart(withDetails({ max_seconds: +$('recMax').value })); state.saved = null; refreshRecBar(); } catch (e) { fault(e.message); }
 }
 export function stopFrames() {
   if (!recorder.on) return;
@@ -87,7 +90,7 @@ export async function stopRec() {
 const MAX_DOWNLOAD = 2e9;
 async function downloadRec() {
   const saved = state.saved, rf = state.rf; if (!saved) return;
-  if (saved.kind === 'frames') { download(`hackrf-frames-${stamp()}.csv`, recorder.sweepsCsv()); saved.done = true; refreshRecBar(); return; }
+  if (saved.kind === 'frames') { save(`hackrf-frames-${stamp()}.csv`, recorder.sweepsCsv()); saved.done = true; refreshRecBar(); return; }
   try {
     state.fetching = 'reading the recording…'; refreshRecBar();
     const { name, bytes, meta, path } = await rf.recordMeta();
@@ -116,12 +119,12 @@ export function wire() {
   $('playStop').addEventListener('click', () => state.rf?.stop().catch(e => con.err(e.message)));
   $('playPos').addEventListener('input', () => { state.seeking = true; $('playAt').textContent = `${(+$('playPos').value).toFixed(1)} s`; });
   $('playPos').addEventListener('change', async () => { const r = state.session.settings.replay; state.seeking = false; if (r) await playRecording(r.name, Math.min(+$('playPos').value, r.seconds - 0.01)); });
-  $('csvBtn').addEventListener('click', () => download(`hackrf-${state.sweep.mode}-${stamp()}.csv`, csvBlob(state.sweep)));
-  $('pngBtn').addEventListener('click', () => { lookAt('plots'); renderAll(); canvasPng(panes.panes.map(p => p.canvas), `hackrf-${stamp()}.png`); });
-  $('iqCsvBtn').addEventListener('click', () => { const s = state.snap; if (!s) return; const rows = [`# hackrf-web IQ snapshot: center_hz=${s.center} sample_rate=${s.sample_rate} count=${s.count} int8`, 'i,q']; for (let i = 0; i < s.count; i++) rows.push(`${s.iq[2 * i]},${s.iq[2 * i + 1]}`); download(`hackrf-iq-${stamp()}.csv`, new Blob([rows.join('\n') + '\n'], { type: 'text/csv' })); });
-  $('recWfBtn').addEventListener('click', () => download(`hackrf-waterfall-${stamp()}.csv`, recorder.waterfallCsv()));
-  $('recSweepsBtn').addEventListener('click', () => download(`hackrf-frames-${stamp()}.csv`, recorder.sweepsCsv()));
-  $('recJsonBtn').addEventListener('click', () => download(`hackrf-recording-${stamp()}.json`, recorder.jsonBlob({ version: APP_VERSION, hello: state.hello, settings: state.session.settings })));
+  $('csvBtn').addEventListener('click', () => save(`hackrf-${state.sweep.mode}-${stamp()}.csv`, csvBlob(state.sweep)));
+  $('pngBtn').addEventListener('click', () => { lookAt('plots'); renderAll(); canvasPng(panes.panes.map(p => p.canvas)).then(b => save(`hackrf-${stamp()}.png`, b)); });
+  $('iqCsvBtn').addEventListener('click', () => { const s = state.snap; if (!s) return; const rows = [`# hackrf-web IQ snapshot: center_hz=${s.center} sample_rate=${s.sample_rate} count=${s.count} int8`, 'i,q']; for (let i = 0; i < s.count; i++) rows.push(`${s.iq[2 * i]},${s.iq[2 * i + 1]}`); save(`hackrf-iq-${stamp()}.csv`, new Blob([rows.join('\n') + '\n'], { type: 'text/csv' })); });
+  $('recWfBtn').addEventListener('click', () => save(`hackrf-waterfall-${stamp()}.csv`, recorder.waterfallCsv()));
+  $('recSweepsBtn').addEventListener('click', () => save(`hackrf-frames-${stamp()}.csv`, recorder.sweepsCsv()));
+  $('recJsonBtn').addEventListener('click', () => download(`hackrf-recording-${stamp()}.json`, recorder.jsonBlob({ version: APP_VERSION, hello: state.hello, settings: state.session.settings, details: detailsNow() })));
   $('recClearBtn').addEventListener('click', () => { if (confirm('Discard the recorded frames?')) { recorder.clear(); if (state.saved?.kind === 'frames') state.saved = null; refreshRec(); } });
   window.addEventListener('beforeunload', e => { if (unsavedFrames()) { e.preventDefault(); e.returnValue = ''; } });
 }

@@ -184,6 +184,30 @@ uv run hackrf-web</pre>
       <label class="row check"><input type="checkbox" name="remember"> <span>Start with the fields as I left them</span></label>
     </section>
     <section class="card">
+      <h3>Experiment</h3>
+      <p>What you are doing and what is connected. It goes into every file you make, with all the settings, so that you can do it again.</p>
+      <div class="field"><label for="exp-name">Name</label><input type="text" id="exp-name" data-exp="name" maxlength="200" placeholder="e.g. Attic antenna, evening" style="width:100%"></div>
+      <div class="field"><label for="exp-notes">Notes</label><textarea id="exp-notes" data-exp="notes" rows="2" maxlength="4000"></textarea></div>
+      <div class="two-col"><div class="field"><label for="exp-antenna">Antenna</label><input type="text" id="exp-antenna" data-exp="antenna" maxlength="200" style="width:100%"></div><div class="field"><label for="exp-attenuator">Attenuator (dB)</label><input type="text" id="exp-attenuator" data-exp="attenuator" maxlength="200" style="width:100%"></div><div class="field"><label for="exp-cable">Cable and adapters</label><input type="text" id="exp-cable" data-exp="cable" maxlength="200" style="width:100%"></div><div class="field"><label for="exp-other">Filter, amplifier, other</label><input type="text" id="exp-other" data-exp="other" maxlength="200" style="width:100%"></div></div>
+      <label class="row check"><input type="checkbox" name="details"> <span>Write this and all settings into recordings, WAVs, logs, CSVs and pictures</span></label>
+      <label class="row check"><input type="checkbox" name="detailsSerial"> <span>With the board's serial number</span></label>
+      <div class="tools" style="margin-top:12px"><button type="button" class="btn small" id="detailsOpen">Settings from a file…</button></div>
+      <input type="file" id="detailsFile" hidden>
+      <p class="hint">Choose any of those files to see what it was made with and what is different now, and to set everything the same again.</p>
+    </section>
+    <section class="card">
+      <h3>Accuracy</h3>
+      <div class="field"><label for="ppm">Clock correction (ppm)</label><input type="number" id="ppm" min="-100" max="100" step="0.1" value="0" style="width:100%"></div>
+      <p class="hint">A HackRF can be off by 20 millionths, which is 2 kHz at 100 MHz and 48 kHz at 2.4 GHz. Measure it on a signal whose frequency you know:</p>
+      <div class="name"><input type="number" id="clockFreq" min="1" max="6000" step="any" placeholder="MHz" aria-label="Its true frequency in MHz"><select id="clockKind" aria-label="Kind of signal"><option value="fm">FM radio station</option><option value="carrier">steady carrier</option></select><button type="button" class="btn" id="clockBtn">Measure</button></div>
+      <p class="hint" id="clockText" role="status"></p>
+      <div class="tools"><button type="button" class="btn small" id="clockUse" hidden>Correct for it</button></div>
+      <div class="field"><label for="calDbm">Level of a known carrier (dBm)</label><div class="name"><input type="number" id="calDbm" min="-150" max="20" step="any" placeholder="e.g. -50"><button type="button" class="btn" id="calBtn" title="In IQ mode, with marker 1 on it">Marker 1 is that strong</button></div></div>
+      <p class="hint" id="calText" role="status"></p>
+      <label class="row check"><input type="checkbox" name="dbm" id="dbmBox"> <span>Show IQ levels in dBm</span></label>
+      <div class="tools"><button type="button" class="btn small" id="calDrop" hidden>Forget it</button></div>
+    </section>
+    <section class="card">
       <h3>Look</h3>
       <div class="field"><span class="label">Page</span><div class="radios stack"><label><input type="radio" name="look" value=""> <span>Like this computer</span></label><label><input type="radio" name="look" value="light"> <span>Light</span></label><label><input type="radio" name="look" value="dark"> <span>Dark</span></label></div></div>
       <div class="field"><span class="label">Trace colours</span><div class="radios stack"><label><input type="radio" name="traces" value="instrument"> <span>Instrument (yellow, magenta max, cyan min / Q)</span></label><label><input type="radio" name="traces" value="blueamber"> <span>Blue / amber / green</span></label></div></div>
@@ -316,6 +340,7 @@ uv run hackrf-web</pre>
             <button type="button" class="btn" id="tabRecord" aria-pressed="false" title="Record, play a recording, and export what is on screen">Recording</button>
           </div>
           <span class="hint" id="runStat"></span>
+          <button type="button" class="btn small" id="pyBtn" title="This job as a Python script for hackrfpy and sdr_dsp">Python</button>
           <button type="button" class="btn" id="applyBtn" hidden>Apply changes</button>
           <button type="submit" class="btn primary" id="runBtn" disabled>Connect first</button>
         </div>
@@ -333,6 +358,8 @@ uv run hackrf-web</pre>
           <div class="group" id="iqMore" hidden>
             <div class="field"><label for="fftSize">FFT size</label><select id="fftSize"></select></div>
             <div class="field"><label for="avgN">Average</label><select id="avgN"><option value="1">1 (none)</option><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option><option value="16">16</option></select></div>
+            <div class="field"><label for="windowSel" title="What the FFT does with the edges of each piece">Window</label><select id="windowSel"><option value="hann" selected>Hann</option><option value="hamming">Hamming</option><option value="blackman">Blackman</option><option value="rect">none</option></select></div>
+            <div class="field"><label for="filterSel" title="The board's own analog filter, before the converter">Filter</label><select id="filterSel"><option value="" selected>auto</option><option value="1750000">1.75 MHz</option><option value="2500000">2.5 MHz</option><option value="3500000">3.5 MHz</option><option value="5000000">5 MHz</option><option value="5500000">5.5 MHz</option><option value="6000000">6 MHz</option><option value="7000000">7 MHz</option><option value="8000000">8 MHz</option><option value="9000000">9 MHz</option><option value="10000000">10 MHz</option><option value="12000000">12 MHz</option><option value="14000000">14 MHz</option><option value="15000000">15 MHz</option><option value="20000000">20 MHz</option><option value="24000000">24 MHz</option><option value="28000000">28 MHz</option></select></div>
             <label class="row check" title="Takes the offset in the centre out of the plots. Recordings keep it."><input type="checkbox" id="dcBox"> <span>Hide the DC spike</span></label>
             <p class="hint" id="rbwHint"></p>
           </div>
@@ -386,7 +413,7 @@ uv run hackrf-web</pre>
               <span class="label group">Your recordings</span>
               <p class="hint" id="recListNote">Connect to see them.</p>
               <ul class="reclist" id="recList"></ul>
-              <div class="tools"><button class="btn small" id="recRefresh" type="button" disabled>Look again</button></div>
+              <div class="tools"><button class="btn small" id="recRefresh" type="button" disabled>Look again</button><button type="button" class="btn small" id="detailsOpen2" title="Any file from this page or its recordings folder">Settings from a file…</button></div>
             </section>
             <section>
               <span class="label group">Recorded in IQ mode</span>
@@ -511,6 +538,22 @@ uv run hackrf-web</pre>
     </section>
   </main>
 </div>
+
+<dialog id="details" aria-labelledby="detailsTitle">
+  <h3 id="detailsTitle"></h3>
+  <p class="hint" id="detailsWhen"></p>
+  <p id="detailsNotes"></p>
+  <p id="detailsSame"></p>
+  <table class="markers diff" id="detailsTable"><thead><tr><th>Different</th><th>In the file</th><th>Now</th></tr></thead><tbody></tbody></table>
+  <p class="hint err" id="detailsAmp"></p>
+  <div class="tools"><button type="button" class="btn primary" id="detailsUse">Use its settings</button><button type="button" class="btn" data-close>Close</button></div>
+</dialog>
+<dialog id="script" aria-labelledby="scriptName">
+  <h3 id="scriptName"></h3>
+  <p class="hint">What this tab is set to, as a script. Disconnect here before you run it. <b>About</b> says how.</p>
+  <pre class="code" id="scriptText" tabindex="0"></pre>
+  <div class="tools"><button type="button" class="btn primary" id="scriptSave">Download</button><button type="button" class="btn" id="scriptCopy">Copy</button><button type="button" class="btn" data-close>Close</button></div>
+</dialog>
 
 <footer id="footer">
   hackrf-web <span id="appVersion"></span> · Last updated <time id="updated" datetime="2026-10-17">2026-10-17</time> · <a href="https://github.com/LC-Linkous/hackrf-web/blob/main/LICENSE">GPL-2.0</a> · Maintained by <a href="https://github.com/LC-Linkous">LC Linkous</a> · Not affiliated with Great Scott Gadgets

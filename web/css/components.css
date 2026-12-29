@@ -77,3 +77,8 @@ code { font-family: var(--mono); font-size: .9em; background: var(--screen); bor
 .badge { display: inline-block; font-size: .8rem; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--edge); color: var(--ink-2); background: var(--screen); }
 .badge.ok { border-color: var(--ok); color: var(--ok); } .badge.warn { border-color: var(--warn); color: var(--warn); }
 .hint.err { color: var(--err); }
+textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--field); font: inherit; color: inherit; resize: vertical; }
+dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 18px 20px; overflow: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--edge); border-radius: 10px; box-shadow: 0 12px 48px rgb(0 0 0 / .4); }
+dialog::backdrop { background: rgb(0 0 0 / .45); } dialog h3 { margin: 0 0 4px; } dialog .tools { margin-top: 14px; } dialog p { white-space: pre-line; overflow-wrap: anywhere; }
+dialog pre.code { max-height: 55vh; overflow: auto; margin: 10px 0 0; white-space: pre; }
+table.diff th, table.diff td { text-align: left; white-space: normal; overflow-wrap: anywhere; padding-right: 14px; } table.diff { margin-top: 10px; }

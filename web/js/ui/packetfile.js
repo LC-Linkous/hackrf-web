@@ -61,7 +61,7 @@ export async function readPackets(source, keep, onProgress = () => {}) {
     let head = start ? new TextDecoder().decode(await source.read(0, Math.min(4096, source.bytes))) : text; head = csvRows(head.slice(0, head.indexOf('\n') + 1 || undefined).replace(/^\uFEFF/, ''))[0] || [];
     if (!head.includes('time_utc') || !head.includes('freq_hz') || !head.includes('level_dbfs')) throw new Error('that is not a list of packets: a log of the Monitor or an export from this page has the columns time_utc, freq_hz and level_dbfs');
     const rows = csvRows(start ? text.slice(firstRow(text)) : text.slice(text.indexOf('\n') + 1 || text.length)); records = [];
-    for (const r of rows) if (r.length === head.length) records.push(Object.fromEntries(head.map((k, i) => [k, r[i]]))); else if (r.length > 1) odd++;
+    for (const r of rows) if (r.length === head.length) records.push(Object.fromEntries(head.map((k, i) => [k, r[i]]))); else if (r.length > 1 && !r[0].startsWith('#')) odd++;
   }
   const packets = []; for (const r of records) { const p = toPacket(r, usual); if (p) packets.push(p); else odd++; }
   packets.sort((a, b) => a[1].t - b[1].t); const all = packets.length; if (all > keep) packets.splice(0, all - keep);

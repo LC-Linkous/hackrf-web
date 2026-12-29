@@ -1,13 +1,15 @@
 // configs.js — the page's setup as one object: to keep under a name, to save as a file, to load again.
 // SPDX-License-Identifier: GPL-2.0-only
 
+import { OWN } from './settings.js';
+
 const KEY = 'hackrf-web.configs', LAST = 'hackrf-web.last', FORMAT = 'hackrf-web-config', MOST = 50;
 /**
  * The fields that belong to a setup, in the order they have to be filled in: what to look for
  * decides which channels there are. Left out on purpose: everything that transmits, the RF
  * amplifier, and showing what pagers say. Those are for a person to switch on.
  */
-export const FIELDS = ['fMin', 'fMax', 'binWidth', 'center', 'sampleRate', 'fftSize', 'avgN', 'dcBox', 'lna', 'vga',
+export const FIELDS = ['fMin', 'fMax', 'binWidth', 'center', 'sampleRate', 'fftSize', 'avgN', 'windowSel', 'filterSel', 'dcBox', 'lna', 'vga',
   'decodeSel', 'monChannel', 'monFreq', 'loraWidth', 'above', 'gapMs', 'monMin', 'monMax', 'packetView',
   'listenFreq', 'listenMode', 'squelch', 'volume', 'scanMin', 'scanMax', 'scanStep', 'stay', 'saveSecs', 'recMax', 'standOut', 'onlyNew', 'hideSaved'];
 
@@ -21,7 +23,7 @@ export function putField(el, v) {
   if (v !== '' && ((el.min !== '' && +v < +el.min) || (el.max !== '' && +v > +el.max))) return false;
   el.value = v; return true;
 }
-export const make = (settings, fields, windows, app) => { const { bridgeAddr, ...rest } = settings; return { format: FORMAT, version: 1, app, saved: new Date().toISOString(), settings: rest, fields, windows }; };
+export const make = (settings, fields, windows, app) => { const rest = Object.fromEntries(Object.entries(settings).filter(([k]) => !OWN.includes(k))); return { format: FORMAT, version: 1, app, saved: new Date().toISOString(), settings: rest, fields, windows }; };
 /** A file someone chose → its config, or an error that says what is wrong. */
 export function parse(text) {
   let c; try { c = JSON.parse(text); } catch { throw new Error('That file is not JSON.'); }

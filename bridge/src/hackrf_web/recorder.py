@@ -17,8 +17,9 @@ from .files import create
 
 
 class Recorder:
-    def __init__(self, folder: str, settings: dict[str, Any], max_seconds: float) -> None:
-        self.settings = dict(settings)
+    def __init__(self, folder: str, settings: dict[str, Any], max_seconds: float,
+                 extra: dict[str, Any] | None = None) -> None:
+        self.settings, self.extra = dict(settings), extra or {}
         self.sample_rate = float(settings["sample_rate"])
         self.max_seconds = max_seconds
         self.samples = 0
@@ -59,7 +60,7 @@ class Recorder:
         s = self.settings
         write_sigmf_meta(self.path, s["center"], self.sample_rate, lna=s["lna"], vga=s["vga"],
                          amp=s["amp"], start_time=self.start_time,
-                         extra={"hackrf-web:bridge": True,
+                         extra={"hackrf-web:bridge": True, **self.extra,
                                 **{f"hackrf-web:{k}": v for k, v in extra.items()}})
 
     def read_sidecar(self) -> Any:

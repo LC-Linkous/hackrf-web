@@ -42,6 +42,7 @@ const G = ['lna', 'vga', 'amp'], same = (a, b) => (a ?? null) === (b ?? null);
 /** Why a frame can't be compared with a baseline, or ''. */
 export function mismatch(base, sw) {
   if (base.mode !== sw.mode) return `It is from ${base.mode === 'iq' ? 'IQ mode' : 'a scan'}`;
+  if (base.unit && base.unit !== sw.unit) return `Its levels are in ${base.unit}`;
   if (Math.abs(base.binWidth / sw.binWidth - 1) > 0.01) return 'Its bin width is different';
   const s = sw.settings || {}; if (!G.every(k => same(base.gains[k], s[k]))) return 'Its gains are different';
   if (base.mode === 'iq' && !same(base.avg, s.avg)) return 'Its averaging is different';

@@ -7,6 +7,7 @@ import { download, stamp } from '../ui/export.js';
 import { MONITORS } from '../ui/monitors.js';
 import { cleanList, own as ownRound } from '../ui/rounds.js';
 import { FLOORS, TOPS, WATERFALLS, adopt, fillOptions, initSettingsPanel, resetSettings, save as saveSettings, settings } from '../ui/settings.js';
+import { showGains } from './cards.js';
 import { fillKeep, fillRanges, fillSound, fillStations, retune, tuningStep } from './listening.js';
 import { chooseDecode, fillChannels, filterPackets, showPacketTools, startMonitor } from './monitoring.js';
 import { bursts, db, explorer, panes, refreshDock, stations } from './parts.js';
@@ -22,6 +23,7 @@ function settingChanged(key) {
   if (key === 'autoSnapshot') refreshSessionUi();
   if (key === 'region') { fillRanges(); retune(); if (MONITORS[$('decodeSel').value].rate) chooseDecode(); }
   if (key === 'keepPackets') { db.keep = settings.keepPackets; explorer.later(); }
+  if (key === 'dbm') chart.dirty = true;
   if (key === 'keepSound') { fillKeep(); retune(); }
   if (key === 'packetLog' && state.monitor.on) startMonitor();
   if (key === 'remember' && !settings.remember) configs.last.drop();
@@ -30,8 +32,8 @@ function settingChanged(key) {
 }
 const refreshPrefs = initSettingsPanel($('settingsForm'), settingChanged);
 const configNow = () => configs.make(settings, configs.readFields($), { ...panes.state(), packets: explorer.state(), stations: stations.list, round: { which: $('roundSel').value, own: ownRound.get() } }, APP_VERSION);
-/** Everything a setup says, as far as it makes sense here. What runs goes on; Apply changes appears. */
-export function useConfig(c) {
+/** The fields of the tabs and the settings that change a result. → the ones that don't fit here. */
+export function useFields(c) {
   adopt(c.settings); refreshPrefs(); fillKeep(); state.lut = buildLut(settings.palette); state.pixels = buildPixels(settings.palette); fillRanges();
   const odd = []; let looked = false;
   for (const id of configs.FIELDS) {
@@ -41,7 +43,13 @@ export function useConfig(c) {
     if (id === 'decodeSel') { looked = true; fillChannels(); }
   }
   $('presetSel').value = ''; $('rangeSel').value = ''; tuningStep(); $('volume').dispatchEvent(new Event('input')); settings.squelch = +$('squelch').value; saveSettings();
-  bursts.view = $('packetView').value; if (looked) { bursts.show($('decodeSel').value); showPacketTools(); filterPackets(); } panes.restore(c.windows); explorer.restore(c.windows.packets);
+  bursts.view = $('packetView').value; if (looked) { bursts.show($('decodeSel').value); showPacketTools(); filterPackets(); }
+  settingChanged(''); updateRbw(); showGains(); refreshSessionUi(); refreshDock(); return odd;
+}
+/** Everything a setup says, as far as it makes sense here. What runs goes on; Apply changes appears. */
+export function useConfig(c) {
+  const odd = useFields(c);
+  panes.restore(c.windows); explorer.restore(c.windows.packets);
   stopRound(); stations.merge(c.windows.stations); if (Array.isArray(c.windows.round?.own)) ownRound.put(cleanList(c.windows.round.own)); fillRounds(); $('roundSel').value = c.windows.round?.which ?? ''; if ($('roundSel').selectedIndex < 0) $('roundSel').value = ''; drawRound(); fillStations(); refreshDock();
   showTheme(); settingChanged('keepPackets'); settingChanged(''); updateRbw(); refreshSessionUi(); refreshDock(); if (state.monitor.on) startMonitor(); else retune();
   return odd;

@@ -19,7 +19,7 @@ import { con, dock, panes, recorder, signals } from './parts.js';
 import { tuneTo } from './session.js';
 import { $, chart, replaying, state } from './state.js';
 
-function sameGrid(a, b) { return a && b && a.pts === b.pts && a.start === b.start && a.stop === b.stop; }
+function sameGrid(a, b) { return a && b && a.pts === b.pts && a.start === b.start && a.stop === b.stop && a.unit === b.unit; }
 function resetLayers() { state.layers = { max: null, min: null, avg: null }; state.avgN = 0; }
 export function clearTrace() { if (state.taking) stopTaking('It was stopped, so there is no baseline.'); state.fpsWin = []; state.sweepShown = false; state.sweep = null; state.history = []; resetLayers(); state.snap = null; chart.dirty = true; }
 export function acceptSweep(sw) {

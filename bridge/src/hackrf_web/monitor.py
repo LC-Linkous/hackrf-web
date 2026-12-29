@@ -148,6 +148,7 @@ class Monitor:
                  folder: str, tell: Callable[[str, dict[str, Any]], None],
                  fail: Callable[[Exception], None],
                  before: tuple[Seen, PacketLog | None] | None = None,
+                 details: dict[str, Any] | None = None,
                  clock: Callable[[], float] = time.time) -> None:
         self.want, self.total, self._rate = want, 0, rate
         self._tell, self._t0 = tell, clock()
@@ -158,7 +159,7 @@ class Monitor:
         self._handled = 0                           # blocks it was given
         self._waiting: list[dict[str, Any]] = []
         self._seen, old = before or (Seen(want["decode"]), None)
-        self.log = PacketLog(folder, want["decode"], old) if want["log"] else None
+        self.log = PacketLog(folder, want["decode"], old, details) if want["log"] else None
         self._to_log: list[dict[str, Any]] = []
         self._told = time.monotonic()
         self.worker = BlockWorker("monitor", rate, self._block, fail)

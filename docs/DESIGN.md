@@ -61,6 +61,8 @@ bridge/                    the Python package (uv sync; not on PyPI)
     decode/                one file for each kind, and rds.py for station names
     channel.py             cuts one channel out of the span
     files.py               new files that never replace an old one
+    details.py             what a file was made with, kept in the file
+    measure.py             how far a known signal is from where it should be
     worker.py              threads for work that must not hold up the board
     replay.py              the recordings folder, and playing from it
     recorder.py            .iq files and their SigMF sidecars
@@ -199,6 +201,14 @@ frame, about 12 times a second, and never because the mouse moved. The line unde
 its text are elements that lie over the canvas. The waterfall keeps its picture as a ring of lines
 and paints only new ones. All of this runs on the same computer as the bridge, so what the page
 wastes, the sound pays for.
+
+**The clock** is corrected in `session.py` and nowhere else. Above it, on the page, in files and in
+the decoders, a frequency is always the true one.
+
+**Details** (`details.py`, `ui/details.js`) are the page's form, as in a setup, and what the bridge
+really used. They go into the file itself where the format has a place for it. `ui/pyscript.js`
+writes the Python scripts; `test_scripts.py` lets node write each kind and runs it against the
+simulated board.
 
 **Setups** (`ui/configs.js`) are a list of field ids. A new field on a tab belongs in it, unless
 it transmits, can damage something or uncovers what is private.

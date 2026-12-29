@@ -47,13 +47,13 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: uv run mypy
 
+      - uses: actions/setup-node@v4     # some of the bridge's tests run the page's code
+        with:
+          node-version: '22'
+
       - name: Tests
         # Includes the layering contract (tests/test_layering.py).
         run: uv run pytest -ra
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
 
       - name: Page tests
         run: node --test ../tests/page.test.mjs

@@ -30,8 +30,12 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
   a baseline.
 - **Recordings:** record, stop and download at the top of the page. Play a recording in every
   view, without a board, from the page or with `--replay`.
+- **Doing it again:** what an experiment is about, what is connected and every setting go into
+  each file, and can be read back from it. The board's clock can be measured and corrected,
+  levels shown in dBm, and any job saved as a Python script for hackrfpy and sdr_dsp.
 - **IQ mode:** says whether the level is right, finds good gains by itself, and can hide the DC
-  spike. 17 sample rates.
+  spike. 17 sample rates, 4 FFT windows, and the board's
+  analog filter by hand.
 - **The page:** one card with a tab for each job, small cards for frequency, gain, level and
   reception that are always in view (or hidden), 21 band presets, names of bands over the
   spectrum, plots as tall as you like, a waterfall that goes back up to an hour, light and

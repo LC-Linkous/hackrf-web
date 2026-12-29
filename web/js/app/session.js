@@ -26,14 +26,15 @@ function gains() { return { lna: +$('lna').value, vga: +$('vga').value, amp: $('
 /** The person stopped it before it had begun: not a fault. */
 export const cancelled = e => /was stopped as it was starting/.test(e.message);
 /** Everything a start would use, checked. */
-function formParams() {
+export function formParams() {
   const num = (id, what) => { const v = parseFloat($(id).value) * 1e6; if (!(v >= LIMITS.freqMin && v <= LIMITS.freqMax)) throw new Error(`${what} must be ${fmtHzExact(LIMITS.freqMin)} to ${fmtHzExact(LIMITS.freqMax)}.`); return v; };
-  if (state.form === 'iq') return { center: num('center', 'Centre'), sample_rate: +$('sampleRate').value, fft_size: +$('fftSize').value, avg: +$('avgN').value, dc: $('dcBox').checked, ...gains() };
+  if (state.form === 'iq') return { center: num('center', 'Centre'), sample_rate: +$('sampleRate').value, fft_size: +$('fftSize').value, avg: +$('avgN').value, dc: $('dcBox').checked, window: $('windowSel').value, baseband_bw: +$('filterSel').value || null, ...gains() };
   const f_min = num('fMin', 'Start'), f_max = num('fMax', 'Stop'); if (!(f_min < f_max)) throw new Error('Start must be below Stop.');
   return { f_min, f_max, bin_width: $('binWidth').value ? +$('binWidth').value : null, ...gains() };
 }
-const FORM = { sweep: ['fMin', 'fMax', 'binWidth', 'lna', 'vga'], iq: ['center', 'sampleRate', 'fftSize', 'avgN', 'lna', 'vga'] };
-export const formKey = () => [state.form, ...FORM[state.form].map(id => +$(id).value), $('amp').checked].join();
+const FORM = { sweep: ['fMin', 'fMax', 'binWidth', 'lna', 'vga'], iq: ['center', 'sampleRate', 'fftSize', 'avgN', 'windowSel', 'filterSel', 'lna', 'vga'] };
+/** ppm: the clock correction it runs with. */
+export const formKey = (ppm = settings.ppm) => [state.form, ...FORM[state.form].map(id => { const v = $(id).value; return Number.isNaN(+v) ? v : +v; }), $('amp').checked, ppm].join();
 /** Which mode is needed now. The tab follows, unless it already uses that mode. */
 export function setForm(mode) { state.form = mode; if (state.tab !== 'rec' && (state.tab === 'sweep') !== (mode === 'sweep')) state.tab = mode; refreshSessionUi(); }
 export function setTab(tab) { state.tab = tab; if (tab !== 'rec') state.form = tab === 'sweep' ? 'sweep' : 'iq'; refreshSessionUi(); }
@@ -53,7 +54,7 @@ export async function run(restart, auto_gain = false, play = null, watchOn = tru
     state.busy = 'starting'; refreshSessionUi();
     if (state.session.state !== 'idle') await rf.stop();
     state.applied = key; state.gainNote = '';
-    const { settings: got } = await (p.center ? rf.startIq({ ...p, auto_gain, ...play }) : rf.startSweep(p));
+    const { settings: got } = await (p.center ? rf.startIq({ ...p, ppm: settings.ppm, auto_gain, ...play }) : rf.startSweep({ ...p, ppm: settings.ppm }));
     if (got?.replay) joinSession();
     if (got?.auto_gain) {
       state.gainNote = describeAutoGain(got.auto_gain, got.amp);
@@ -79,10 +80,10 @@ async function switchDc() {
 export function joinSession() {
   const { state: mode, settings: g } = state.session; setForm(mode);
   const set = (id, v) => { if (v == null) return; if ($(id).tagName === 'SELECT') setSelect(id, v); else $(id).value = String(v); };
-  if (mode === 'iq') { set('center', g.center / 1e6); set('sampleRate', g.sample_rate); set('fftSize', g.fft_size); set('avgN', g.avg); }
+  if (mode === 'iq') { set('center', g.center / 1e6); set('sampleRate', g.sample_rate); set('fftSize', g.fft_size); set('avgN', g.avg); $('windowSel').value = g.window || 'hann'; $('filterSel').value = g.filter || ''; }
   else { set('fMin', g.f_min / 1e6); set('fMax', g.f_max / 1e6); set('binWidth', g.bin_width); }
   set('lna', g.lna); set('vga', g.vga); $('amp').checked = !!g.amp; $('presetSel').value = '';
-  showGains(); updateRbw(); state.applied = formKey();
+  showGains(); updateRbw(); state.applied = formKey(g.replay ? undefined : g.ppm ?? 0);
 }
 export async function takeSnapshot(auto) {
   const rf = state.rf; if (!rf || state.session.state !== 'iq' || (auto && state.busy)) return;
@@ -93,7 +94,8 @@ export async function tuneTo(f) {
   $('center').value = (f / 1e6).toPrecision(8).replace(/\.?0+$/, '');
   $('presetSel').value = ''; setTab('iq'); await run(true);
 }
-export function updateRbw() { const sr = +$('sampleRate').value, n = +$('fftSize').value; $('rbwHint').textContent = `${sr > 10e6 ? 'Above 10 Msps many computers lose samples. ' : ''}RBW ≈ ${fmtHz(sr / n * 1.5)} (Hann) · span ${fmtHz(sr)} · ${fmtHz(sr / n)} per bin`; refreshRecBar(); }
+const NOISE = { hann: 1.5, hamming: 1.36, blackman: 1.73, rect: 1 };       // bins, as in the bridge's pipeline.py
+export function updateRbw() { const sr = +$('sampleRate').value, n = +$('fftSize').value, w = $('windowSel').value; $('rbwHint').textContent = `${sr > 10e6 ? 'Above 10 Msps many computers lose samples. ' : ''}RBW ≈ ${fmtHz(sr / n * NOISE[w])} (${$('windowSel').selectedOptions[0].text}) · span ${fmtHz(sr)} · ${fmtHz(sr / n)} per bin`; refreshRecBar(); }
 
 export function wire() {
   $('presetSel').innerHTML = '<option value="">—</option>' + [...new Set(PRESETS.map(p => p.group))].map(g => `<optgroup label="${g}">${PRESETS.filter(p => p.group === g).map(p => `<option value="${p.key}">${p.name}</option>`).join('')}</optgroup>`).join('');
@@ -101,7 +103,7 @@ export function wire() {
   $('presetSel').addEventListener('change', () => { const p = PRESETS.find(x => x.key === $('presetSel').value); if (!p) return; $('fMin').value = p.f_min / 1e6; $('fMax').value = p.f_max / 1e6; $('center').value = p.center / 1e6; $('sampleRate').value = String(p.sample_rate); $('binWidth').value = String(p.bin_width || 100e3); updateRbw(); refreshSessionUi(); });
   $('sampleRate').innerHTML = [['Recommended', r => r >= LIMITS.srWarnBelow && r <= 10e6], ['More at once, for fast computers', r => r > 10e6], ['Less work, but weaker filters', r => r < LIMITS.srWarnBelow]].map(([g, fits]) => `<optgroup label="${g}">${LIMITS.sampleRates.filter(fits).map(r => `<option value="${r}"${r === 8e6 ? ' selected' : ''}>${r / 1e6} MHz</option>`).join('')}</optgroup>`).join('');
   $('fftSize').innerHTML = LIMITS.fftSizes.map(n => `<option value="${n}"${n === 2048 ? ' selected' : ''}>${n}</option>`).join('');
-  ['sampleRate', 'fftSize', 'recMax'].forEach(id => $(id).addEventListener('change', updateRbw));
+  ['sampleRate', 'fftSize', 'windowSel', 'recMax'].forEach(id => $(id).addEventListener('change', updateRbw));
   updateRbw();
   $('setupForm').addEventListener('input', e => { if (['fMin', 'fMax', 'center'].includes(e.target.id)) $('presetSel').value = ''; refreshSessionUi(); });
   $('setupForm').addEventListener('submit', e => {            // the button, or Enter in a field

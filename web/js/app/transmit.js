@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import { LIMITS } from '../device/models.js';
 import { fmtHzExact } from '../sa.js';
+import { settings } from '../ui/settings.js';
 import { con } from './parts.js';
 import { cancelled } from './session.js';
 import { $, OLD_BRIDGE, state } from './state.js';
@@ -28,7 +29,7 @@ async function transmitTone() {
   if (!(freq >= LIMITS.freqMin && freq <= LIMITS.freqMax)) { $('txStatus').textContent = `Set a frequency from ${fmtHzExact(LIMITS.freqMin)} to ${fmtHzExact(LIMITS.freqMax)}.`; return; }
   if (!(duration > 0 && duration <= most)) { $('txStatus').textContent = `Set a duration of at most ${most} s.`; return; }
   if (!confirm(`Transmit a test tone?\n\n${fmtHzExact(freq)} for at most ${duration} s\nTX VGA ${txvga} dB, DAC amplitude ${amplitude}/127, amplifier ${amp ? 'ON (+14 dB)' : 'off'}\n\nMake sure the antenna port is connected to a dummy load or an antenna you are allowed to use on this frequency. The page cannot check either.`)) return;
-  try { $('txStatus').textContent = 'starting…'; await rf.txTone({ freq, duration, txvga, amplitude, amp }); state.mine = state.session.state !== 'idle'; }
+  try { $('txStatus').textContent = 'starting…'; await rf.txTone({ freq, duration, txvga, amplitude, amp, ppm: settings.ppm }); state.mine = state.session.state !== 'idle'; }
   catch (e) { if (cancelled(e)) $('txStatus').textContent = 'transmit ended'; else { fault(e.message); $('txStatus').textContent = `Transmit failed: ${e.message}`; } }
 }
 

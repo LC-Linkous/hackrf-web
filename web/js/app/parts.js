@@ -7,7 +7,7 @@ import { createBaselines } from '../ui/baselines.js';
 import { initConsole } from '../ui/console.js';
 import { initDock } from '../ui/dock.js';
 import { createExplorer } from '../ui/explorer.js';
-import { download, stamp } from '../ui/export.js';
+import { stamp } from '../ui/export.js';
 import { createFilters, createNames } from '../ui/labels.js';
 import { createDb } from '../ui/packetdb.js';
 import { createPackets, toPcap } from '../ui/packets.js';
@@ -21,6 +21,7 @@ import { createSigList } from '../ui/siglist.js';
 import { createSignals } from '../ui/signals.js';
 import { createStationList } from '../ui/stationlist.js';
 import { createStations } from '../ui/stations.js';
+import { save } from './experiment.js';
 import { connect, disconnect, sendManual } from './connection.js';
 import { signalActions } from './hunting.js';
 import { fillStations, playingStation, tuneStation } from './listening.js';
@@ -37,7 +38,7 @@ export const con = initConsole({ log: $('log'), form: $('sendForm'), input: $('s
 export const names = createNames(), db = createDb(names.get, true);
 export const bursts = createPackets({ table: $('burstsTable'), scroller: $('burstsPanel'), note: $('burstsNote') }, db, f => bandsAt(state.bands, settings.region, f)[0]?.name || '', f => addMarker(f), packetMenu);
 export const picture = createPicture({ canvas: $('pictureCanvas'), passSel: $('picturePass'), viewSel: $('pictureView'), turn: $('pictureTurn'), note: $('pictureNote'), save: $('pictureSave') });
-export const explorer = createExplorer($('explorer'), db, { download, stamp, menuFor, toPcap, filters: createFilters(), names,
+export const explorer = createExplorer($('explorer'), db, { download: save, stamp, menuFor, toPcap, filters: createFilters(), names,
   onName(kind, who, name) { db.label(kind, who, name); bursts.renamed(); },
   logs: { async list() { if (!state.rf || state.demo) throw new Error('Log files are listed while the bridge is connected'); try { return (await state.rf.logs()).logs; } catch (e) { throw new Error(/unknown method/.test(e.message) ? OLD_BRIDGE : e.message); } }, read: (name, at, n) => { if (!state.rf) throw new Error('the bridge is not connected'); return state.rf.logRead(name, at, n); } } });
 export const stations = createStations(), stationList = createStationList({ table: $('stationsTable'), note: $('stationsNote') }, stations, { listen: s => tuneStation(s), canListen: () => state.canListen, onChange: () => { fillStations(); refreshDock(); sigList.draw(true); } });

@@ -3,11 +3,12 @@
 import { LIMITS } from '../device/models.js';
 import { bandsAt } from '../plot/bands.js';
 import { nameOf as baseName } from '../ui/baselines.js';
-import { download, stamp } from '../ui/export.js';
+import { stamp } from '../ui/export.js';
 import { showMenu } from '../ui/menu.js';
 import { channelsOf, decodersAt } from '../ui/monitors.js';
 import { settings } from '../ui/settings.js';
 import { createTaking, isNew, mismatch, signalsCsv } from '../ui/signals.js';
+import { save } from './experiment.js';
 import { showGains } from './cards.js';
 import { WIDTH, listenAt, listenHere, saveStation } from './listening.js';
 import { decodeHere, decoderName } from './monitoring.js';
@@ -73,5 +74,5 @@ export function wire() {
   fillBaselines();
   $('standOut').addEventListener('change', () => sigList.draw(true));
   $('signalsClear').addEventListener('click', () => { signals.clear(); state.pointed = null; refreshDock(); refreshBase(); sigList.draw(true); chart.dirty = true; });
-  $('signalsCsv').addEventListener('click', () => download(`hackrf-signals-${stamp()}.csv`, new Blob([signalsCsv(sigList.rows().map(s => ({ s, band: bandsAt(state.bands, settings.region, s.f)[0]?.name || '' })))], { type: 'text/csv' })));
+  $('signalsCsv').addEventListener('click', () => save(`hackrf-signals-${stamp()}.csv`, new Blob([signalsCsv(sigList.rows().map(s => ({ s, band: bandsAt(state.bands, settings.region, s.f)[0]?.name || '' })))], { type: 'text/csv' })));
 }

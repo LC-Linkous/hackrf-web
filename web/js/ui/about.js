@@ -50,6 +50,23 @@ function render(root, version) {
         step('Sort what the Monitor finds', soft('Type into ', b('Filter'), ': plain words search everything, and ', code('channel == 6 && level > -50'), ' compares. Or right-click a value in the list. The ', b('Packets'), ' tab beside ', b('Plots'), ' has more: boxes to tick, a timeline, and everything about one sender. Everything is also written to a file on your computer; its name is above the list.')),
         step('Record', soft(b('Record'), ' and ', b('Download'), ' are in the top bar. Everything you recorded is listed under ', b('Recording'), ', the last tab on the card: press ', b('Play'), ' to look at it, listen to it or decode it again, without the board. IQ mode gives raw samples as a ', code('.sigmf'), ' file; a scan gives the frames as a ', code('.csv'), '.'))),
 
+      h('h3', { id: 'about-repeat' }, 'Do it again later'),
+      soft('Under ', b('Settings'), ', ', b('Experiment'), ', write down what you are doing and what is connected. That, and every setting, goes into each recording, WAV, log, CSV and picture you make. ', b('Settings from a file…'), ' shows what any of them was made with, what is different now, and sets it all the same again.'),
+      soft(b('Accuracy'), ' has two corrections for your board: its clock, measured on a signal whose frequency you know, and levels in dBm, from a carrier whose strength you know.'),
+
+      h('h3', { id: 'about-python' }, 'Take it to Python'),
+      soft('The ', b('Python'), ' button on the card turns what the tab is set to into a short script. It uses the libraries this page is built on, ', a('https://github.com/LC-Linkous/hackRF_python', 'hackrfpy'), ' for the board and ', a('https://github.com/LC-Linkous/sdr_dsp_python', 'sdr_dsp'), ' for the signals, so you can go on from there: loop over frequencies, run it every night, or add your own analysis.'),
+      h('div.rows', {},
+        row(b('Scan'), 'Writes every pass to a CSV file and prints the strongest signal'),
+        row(b('IQ'), 'Records SigMF, then lists the noise floor and what stands out'),
+        row(b('Listen'), 'Records the channel and turns it into a WAV file, step by step'),
+        row(b('Monitor'), 'Prints bursts or decoded packets as JSON, one per line, with this project\'s own decoders')),
+      soft('Press Disconnect or end the bridge first, because only one program can use the board. Then:'),
+      pre('uv run hackrf-scan.py'),
+      soft('That is all: the script says at its top what it needs, and uv fetches it into a place of its own. If the HackRF tools are not on the PATH, say where they are first:'),
+      pre('$env:HACKRFPY_TOOLS_DIR = "C:\\hackrf-tools-windows"     # Windows PowerShell', 'export HACKRFPY_TOOLS_DIR=~/hackrf-tools               # Linux, macOS'),
+      soft('Frequencies, gains and times are at the top of the script, in capitals. Your notes and the clock correction are in it, too. For flowgraphs and very special work there is ', a('https://www.gnuradio.org/', 'GNU Radio'), ', which opens the same recordings.'),
+
       h('h3', { id: 'about-console' }, 'The console'),
       soft('At the bottom, beside Markers and Packets. It shows every call the page makes to the bridge, the replies, and what the bridge reports. It starts minimized, and a red number on it means that something went wrong since you last looked.'),
       soft('You can also call the bridge yourself. Type a method and, if it needs them, its settings as JSON:'),

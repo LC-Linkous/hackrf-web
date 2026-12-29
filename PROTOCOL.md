@@ -133,7 +133,7 @@ for 10 s is disconnected.
 
 | Mode | `unit` | Meaning |
 |---|---|---|
-| iq | `dBFS` | power per bin of a Hann-windowed FFT; a full-scale complex tone reads 0 |
+| iq | `dBFS` | power per bin of a windowed FFT; a full-scale complex tone reads 0 |
 | sweep | `dB(hackrf_sweep)` | what `hackrf_sweep` prints. Relative, depends on the gains, and not on the same scale as IQ mode |
 
 ## Calls
@@ -157,14 +157,19 @@ One session at a time; every change goes through `idle`.
 
 | Method | Params | Notes |
 |---|---|---|
-| `session.start` | `mode: "sweep"`, `f_min`, `f_max` (Hz, 1 MHz to 6 GHz; 88 and 108 MHz), `bin_width` (Hz, 2445 to 5 MHz; the tool's own), gains | One spectrum per complete pass. Edges move outward to whole MHz, and `hackrf_sweep` may cover more than asked: read `start` and `stop`. A pass with a part missing is counted in `dropped`, not shown |
-| `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `dc` (switch, off), `auto_gain` (switch, off), `file` and `from` (see [Playing a recording](#playing-a-recording)), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording |
+| `session.start` | `mode: "sweep"`, `f_min`, `f_max` (Hz, 1 MHz to 6 GHz; 88 and 108 MHz), `bin_width` (Hz, 2445 to 5 MHz; the tool's own), `ppm`, gains | One spectrum per complete pass. Edges move outward to whole MHz, and `hackrf_sweep` may cover more than asked: read `start` and `stop`. A pass with a part missing is counted in `dropped`, not shown |
+| `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `dc` (switch, off), `auto_gain` (switch, off), `window` (`"hann"`, `"hamming"`, `"blackman"`, `"rect"`; `"hann"`), `baseband_bw` (Hz, one of the board's filters, or `null` to fit the rate), `ppm`, `file` and `from` (see [Playing a recording](#playing-a-recording)), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording |
 | `session.stop` | none | Ends any session, including a tone. Forces it after 2 s |
 | `session.kill` | none | The same, without the 2 s |
 | `session.status` | none | `{ state, mode, settings, seq, fps, dropped, since, recording, audio, monitor, health, last_error }` |
 
 Gains are `lna` (0 to 40 dB; 32), `vga` (0 to 62 dB; 28) and `amp` (switch,
 off). They are snapped to the board's steps.
+
+`ppm` (-100 to 100; 0) is how many millionths the board's clock is too fast. Frequencies in calls
+and replies are always the true ones; the board is tuned so that they are. `hackrf_sweep` takes
+whole MHz only, so there `start` and `stop` are corrected instead. A recording that is played
+needs none.
 
 `session.start` replies `{ state, mode, settings }` once the first data has
 arrived, so a missing board is an error, not a start. `settings` always holds
@@ -210,10 +215,12 @@ means too little gain.
 |---|---|---|
 | `iq.dc` | `on` (switch, required) | DC removal on or off without a restart: `{ dc_removed }`. Each spectrum says whether it was on |
 | `iq.snapshot` | `count` (256 to 65536; 16384) | A binary frame with the newest samples, then the reply `{ "binary": true }` |
-| `record.start` | `max_seconds` (required, up to 3600) | Interleaved int8 in `<dir>/hackrf-<stamp>.iq` with a `.sigmf-meta` sidecar. Refused if the disk can't hold it |
+| `iq.offset` | `freq` (Hz, required), `kind` (`"fm"` a broadcast station, `"carrier"`; `"fm"`) | Listens for two seconds to a signal that should be at `freq`: `{ freq, offset, ppm }`. `offset` is how many Hz higher it shows up, `ppm` the clock correction that would make it right. Nothing is changed. It has to lie at least 150 kHz beside the centre; `bad_request` if there is no such signal |
+| `record.start` | `max_seconds` (required, up to 3600), [`details`](#details) | Interleaved int8 in `<dir>/hackrf-<stamp>.iq` with a `.sigmf-meta` sidecar. Refused if the disk can't hold it |
 | `record.stop` | none | `{ active: false, path, bytes, seconds }`, or only `{ active: false }` when there is none |
 | `record.status` | none | `{ active: true, path, bytes, seconds, max_seconds }`, or `{ active: false }` when there is none |
-| `record.list` | none | `{ folder, recordings: [{ name, t, bytes, center, sample_rate, seconds }] }`, newest first. One that can't be played has a `problem` instead |
+| `record.list` | none | `{ folder, recordings: [{ name, t, bytes, center, sample_rate, seconds, details, title }] }`, newest first. `details`: does it say what it was made with? `title` is the experiment's name. One that can't be played has a `problem` instead |
+| `record.details` | `name` (one of `record.list`) | `{ details }`: what that recording was made with, or `{}` |
 | `record.meta` | none | The last finished recording: `{ name, path, bytes, meta }`. `meta` is its SigMF sidecar |
 | `record.read` | `offset`, `length` (up to 4 MiB) | A `file` frame with that part of the same recording, then the reply `{ "binary": true }`. No other file can be read |
 | `log.list` | none | `{ folder, logs: [{ name, decode, t, bytes, writing }] }`: what the monitor wrote, see [the log](#monitor), newest first. `writing`: it is being written now |
@@ -223,6 +230,16 @@ Recordings hold the raw samples, before DC removal. The sidecar is written with
 the first samples and again at the end. Its `hackrf-web:session_overruns` says
 how often the board lost samples in that session; it is added when the session
 ends, because the board doesn't tell earlier.
+
+### details
+
+`record.start`, `audio.save` and `monitor.start` (with `log`) take `details`: an object of up to
+32,768 characters of JSON that says what the file is about. The bridge doesn't look into it, except
+for `experiment.name` and `experiment.notes`, which become a recording's `core:description`. It adds
+`used`: `{ session, signal, written, versions }`, the settings in use, a part of `health`, and which
+hackrf-web, hackrfpy and sdr-dsp. A recording has it in its sidecar as `hackrf-web:details`, a WAV
+as its comment (`ICMT`), and a log in a `.json` file of the same name. The page's own is
+`{ format: "hackrf-web-details", version: 1, experiment, board, setup, … }`.
 
 ### audio
 
@@ -235,7 +252,7 @@ spectrum and recordings are not affected.
 | `audio.scan` | `f_min`, `f_max`, `step` (Hz), or `freqs`: a list of channels in Hz; `stay` (s, 0 to 3600; 5), `mode`, `squelch`, `deemphasis_us`, `keep` | Goes from one active channel to the next, up to 4000 channels, all inside the span. It leaves a channel after 2 s of quiet, or after `stay` seconds; `stay: 0` waits for the quiet. Without a `squelch`, a channel is active when it is 10 dB above the noise |
 | `audio.next` | none | Leaves the channel the scan has stopped on |
 | `audio.stop` | none | `{ on: false }` |
-| `audio.save` | `seconds` (1 to 1800; 60) | Writes the last seconds heard, as far as `keep` reaches, to `<dir>/hackrf-<stamp>-<freq>MHz-<mode>.wav` (`-scan-` in place of the frequency after a scan): `{ path, seconds, bytes }`. Works after listening has stopped too, until it starts again. Changing the channel forgets what was heard |
+| `audio.save` | `seconds` (1 to 1800; 60), [`details`](#details) | Writes the last seconds heard, as far as `keep` reaches, to `<dir>/hackrf-<stamp>-<freq>MHz-<mode>.wav` (`-scan-` in place of the frequency after a scan): `{ path, seconds, bytes }`. Works after listening has stopped too, until it starts again. Changing the channel forgets what was heard |
 
 The page that called `audio.start` gets the sound, as `audio` frames. Listening
 ends with the session, or when that page disconnects. The sample rate has to be a
@@ -249,7 +266,7 @@ one protocol, for every page.
 
 | Method | Params | Notes |
 |---|---|---|
-| `monitor.start` | `decode` (`"bursts"` or one of the table below; `"bursts"`), `freq` (Hz, or `null` for the usual one), `width` (125, 250 or 500 kHz, in Hz; 250000) and `sf` (7 to 12, or 0 for any; 0) for LoRa, `text` (switch, off) for pagers: tell what messages say, `f_min` and `f_max` (Hz, or `null`) for bursts: only between them, `log` (switch, off): write everything to a file, `resume` (switch, off): go on with the counts and the file of the last monitor with the same `decode`, for taking turns, `above` (dB over the noise, 6 to 60; 12), `gap_ms` (0.5 to 500; 5) | `{ on: true, decode, above, gap_ms, freq, width, sf, text, f_min, f_max, log, resume }`. `log` is `null` or `{ path, packets, problem }`. `above` and `gap_ms` are for bursts: pauses shorter than `gap_ms` belong to the burst. Calling it again changes the settings. `bad_request` if what it decodes is not in the span, `unsupported` if the sample rate doesn't suit it |
+| `monitor.start` | `decode` (`"bursts"` or one of the table below; `"bursts"`), `freq` (Hz, or `null` for the usual one), `width` (125, 250 or 500 kHz, in Hz; 250000) and `sf` (7 to 12, or 0 for any; 0) for LoRa, `text` (switch, off) for pagers: tell what messages say, `f_min` and `f_max` (Hz, or `null`) for bursts: only between them, `log` (switch, off): write everything to a file, `resume` (switch, off): go on with the counts and the file of the last monitor with the same `decode`, for taking turns, `above` (dB over the noise, 6 to 60; 12), `gap_ms` (0.5 to 500; 5), [`details`](#details) | `{ on: true, decode, above, gap_ms, freq, width, sf, text, f_min, f_max, log, resume }`. `log` is `null` or `{ path, packets, problem }`. `above` and `gap_ms` are for bursts: pauses shorter than `gap_ms` belong to the burst. Calling it again changes the settings. `bad_request` if what it decodes is not in the span, `unsupported` if the sample rate doesn't suit it |
 | `monitor.stop` | none | `{ on: false }` |
 
 A burst is `{ t, freq, width, seconds, level, above, steady }`: when it began, its
@@ -306,7 +323,7 @@ Transmitting needs all three: transmit enabled for this page, the call with
 
 | Method | Params | Notes |
 |---|---|---|
-| `tx.tone` | `freq` (Hz, required), `duration` (s, required, up to `--tx-max-seconds`), `confirm: true`, `sample_rate` (2 MHz), `txvga` (0 to 47; 0), `amplitude` (0 to 127; 64), `amp` (switch, off) | From `idle` only. The reply comes once the tone has run for 0.3 s; until then a failure is an error reply |
+| `tx.tone` | `freq` (Hz, required), `duration` (s, required, up to `--tx-max-seconds`), `confirm: true`, `sample_rate` (2 MHz), `txvga` (0 to 47; 0), `amplitude` (0 to 127; 64), `amp` (switch, off), `ppm` | From `idle` only. The reply comes once the tone has run for 0.3 s; until then a failure is an error reply |
 | `tx.stop` | none | Ends the tone. Does nothing to other sessions |
 | `tx.enable` | `enabled` (switch, required) | Unlocks or locks transmit for the page that calls it, and only that page. It is locked again when the page disconnects. Locking ends that page's tone |
 
@@ -351,6 +368,7 @@ were killed.
   "source": "hackrf",      // "stub" for the simulated board of --fake, "replay" for --replay
   "replay": null,          // with --replay: { name, center, sample_rate, seconds }
   "features": ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
+               "details", "ppm", "filter", "window",
                "ble", "adsb", "ais", "acars", "aprs", "same", "sonde", "lora", "zigbee", "wifi", "pager", "fobs", "meteor",
                "sweep", "record", "auto_gain", "select", "tx"],
   "fake": false, "tx_max_seconds": 30,

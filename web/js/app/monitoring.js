@@ -6,6 +6,7 @@ import { showMenu } from '../ui/menu.js';
 import { MONITORS, channelsOf, mustMove, usualFreq } from '../ui/monitors.js';
 import { also, only } from '../ui/packetfilter.js';
 import { settings } from '../ui/settings.js';
+import { save, withDetails } from './experiment.js';
 import { bursts, con, dock, explorer, picture, refreshDock } from './parts.js';
 import { formKey, run, setSelect, setTab, updateRbw } from './session.js';
 import { $, replaying, state } from './state.js';
@@ -66,7 +67,7 @@ export async function startMonitor(quiet = false) {
     const p = monitorParams();
     if (state.session.state !== 'iq' || (state.applied !== formKey() && !state.iqRec)) await run(true, false, null, false);
     if (state.session.state !== 'iq') return;
-    state.monitor = await rf.monitor(p); bursts.show(p.decode); showPacketTools(); refreshDock(); if (quiet) ; else if (MONITORS[p.decode].picture) dock.show('picture'); else if (explorer.visible) state.shrunk = true; else dock.show('bursts');
+    state.monitor = await rf.monitor(p.log ? withDetails(p) : p); bursts.show(p.decode); showPacketTools(); refreshDock(); if (quiet) ; else if (MONITORS[p.decode].picture) dock.show('picture'); else if (explorer.visible) state.shrunk = true; else dock.show('bursts');
   } catch (e) { fault(e.message); }
   refreshSessionUi();
 }
@@ -90,7 +91,7 @@ export function wire() {
   $('monFreq').addEventListener('change', stopRound);
   ['above', 'gapMs', 'monMin', 'monMax'].forEach(id => $(id).addEventListener('change', () => { if (state.monitor.on) startMonitor(); }));
   $('burstsClear').addEventListener('click', () => { bursts.clear(); explorer.later(); refreshDock(); });
-  $('burstsCsv').addEventListener('click', () => download(`hackrf-${bursts.kind}-${stamp()}.csv`, bursts.csv()));
+  $('burstsCsv').addEventListener('click', () => save(`hackrf-${bursts.kind}-${stamp()}.csv`, bursts.csv()));
   $('packetsPcap').addEventListener('click', () => download(`hackrf-${bursts.kind}-${stamp()}.pcap`, bursts.pcap()));
   $('packetFilter').addEventListener('input', filterPackets);
   $('packetFilter').addEventListener('focus', suggestFilters);
@@ -98,7 +99,7 @@ export function wire() {
   $('decodeSel').addEventListener('change', chooseDecode);
   $('monFreq').addEventListener('change', moveMonitor);
   $('pagerText').addEventListener('change', moveMonitor);
-  $('pictureSave').addEventListener('click', async () => download(`meteor-${stamp()}.png`, await picture.png()));
+  $('pictureSave').addEventListener('click', async () => save(`meteor-${stamp()}.png`, await picture.png()));
   $('loraWidth').addEventListener('change', moveMonitor);
   $('monChannel').addEventListener('change', () => { const c = channelsOf($('decodeSel').value, settings.region)[$('monChannel').value]; if ($('monChannel').value !== '' && c) { setMonitorFreq(c[1]); if (c[2]) $('loraWidth').value = c[2]; } moveMonitor(); });
   bursts.show('bursts');

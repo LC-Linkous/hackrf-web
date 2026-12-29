@@ -43,14 +43,14 @@ export class HackRF {
   status() { return this.link.call('session.status'); }
 
   /** hackrf_sweep: f_min/f_max in Hz; bin_width Hz or null for the tool's default. */
-  startSweep({ f_min, f_max, bin_width = null, lna = 32, vga = 28, amp = false }) {
+  startSweep({ f_min, f_max, bin_width = null, lna = 32, vga = 28, amp = false, ppm = 0 }) {
     f_min = Math.max(LIMITS.freqMin, Math.min(LIMITS.freqMax, f_min)); f_max = Math.max(LIMITS.freqMin, Math.min(LIMITS.freqMax, f_max));
-    return this.link.call('session.start', { mode: 'sweep', f_min, f_max, bin_width, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp });
+    return this.link.call('session.start', { mode: 'sweep', f_min, f_max, bin_width, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp, ...(ppm && { ppm }) });
   }
   /** hackrf_transfer -r -: centre/sample_rate in Hz; the bridge does the FFT. */
-  startIq({ center, sample_rate, fft_size = 2048, avg = 4, lna = 32, vga = 28, amp = false, dc = false, auto_gain = false, file = null, from = 0 }) {
+  startIq({ center, sample_rate, fft_size = 2048, avg = 4, lna = 32, vga = 28, amp = false, dc = false, window = 'hann', baseband_bw = null, ppm = 0, auto_gain = false, file = null, from = 0 }) {
     center = Math.max(LIMITS.freqMin, Math.min(LIMITS.freqMax, center)); sample_rate = Math.max(LIMITS.srMin, Math.min(LIMITS.srMax, sample_rate));
-    return this.link.call('session.start', { mode: 'iq', center, sample_rate, fft_size, avg, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp, dc: !!dc, ...(auto_gain && { auto_gain }), ...(file && { file, from }) });
+    return this.link.call('session.start', { mode: 'iq', center, sample_rate, fft_size, avg, lna: snapGain('lna', lna), vga: snapGain('vga', vga), amp: !!amp, dc: !!dc, ...(window !== 'hann' && { window }), ...(baseband_bw && { baseband_bw }), ...(ppm && { ppm }), ...(auto_gain && { auto_gain }), ...(file && { file, from }) });
   }
   setDc(on) { return this.link.call('iq.dc', { on }); }
   stop() { return this.link.call('session.stop'); }
@@ -62,8 +62,12 @@ export class HackRF {
   monitor(p) { return this.link.call('monitor.start', p); }
   monitorStop() { return this.link.call('monitor.stop'); }
   listenStop() { return this.link.call('audio.stop'); }
-  saveAudio(seconds) { return this.link.call('audio.save', { seconds }); }
-  recordStart(max_seconds) { return this.link.call('record.start', { max_seconds }); }
+  saveAudio(p) { return this.link.call('audio.save', p); }
+  recordStart(p) { return this.link.call('record.start', p); }
+  /** What a recording was made with: { details }. */
+  recordDetails(name) { return this.link.call('record.details', { name }); }
+  /** How far from freq the signal is that should be there: { offset, ppm }. kind: 'fm' or 'carrier'. */
+  offset(freq, kind) { return this.link.call('iq.offset', { freq, kind }); }
   recordStop() { return this.link.call('record.stop'); }
   recordings() { return this.link.call('record.list', {}, { quiet: true }); }
   /** What the monitor wrote to files: { folder, logs }. */
@@ -92,7 +96,7 @@ export class HackRF {
   }
   async txEnable(enabled) { this.txOn = (await this.link.call('tx.enable', { enabled })).enabled; }
   /** transmit_cw. The bridge enforces the lock, confirm and the duration cap; the page asks the user first. */
-  txTone({ freq, sample_rate = 2e6, txvga = 0, amp = false, amplitude = 64, duration }) { return this.link.call('tx.tone', { freq, sample_rate, txvga: Math.max(0, Math.min(LIMITS.txvgaMax, txvga)), amp: !!amp, amplitude, duration, confirm: true }); }
+  txTone({ freq, sample_rate = 2e6, txvga = 0, amp = false, amplitude = 64, duration, ppm = 0 }) { return this.link.call('tx.tone', { freq, sample_rate, txvga: Math.max(0, Math.min(LIMITS.txvgaMax, txvga)), amp: !!amp, amplitude, duration, ...(ppm && { ppm }), confirm: true }); }
   txStop() { return this.link.call('tx.stop'); }
   raw(method, params) { return this.link.call(method, params); }
 }

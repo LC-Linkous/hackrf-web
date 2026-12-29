@@ -12,12 +12,19 @@ import time
 from typing import Any, Callable, Iterator
 
 import numpy as np
-from sdr_dsp.core import capture_health, remove_dc
+from sdr_dsp.core import capture_health, get_window, remove_dc
 from sdr_dsp.stream import Pipeline, StreamingPSD
 
 BLOCK = 65536                   # samples per read
 HEALTH_SAMPLES = 262144         # contiguous samples per health check
 HEALTH_EVERY = 2.0              # seconds
+WINDOWS = ("hann", "hamming", "blackman", "rect")
+
+
+def noise_width(window: str) -> float:
+    """How many bins wide the noise in one bin is."""
+    w = get_window(window, 2048)
+    return round(len(w) * float(np.sum(w ** 2)) / float(np.sum(w)) ** 2, 2)
 
 
 class HackRFSource:
@@ -62,8 +69,8 @@ class SpectrumTap:
     """
 
     def __init__(self, nfft: int, avg: int, fps: float, sample_rate: float,
-                 on_spectrum: Callable[[np.ndarray], None]) -> None:
-        self.psd = StreamingPSD(nfft=nfft, avg=avg, window="hann", scaling="dbfs",
+                 on_spectrum: Callable[[np.ndarray], None], window: str = "hann") -> None:
+        self.psd = StreamingPSD(nfft=nfft, avg=avg, window=window, scaling="dbfs",
                                 sample_rate=sample_rate)
         self.need = nfft * avg
         self.period = 1.0 / fps

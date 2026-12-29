@@ -25,10 +25,11 @@ from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Response
 
-from . import PROTOCOL_VERSION, __version__
+from . import PROTOCOL_VERSION, __version__, details
 from .decode import DECODERS
 from .listen import KEEP, MOST_KEPT
-from .params import BridgeError, integer, number, switch
+from .measure import KINDS
+from .params import BridgeError, choice, integer, number, switch
 from .session import SessionManager
 
 LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
@@ -236,6 +237,7 @@ class Bridge:
     def features(self) -> list[str]:
         """What this bridge can do, so that the page needn't offer the rest."""
         have = ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
+                "details", "ppm", "filter", "window",
                 *DECODERS]
         if not self.replay:
             have += ["sweep", "record", "auto_gain", "select"]
@@ -364,6 +366,9 @@ class Bridge:
                 raise BridgeError("bad_request", "on is required")
             on = switch(p, "on")
             return lambda: sm.set_dc(on)
+        if method == "iq.offset":
+            freq, kind = number(p, "freq", 1e6, 6e9), choice(p, "kind", KINDS, "fm")
+            return lambda: sm.offset(freq, kind)
         if method == "iq.snapshot":
             count = integer(p, "count", 256, 65536, 16384)
             return lambda: sm.snapshot(count)
@@ -384,16 +389,23 @@ class Bridge:
             return sm.audio_stop
         if method == "audio.save":
             last = number(p, "seconds", 1, MOST_KEPT, KEEP)
-            return lambda: sm.audio_save(last)
+            made = details.given(p)
+            return lambda: sm.audio_save(last, made)
         if method == "record.start":
             seconds = number(p, "max_seconds", 0.01, 3600)
-            return lambda: sm.record_start(seconds)
+            made = details.given(p)
+            return lambda: sm.record_start(seconds, made)
         if method == "record.stop":
             return sm.record_stop
         if method == "record.meta":
             return sm.record_meta
         if method == "record.list":
             return sm.recordings
+        if method == "record.details":
+            which = p.get("name")
+            if not isinstance(which, str):
+                raise BridgeError("bad_request", "name must be one of record.list")
+            return lambda: {"details": sm.recording_details(which)}
         if method == "record.read":
             offset, length = integer(p, "offset", 0, 2 ** 53), integer(p, "length", 1, MAX_READ)
             return lambda: sm.record_read(offset, length)

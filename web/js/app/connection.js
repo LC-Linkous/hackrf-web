@@ -6,6 +6,7 @@ import { HackRF, frameToSweep } from '../device/hackrf.js';
 import { fmtHz, fmtHzExact } from '../sa.js';
 import { download, stamp } from '../ui/export.js';
 import { save as saveSettings, settings } from '../ui/settings.js';
+import { inDbm } from '../ui/level.js';
 import { refreshFlow, refreshHealth } from './cards.js';
 import { lossOf, refreshListen, scanMoved } from './listening.js';
 import { renderMarkers } from './markers.js';
@@ -155,7 +156,7 @@ function onFrame(fr) {
   if (fr.kind === 'audio') { if (state.listening) { player.play(fr); state.loss = lossOf(fr); state.hearing = fr; refreshListen(); refreshFlow(); } return; }
   if (fr.kind !== 'spectrum') return;
   if (fr.mode === 'iq' && !state.settingDc && !state.demo) $('dcBox').checked = !!fr.dc_removed;      // another tab may have changed it
-  acceptSweep(frameToSweep(fr));
+  acceptSweep(inDbm(frameToSweep(fr), settings.dbm && settings.cal));
   const now = performance.now(); state.fpsWin.push([now, fr.seq]); state.fpsWin = state.fpsWin.filter(([t]) => now - t < 2000);
   const [t0, seq0] = state.fpsWin[0], secs = (now - t0) / 1000, rate = n => secs > 0.5 ? (n / secs).toFixed(n / secs < 20 ? 1 : 0) : '…';
   const shown = rate(state.fpsWin.length - 1);
