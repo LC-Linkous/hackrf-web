@@ -51,9 +51,9 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 - **Transmit:** besides the tone, test signals (two tones, sweep, noise, AM, FM, digital with
   known bits, Morse) and recordings, with a preview of exactly what will be sent. Limits for
   frequency, gain and time that the bridge checks, protected frequencies, and a log.
-- **The page:** one card with a tab for each job, small cards for frequency, gain, level and
-  reception that are always in view (or hidden), 21 band presets, names of bands over the
-  spectrum, plots as large as you like, a waterfall that goes back up to an hour, light and
+- **The page:** one card with a tab for each job and a named row for each group of
+  settings, small cards for frequency, gain, level and reception that are always in view (or
+  hidden), 21 band presets, names of bands over the spectrum, plots as large as you like, a waterfall that goes back up to an hour, light and
   dark, fonts that need no internet, Transmit and Settings as tabs, setups to
   save and share, an About page with a quick start for your own computer.
 - **The bridge:** preferences in `bridge/.env`, a choice of board if there are several, `--fake`

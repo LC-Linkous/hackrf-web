@@ -16,7 +16,7 @@ do once it runs.
 The card under the plot has a tab for each job, and one button that starts and
 stops it. A green dot shows what is running: listening and the monitor work on top
 of IQ mode, and can run at the same time. If you change something while it runs,
-*Apply changes* appears.
+*Apply changes* appears. In the tab, each row is one group of settings, with its name on the left.
 
 The cards on the left are always in view:
 

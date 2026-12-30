@@ -555,33 +555,9 @@ uv run hackrf-web</pre>
           <button type="submit" class="btn primary" id="runBtn" disabled>Connect first</button>
         </div>
         <div class="deck-body">
-          <div class="group" id="bandField"><div class="field"><label for="presetSel">Band</label><select id="presetSel"></select></div></div>
-          <div class="group" id="sweepFields">
-            <div class="field num"><label for="fMin">Start (MHz)</label><input type="number" id="fMin" value="88" min="1" max="6000" step="any"></div>
-            <div class="field num"><label for="fMax">Stop (MHz)</label><input type="number" id="fMax" value="108" min="1" max="6000" step="any"></div>
-            <div class="field"><label for="binWidth">Bin width</label><select id="binWidth"><option value="">tool default</option><option value="20000">20 kHz</option><option value="50000">50 kHz</option><option value="100000" selected>100 kHz</option><option value="250000">250 kHz</option><option value="500000">500 kHz</option><option value="1000000">1 MHz</option></select></div>
-          </div>
-          <div class="group" id="iqFields" hidden>
-            <div class="field num"><label for="center">Centre (MHz)</label><input type="number" id="center" value="98.1" min="1" max="6000" step="any"></div>
-            <div class="field"><label for="sampleRate">Sample rate</label><select id="sampleRate"></select></div>
-          </div>
-          <div class="group" id="iqMore" hidden>
-            <div class="field"><label for="fftSize">FFT size</label><select id="fftSize"></select></div>
-            <div class="field"><label for="avgN">Average</label><select id="avgN"><option value="1">1 (none)</option><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option><option value="16">16</option></select></div>
-            <div class="field"><label for="detSel" title="The highest looks at every sample, so that nothing short is missed. Noise reads higher, too">Each frame is</label><select id="detSel"><option value="average" selected>the average</option><option value="peak">the highest, for short signals</option></select></div>
-            <div class="field"><label for="overlapSel" title="Uses each sample more than once, so that nothing falls between two FFTs">Overlap</label><select id="overlapSel"><option value="0" selected>none</option><option value="50">50%</option><option value="75">75%</option></select></div>
-            <div class="field"><label for="windowSel" title="What the FFT does with the edges of each piece">Window</label><select id="windowSel"><option value="hann" selected>Hann</option><option value="hamming">Hamming</option><option value="blackman">Blackman</option><option value="rect">none</option></select></div>
-            <div class="field"><label for="filterSel" title="The board's own analog filter, before the converter">Filter</label><select id="filterSel"><option value="" selected>auto</option><option value="1750000">1.75 MHz</option><option value="2500000">2.5 MHz</option><option value="3500000">3.5 MHz</option><option value="5000000">5 MHz</option><option value="5500000">5.5 MHz</option><option value="6000000">6 MHz</option><option value="7000000">7 MHz</option><option value="8000000">8 MHz</option><option value="9000000">9 MHz</option><option value="10000000">10 MHz</option><option value="12000000">12 MHz</option><option value="14000000">14 MHz</option><option value="15000000">15 MHz</option><option value="20000000">20 MHz</option><option value="24000000">24 MHz</option><option value="28000000">28 MHz</option></select></div>
-            <label class="row check" title="Takes the offset in the centre out of the plots. Recordings keep it."><input type="checkbox" id="dcBox"> <span>Hide the DC spike</span></label>
-            <p class="hint" id="rbwHint"></p>
-          </div>
-          <div class="group" id="baseField">
-            <div class="field"><label for="baseSel" title="What is usual here. Anything else stands out">Compare with</label><select id="baseSel"></select></div>
-            <div class="tools"><button type="button" class="btn small" id="baseBtn" title="Remembers the highest level of every bin for 10 seconds">Take a baseline</button><button type="button" class="btn small" id="baseUse" hidden>Use its settings</button><button type="button" class="btn small" id="baseDrop" hidden>Delete</button></div>
-            <p class="hint" id="baseText" role="status"></p>
-          </div>
-          <div class="group" id="monitorFields" hidden>
-            <div class="field"><label for="decodeSel">Look for</label><select id="decodeSel"><option value="bursts">any burst</option>
+          <div class="part" id="monitorFields" role="group" aria-labelledby="monitorFields-h" hidden><b class="name" id="monitorFields-h">Look for</b>
+            <div class="group">
+            <div class="field"><label for="decodeSel">Kind of signal</label><select id="decodeSel"><option value="bursts">any burst</option>
               <optgroup label="Devices"><option value="ble">Bluetooth LE advertisements</option><option value="wifi">Wi-Fi networks (beacons)</option><option value="fobs">key fobs and weather sensors</option><option value="lora">LoRa: Meshtastic, LoRaWAN</option><option value="zigbee">Zigbee and Thread</option></optgroup>
               <optgroup label="Aircraft and ships"><option value="adsb">aircraft positions (ADS-B)</option><option value="acars">aircraft messages (ACARS)</option><option value="ais">ships (AIS)</option></optgroup>
               <optgroup label="Weather and amateur radio"><option value="same">NOAA weather alerts (SAME)</option><option value="meteor">satellite pictures (Meteor-M)</option><option value="sonde">weather balloons (RS41)</option><option value="aprs">amateur positions (APRS)</option></optgroup>
@@ -595,32 +571,66 @@ uv run hackrf-web</pre>
             <div class="field num" data-bursts><label for="above">Above the noise (dB)</label><input type="number" id="above" value="12" min="6" max="60" step="1"></div>
             <div class="field num" data-bursts><label for="gapMs" title="Pauses shorter than this belong to the same burst">Join pauses up to (ms)</label><input type="number" id="gapMs" value="5" min="0.5" max="500" step="1"></div>
             <p class="hint" id="monitorText"></p>
-          </div>
-          <div class="group" id="roundFields" hidden>
-            <div class="field"><label for="roundSel" title="The HackRF decodes one thing at a time. This goes from one to the next">Take turns</label><select id="roundSel"></select></div>
+            </div></div>
+          <div class="part" id="roundFields" role="group" aria-labelledby="roundFields-h" hidden><b class="name" id="roundFields-h">Take turns</b>
+            <div class="group">
+            <div class="field"><label for="roundSel" title="The HackRF decodes one thing at a time. This goes from one to the next">Round</label><select id="roundSel"></select></div>
             <div class="turns" id="roundList"></div>
             <div class="tools"><button type="button" class="btn small" id="roundAdd" title="Adds what is chosen under Look for">Add what is chosen above</button></div>
+            </div></div>
+          <div class="part" id="tuneFields" role="group" aria-labelledby="tuneFields-h"><b class="name" id="tuneFields-h">Frequency</b>
+            <div class="group">
+          <div class="group" id="bandField"><div class="field"><label for="presetSel">Band</label><select id="presetSel"></select></div></div>
+          <div class="group" id="sweepFields">
+            <div class="field num"><label for="fMin">Start (MHz)</label><input type="number" id="fMin" value="88" min="1" max="6000" step="any"></div>
+            <div class="field num"><label for="fMax">Stop (MHz)</label><input type="number" id="fMax" value="108" min="1" max="6000" step="any"></div>
+            <div class="field"><label for="binWidth">Bin width</label><select id="binWidth"><option value="">tool default</option><option value="20000">20 kHz</option><option value="50000">50 kHz</option><option value="100000" selected>100 kHz</option><option value="250000">250 kHz</option><option value="500000">500 kHz</option><option value="1000000">1 MHz</option></select></div>
           </div>
-          <div class="group" id="listenFields" hidden>
+          <div class="group" id="iqFields" hidden>
+            <div class="field num"><label for="center">Centre (MHz)</label><input type="number" id="center" value="98.1" min="1" max="6000" step="any"></div>
+            <div class="field"><label for="sampleRate">Sample rate</label><select id="sampleRate"></select></div>
+          </div>
+            </div></div>
+          <div class="part" id="iqMore" role="group" aria-labelledby="iqMore-h" hidden><b class="name" id="iqMore-h">Spectrum</b>
+            <div class="group">
+            <div class="field"><label for="fftSize">FFT size</label><select id="fftSize"></select></div>
+            <div class="field"><label for="avgN">Average</label><select id="avgN"><option value="1">1 (none)</option><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option><option value="16">16</option></select></div>
+            <div class="field"><label for="detSel" title="The highest looks at every sample, so that nothing short is missed. Noise reads higher, too">Each frame is</label><select id="detSel"><option value="average" selected>the average</option><option value="peak">the highest, for short signals</option></select></div>
+            <div class="field"><label for="overlapSel" title="Uses each sample more than once, so that nothing falls between two FFTs">Overlap</label><select id="overlapSel"><option value="0" selected>none</option><option value="50">50%</option><option value="75">75%</option></select></div>
+            <div class="field"><label for="windowSel" title="What the FFT does with the edges of each piece">Window</label><select id="windowSel"><option value="hann" selected>Hann</option><option value="hamming">Hamming</option><option value="blackman">Blackman</option><option value="rect">none</option></select></div>
+            <div class="field"><label for="filterSel" title="The board's own analog filter, before the converter">Filter</label><select id="filterSel"><option value="" selected>auto</option><option value="1750000">1.75 MHz</option><option value="2500000">2.5 MHz</option><option value="3500000">3.5 MHz</option><option value="5000000">5 MHz</option><option value="5500000">5.5 MHz</option><option value="6000000">6 MHz</option><option value="7000000">7 MHz</option><option value="8000000">8 MHz</option><option value="9000000">9 MHz</option><option value="10000000">10 MHz</option><option value="12000000">12 MHz</option><option value="14000000">14 MHz</option><option value="15000000">15 MHz</option><option value="20000000">20 MHz</option><option value="24000000">24 MHz</option><option value="28000000">28 MHz</option></select></div>
+            <label class="row check" title="Takes the offset in the centre out of the plots. Recordings keep it."><input type="checkbox" id="dcBox"> <span>Hide the DC spike</span></label>
+            <p class="hint" id="rbwHint"></p>
+            </div></div>
+          <div class="part" id="baseField" role="group" aria-labelledby="baseField-h"><b class="name" id="baseField-h">Compare with</b>
+            <div class="group">
+            <div class="field"><label for="baseSel" title="What is usual here. Anything else stands out">Baseline</label><select id="baseSel"></select></div>
+            <div class="tools"><button type="button" class="btn small" id="baseBtn" title="Remembers the highest level of every bin for 10 seconds">Take a baseline</button><button type="button" class="btn small" id="baseUse" hidden>Use its settings</button><button type="button" class="btn small" id="baseDrop" hidden>Delete</button></div>
+            <p class="hint" id="baseText" role="status"></p>
+            </div></div>
+          <div class="part" id="listenFields" role="group" aria-labelledby="listenFields-h" hidden><b class="name" id="listenFields-h">Channel</b>
+            <div class="group">
             <div class="field"><label for="stationSel">Station</label><select id="stationSel"></select></div>
             <div class="field num"><label for="listenFreq">Frequency (MHz)</label><input type="number" id="listenFreq" value="98.1" min="1" max="6000" step="0.1"></div>
             <div class="field"><label for="listenMode">Kind</label><select id="listenMode"><option value="wfm">FM radio</option><option value="nfm">Narrow FM</option><option value="am">AM</option><option value="usb">Upper sideband</option><option value="lsb">Lower sideband</option></select></div>
-            <div id="stereoField"><label class="row check"><input type="checkbox" id="stereoBox" checked> <span title="With a clean signal. A weak station plays in mono, which has less noise">Stereo</span></label></div>
+            <div class="tools"><button type="button" class="btn small" id="stationSave" title="Keep this frequency, its kind and squelch under Stations">Save this one</button></div>
+            </div></div>
+          <div class="part" id="soundFields" role="group" aria-labelledby="soundFields-h" hidden><b class="name" id="soundFields-h">Sound</b>
+            <div class="group">
             <div class="field slide"><label for="volume">Volume</label><input type="range" id="volume" min="0" max="100" step="1" value="80"></div>
             <div class="field slide"><label for="squelch">Squelch <span id="squelchOut">off</span></label><input type="range" id="squelch" min="-100" max="0" step="1" value="-100" title="Silence below this level. All the way left is off."></div>
-          </div>
-          <div class="group" id="saveFields" hidden>
-            <div class="tools"><button type="button" class="btn small" id="stationSave" title="Keep this frequency, its kind and squelch under Stations">Save this one</button></div>
+            <div id="stereoField"><label class="row check"><input type="checkbox" id="stereoBox" checked> <span title="With a clean signal. A weak station plays in mono, which has less noise">Stereo</span></label></div>
             <div class="tools saveaudio"><button type="button" class="btn small" id="saveAudio" disabled>Save as WAV</button><label>the last <input type="number" id="saveSecs" value="60" min="1" max="60" step="1"> s</label></div>
-          </div>
-          <div class="group" id="scanFields" hidden>
-            <div class="field"><label for="rangeSel">Scan a range</label><select id="rangeSel"></select></div>
+            </div></div>
+          <div class="part" id="scanFields" role="group" aria-labelledby="scanFields-h" hidden><b class="name" id="scanFields-h">Scan a range</b>
+            <div class="group">
+            <div class="field"><label for="rangeSel">Range</label><select id="rangeSel"></select></div>
             <div class="field num"><label for="scanMin">From (MHz)</label><input type="number" id="scanMin" value="88.1" min="1" max="6000" step="0.1"></div>
             <div class="field num"><label for="scanMax">To (MHz)</label><input type="number" id="scanMax" value="107.9" min="1" max="6000" step="0.1"></div>
             <div class="field"><label for="scanStep">Step</label><select id="scanStep"><option value="5000">5 kHz</option><option value="6250">6.25 kHz</option><option value="8333.333333333334">8.33 kHz</option><option value="10000">10 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option><option value="50000">50 kHz</option><option value="100000">100 kHz</option><option value="200000" selected>200 kHz</option></select></div>
             <div class="field"><label for="stay">Stay</label><select id="stay"><option value="3">3 s</option><option value="5" selected>5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="0">until it is quiet</option></select></div>
-            <div class="tools"><button type="button" class="btn" id="scanBtn" disabled>Start scanning</button><button type="button" class="btn" id="nextBtn" disabled>Next</button><button type="button" class="btn" id="stayBtn" disabled>Stay here</button><button type="button" class="btn" id="skipBtn" disabled title="Scans will not stop here again. Undo it under Stations">Always pass by</button></div>
-          </div>
+            <div class="tools"><button type="button" class="btn" id="scanBtn" disabled>Start scanning</button><span class="joined" role="group" aria-label="While it scans"><button type="button" class="btn" id="nextBtn" disabled>Next</button><button type="button" class="btn" id="stayBtn" disabled>Stay here</button><button type="button" class="btn" id="skipBtn" disabled title="Scans will not stop here again. Undo it under Stations">Always pass by</button></span></div>
+            </div></div>
           <div class="recfields" id="recFields" hidden>
             <section>
               <span class="label group">Your recordings</span>

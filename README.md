@@ -315,11 +315,11 @@ there on purpose: the token, which is new at each start, and `--allow-tx`.
 
 ## Status
 
-This is version 0.3 in progress. Scanning, IQ mode, listening, auto gain, a short test tone and
-unplugging the board have been tried on a real HackRF One (firmware 2024.02.1, Windows). So far
-tested only with simulated hardware and other people's recordings: the monitor with its decoders,
-recording and replay, stereo and single sideband, runs, antenna power, and test signals other than the
-tone. Reports are very welcome.
+This is version 0.3 in progress. Scanning, IQ mode, listening (FM stereo and station
+names, too), auto gain, a short test tone and unplugging the board have been tried on a real HackRF
+One (firmware 2024.02.1, Windows). So far tested only with simulated hardware and other people's
+recordings: the monitor with its decoders, recording and replay, single sideband, runs, antenna
+power, and test signals other than the tone. Reports are very welcome.
 
 ## Documents
 

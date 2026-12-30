@@ -36,8 +36,10 @@ export const withDetails = p => { const d = state.rf?.has('details') && detailsN
 export async function save(name, blob) { const d = detailsNow(); download(name, /\.csv$/.test(name) ? inCsv(blob, d) : /\.png$/.test(name) ? await inPng(blob, d) : blob); }
 
 // ---- reading them
-const label = id => ($(id).labels?.[0]?.textContent || id).replace(/\s*(\d+\s*dB|off|-?\d+ dBFS)?\s*$/, '').trim();
+const own = id => ($(id).labels?.[0]?.textContent || id).replace(/\s*(\d+\s*dB|off|-?\d+ dBFS)?\s*$/, '').trim();
 const shown = (id, v) => { const el = $(id); return typeof v === 'boolean' ? (v ? 'on' : 'off') : [...(el.options || [])].find(o => o.value === String(v))?.text ?? v; };
+/** With the name of its group: several have a From, a To or a Frequency. */
+const label = id => { const group = $(id).closest('.part')?.querySelector('.name')?.textContent; return group ? `${group}: ${own(id)}` : own(id); };
 const named = fields => Object.fromEntries(Object.entries(fields).filter(([id]) => configs.FIELDS.includes(id)).map(([id, v]) => [label(id), shown(id, v)]));
 const words = e => Object.fromEntries(Object.entries(cleanExperiment(e)).map(([k, v]) => [EXPERIMENT[k], v]));
 /** What a file says about how it was made, by the names on the screen. The fields of the Runs tab only count for a run. */

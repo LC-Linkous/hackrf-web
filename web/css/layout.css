@@ -97,17 +97,24 @@ a { color: var(--accent); }
 #runBtn { flex: none; min-width: 150px; margin: 5px 0; }
 #runBtn:disabled { opacity: 1; background: var(--panel); border-color: var(--edge); color: var(--ink-3); }
 #applyBtn { flex: none; border-color: var(--accent); }
-.deck-body { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 14px; padding: 8px 14px 12px; }
+/* One row for each group of controls, with its name on the left: the names make a column to skim. */
+.deck-body { --name: 104px; padding: 0 14px 10px; }
+.part { display: grid; grid-template-columns: var(--name) minmax(0, 1fr); column-gap: 14px; padding: 7px 0 8px; }
+.part:not([hidden]) ~ .part { border-top: 1px solid var(--edge); }
+.part > .name { align-self: start; margin-top: 29px; font-size: .92rem; line-height: 1.3; }
 .deck .group { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
-.deck #scanFields, .deck #saveFields, .deck #monitorFields { border-left: 1px solid var(--edge); padding-left: 14px; }
+.deck .part :is(select, input[type=number], .btn) { height: 34px; padding-block: 0; }
+.joined { display: inline-flex; margin-left: 6px; } .joined .btn { border-radius: 0; } .joined .btn + .btn { margin-left: -1px; }
+.joined .btn:first-child { border-radius: var(--radius) 0 0 var(--radius); } .joined .btn:last-child { border-radius: 0 var(--radius) var(--radius) 0; } .joined .btn:is(:hover, :focus-visible) { position: relative; z-index: 1; }
 .deck .field { margin: 0; }
 .deck .field label { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
 .deck .num input { width: 108px; } .deck .slide input { width: 130px; display: block; height: 34px; margin: 0; accent-color: var(--accent); }
-.deck .row.check { padding-bottom: 7px; } .deck .tools { align-items: center; padding-bottom: 1px; }
-.deck .check { display: flex; align-items: center; gap: 6px; align-self: center; } .deck .check[hidden] { display: none; }
-.station { flex-basis: 100%; margin: 2px 0 -4px; font-weight: 700; } .station span { font-weight: 400; color: var(--ink-2); }
-.deck .hint { margin: 0 0 7px; } .deck .hint.line { flex-basis: 100%; margin: 0; }
-.saveaudio { font-size: .88rem; } .saveaudio input { width: 58px; padding: 3px 6px; }
+.deck .part .check { min-height: 34px; align-items: center; align-self: flex-end; } .deck .part .check input[type=checkbox] { margin: 0; } .deck .tools { align-items: center; }
+.deck .check { display: flex; align-items: center; gap: 6px; } .deck .check[hidden] { display: none; }
+.deck .deck-body > :is(.station, .line) { margin: 0 0 4px calc(var(--name) + 14px); }
+.station { font-weight: 700; } .station span { font-weight: 400; color: var(--ink-2); }
+.deck .hint { margin: 0 0 7px; } .deck #monitorText { flex-basis: 100%; margin: 0; }
+.saveaudio { font-size: .92rem; } .saveaudio input { width: 58px; }
 .bursts tbody tr { cursor: pointer; } :is(.packets, .unique, .senders) tbody tr { cursor: default; }
 #packetFilter.bad { border-color: var(--err); background: color-mix(in srgb, var(--err) 14%, var(--field)); } #packetFilter.good { border-color: var(--ok); }
 .deck #presetSel { max-width: 300px; }
@@ -123,8 +130,8 @@ a { color: var(--accent); }
   .deck-bar { flex-wrap: wrap; padding: 0 0 8px; }
   .tabs { flex: 1 0 100%; } .tabs .btn { flex: 1; padding-inline: 6px; }
   #runStat { order: 3; flex-basis: 100%; text-align: left; padding: 0 14px; }
-  #runBtn, #applyBtn { margin-left: 14px; }
-  .deck #scanFields, .deck #saveFields, .deck #monitorFields { border-left: none; padding-left: 0; }
+  #pyBtn { margin-left: 14px; }
+  .part { grid-template-columns: minmax(0, 1fr); row-gap: 6px; } .part > .name { margin: 0; } .deck .deck-body > :is(.station, .line) { margin-left: 0; } .joined { margin-left: 0; }
 }
 
 /* ---- markers, packets and console ---- */
