@@ -405,8 +405,8 @@ centre; 0) and:
 
 In the reply `made` has the values that were really used, because a signal is one loop and has to
 fit. `occupied` is the width in Hz that has 99% of the power, `from` and `to` are its edges beside
-the frequency, and `reach` is what the limits look at: the same, or the whole sample rate for a
-recording. `spectrum` is 1024 levels in dBFS, the highest seen in each bin, and `iq` the first
+the frequency, and `reach` is what the limits look at: the same with the centre in it, where every
+HackRF leaks a carrier, or the whole sample rate for a recording. `spectrum` is 1024 levels in dBFS, the highest seen in each bin, and `iq` the first
 2048 samples. `center` is a recording's own frequency.
 
 #### Limits

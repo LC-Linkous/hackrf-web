@@ -55,8 +55,10 @@ class Prepared:
         self.made = made
         self.look = {**look(first, self.rate), **extra}
         half = self.rate / 2
-        self.lo: float = -half if self.whole else self.look["from"]
-        self.hi: float = half if self.whole else self.look["to"]
+        # What the limits look at. Every HackRF leaks a carrier at the frequency it is tuned to,
+        # so that counts, also when the signal is beside it.
+        self.lo: float = -half if self.whole else min(0.0, self.look["from"])
+        self.hi: float = half if self.whole else max(0.0, self.look["to"])
         self.pause = 0.0 if self.once else pause
 
     def _recording(self, f: Any, record_dir: str, p: dict[str, Any],

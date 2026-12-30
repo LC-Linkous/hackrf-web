@@ -36,6 +36,7 @@ PATTERNS = {"prbs9": (9, 5), "prbs15": (15, 14)}        # as in ITU-T O.150
 MOST = 24_000_000               # samples in a loop
 EXTRA = 16                      # symbols before and after, so that filters see the loop go on
 BINS = 1024
+LOOK = 1024 * BINS               # samples at a time
 
 
 def _cycles(f: float, rate: float, n: int) -> float:
@@ -128,6 +129,9 @@ def make(p: dict[str, Any]) -> tuple[np.ndarray, float, dict[str, Any]]:
     elif kind == "chirp":
         width = number(p, "width", 100, 0.8 * rate, 100e3)
         n = max(64, int(round(number(p, "period", 1e-4, 2, 0.01) * rate)))
+        if n > MOST:
+            raise BridgeError("bad_request", "that sweep takes too long at this sample rate: "
+                                             "choose a lower rate or a shorter time")
         # up through the whole width; its phase comes back to where it began
         f = _cycles(width, rate, n) * (np.arange(n) / n - 0.5 + 0.5 / n)
         x = np.exp(2j * np.pi * np.cumsum(f) / rate)
@@ -190,12 +194,20 @@ def to_int8(x: np.ndarray, amplitude: int) -> np.ndarray:
 
 def look(codes: np.ndarray, rate: float) -> dict[str, Any]:
     """What a page shows of it before it is sent. codes: interleaved int8."""
-    codes = codes[:2 * 8_000_000]                       # enough to see what it is
+    # Every sample counts, because the limits go by this: a sweep is at each frequency only once.
+    # The FFTs start half of one apart, or what is at the edge of a window would hardly show,
+    # and they go on into the loop's beginning, so that nothing is left over at its end.
+    count, power = len(codes) // 2, np.zeros(BINS)
+    for at in range(0, count, LOOK):
+        size = -(-min(LOOK, count - at) // BINS) * BINS + BINS // 2
+        part = codes.reshape(-1, 2).take(np.arange(at, at + size), axis=0, mode="wrap")
+        x = (part[:, 0].astype(np.float32) + 1j * part[:, 1].astype(np.float32)) / 128
+        for piece in (x[:-BINS // 2], x[BINS // 2:]):
+            _, level = psd(piece, rate, nfft=BINS, scaling="dbfs", average="max")
+            power = np.maximum(power, 10 ** (level / 10))
+    level = 10 * np.log10(power + 1e-20)
+    codes = codes[:2 * 8_000_000]                       # for the rest that is enough
     x = (codes[0::2].astype(np.float32) + 1j * codes[1::2].astype(np.float32)) / 128
-    if len(x) < BINS:
-        x = np.tile(x, -(-BINS // len(x)))
-    _, level = psd(x, rate, nfft=BINS, scaling="dbfs", average="max")
-    power = 10 ** (level / 10)
     total = np.cumsum(power) / power.sum()
     lo, hi = int(np.searchsorted(total, 0.005)), int(np.searchsorted(total, 0.995))
     began = int(np.argmax(np.abs(x) > 0.5 * np.abs(x).max()))

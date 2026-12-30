@@ -85,6 +85,16 @@ def test_the_gain_search_and_runs_use_it_too(client: Client, port: Port) -> None
     assert set(port.options()) == {"1"} and not port.on
 
 
+def test_the_gain_search_waits_for_an_amplifier_to_warm_up(
+        client: Client, port: Port, monkeypatch: pytest.MonkeyPatch) -> None:
+    waited, dev = [], port.sm.device._dev
+    real = dev.open_receiver
+    monkeypatch.setattr(dev, "open_receiver", lambda *a, **k: (
+        waited.append(k.get("settle_secs")), real(*a, **k))[1])
+    client.result("session.start", {**IQ, **POWER, "auto_gain": True}, timeout=60)
+    assert len(waited) > 2 and all(s >= 0.3 for s in waited[:-1])       # the last is the session
+
+
 def test_a_recording_says_so(client: Client) -> None:
     for power in (True, False):
         client.result("session.start", {**IQ, "antenna_power": power})

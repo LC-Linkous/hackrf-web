@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from conftest import Client, RunningBridge
+from conftest import Client, RunningBridge, until
 from hackrfpy.sigmf import write_sigmf_meta
 from sdr_dsp import bit_error_rate, find_bursts, fsk_demod
 from sdr_dsp.core import instantaneous_frequency, lfsr_sequence, psd
@@ -66,6 +66,30 @@ def test_width_is_what_was_asked_for() -> None:
     assert abs(np.abs(f).max() - 5000) < 20
 
 
+@pytest.mark.parametrize(("rate", "period"), [
+    (2e6, 0.0009), (2e6, 0.001), (2e6, 0.01), (8e6, 0.00025), (20e6, 0.5)])
+def test_all_of_a_sweep_is_seen(rate: float, period: float) -> None:
+    # Regression: what was left over after whole FFTs, and all after 8 million samples, was not
+    # looked at. The limits go by this, so a sweep could go on beyond them.
+    edge = 0.1 * rate
+    x, _, _ = make({"kind": "chirp", "width": 2 * edge, "period": period, "sample_rate": rate})
+    seen, near = look(to_int8(x, 100), rate), 0.005 * rate
+    assert abs(seen["from"] + edge) < near and abs(seen["to"] - edge) < near
+
+
+def test_what_is_seen_holds_the_power() -> None:
+    # Against the exact spectrum of the loop, which is one FFT of all of it
+    for p in ({"kind": "two_tone", "spacing": 2e5}, {"kind": "noise", "width": 3e5}, FM,
+              {"kind": "am", "tone": 5e3},
+              *({"kind": "digital", "modulation": m, "symbol_rate": 1e5} for m in MODULATIONS)):
+        x, rate, _ = make({**p, "offset": -0.3e6})
+        codes = to_int8(x, 100)
+        seen, y = look(codes, rate), codes[0::2] + 1j * codes[1::2]
+        power, f = np.abs(np.fft.fft(y)) ** 2, np.fft.fftfreq(len(y), 1 / rate)
+        outside = power[(f < seen["from"]) | (f > seen["to"])].sum() / power.sum()
+        assert outside < 0.015, p
+
+
 def test_known_bits_come_out_again() -> None:
     p = {"kind": "digital", "modulation": "gfsk", "symbol_rate": 20e3, "pattern": "prbs9"}
     x, rate, made = make(p)
@@ -85,7 +109,8 @@ def test_known_bits_come_out_again() -> None:
     {"kind": "digital", "modulation": "lora"}, {"kind": "digital", "pattern": "0xZZ"},
     {"kind": "digital", "pattern": "10201"}, {"kind": "digital", "pattern": ""},
     {"kind": "digital", "pattern": 1011},
-    {"kind": "digital", "symbol_rate": 100, "pattern": "prbs15"}, {**FM, "offset": 1e6}])
+    {"kind": "digital", "symbol_rate": 100, "pattern": "prbs15"}, {**FM, "offset": 1e6},
+    {"kind": "chirp", "period": 2, "sample_rate": 20e6}])
 def test_nonsense_is_refused(p: dict[str, Any]) -> None:
     with pytest.raises(BridgeError):
         make(p)
@@ -108,8 +133,22 @@ def test_what_was_prepared_is_what_is_sent(b: RunningBridge, radio_log: Any) -> 
     c.result("tx.stop")
     c.wait_event(lambda e: e["event"] == "tx_log")
     c.ws.close()
-    time.sleep(0.3)
-    assert not Path(got["-t"]).exists()                     # it goes with the page
+    until("the file going with its page", lambda: not Path(got["-t"]).exists())
+
+
+def test_the_radio_gets_the_amplifier_and_the_true_frequency(b: RunningBridge,
+                                                             radio_log: Any) -> None:
+    c, how = b.connect(), {**SEND, "freq": 2400e6, "amp": True, "ppm": 20}
+    d = c.result("tx.prepare", {"signal": FM})
+    s = c.result("tx.send", {**how, "id": d["id"]})["settings"]
+    c.result("tx.stop")
+    c.result("tx.tone", how)
+    c.result("tx.stop")
+    for got in radio_log("hackrf_transfer"):
+        # A crystal that is 20 ppm fast makes this 2400 MHz, at 2 Msps
+        assert abs(got["-f"] * (1 + 20e-6) - 2400e6) < 2 and got["-a"] == 1
+        assert abs(got["-s"] * (1 + 20e-6) - 2e6) < 2
+    assert len(radio_log("hackrf_transfer")) == 2 and s["freq"] == 2400e6 and s["amp"] is True
 
 
 def test_nothing_else_can_be_sent(b: RunningBridge, radio_log: Any) -> None:
@@ -209,6 +248,53 @@ def test_all_of_a_signal_has_to_fit(b: RunningBridge) -> None:
     d = c.result("tx.prepare", {"signal": {"kind": "noise", "width": 1e6}})
     c.result("tx.send", {**want, "id": d["id"], "freq": 927e6})
     c.result("tx.stop")
+
+
+def test_the_leak_in_the_centre_counts(b: RunningBridge, radio_log: Any) -> None:
+    # Regression: 1611 MHz is free, but it was sent with the board tuned to 1604 MHz
+    c = b.connect()
+    d = c.result("tx.prepare", {"signal": {**FM, "sample_rate": 20e6, "offset": 7e6}})
+    assert d["from"] > 6.9e6 and d["reach"][0] == 0 and d["reach"][1] == d["to"]
+    want = {**SEND, "id": d["id"], "freq": 1604e6}
+    assert "satellite navigation" in c.error("tx.send", want)["message"]
+    c.result("tx.limits", {**NARROW, "ranges": [[1615e6, 1620e6]]})
+    assert c.error("tx.send", {**want, "freq": 1611e6, "duration": 2})["code"] == "not_allowed"
+    assert radio_log("hackrf_transfer") == []
+
+
+def test_limits_hold_for_what_is_sent_once(b: RunningBridge, radio_log: Any) -> None:
+    c = b.connect()
+    c.result("tx.limits", {**NARROW, "max_seconds": 1})
+    d = c.result("tx.prepare", {"signal": {"kind": "morse", "text": "E"}, "once": True})
+    want = {"id": d["id"], "freq": 915e6, "confirm": True}
+    for change in ({"freq": 433.92e6}, {"txvga": 21}, {"amp": True}):
+        assert c.error("tx.send", {**want, **change})["code"] == "not_allowed"
+    d = c.result("tx.prepare", {"signal": {"kind": "morse", "text": "PARIS"}, "once": True})
+    assert "longer than" in c.error("tx.send", {**want, "id": d["id"]})["message"]
+    assert radio_log("hackrf_transfer") == []
+
+
+def test_all_of_a_recording_counts(b: RunningBridge, radio_log: Any) -> None:
+    # It may have anything in it, so the limits look at the whole sample rate
+    np.zeros(2_000_000, np.int8).tofile(b.record_dir / "quiet.iq")
+    write_sigmf_meta(str(b.record_dir / "quiet.iq"), 915e6, 2e6)
+    c = b.connect()
+    c.result("tx.limits", {**NARROW, "ranges": [[914e6, 916e6]]})
+    d = c.result("tx.prepare", {"file": "quiet.iq"})
+    assert d["reach"] == [-1e6, 1e6]
+    want = {"id": d["id"], "duration": 1, "confirm": True}
+    assert c.error("tx.send", {**want, "freq": 915.1e6})["code"] == "not_allowed"
+    assert radio_log("hackrf_transfer") == []
+    c.result("tx.send", {**want, "freq": 915e6})
+    c.result("tx.stop")
+
+
+def test_all_of_it_is_where_the_board_can_send(b: RunningBridge, radio_log: Any) -> None:
+    c = b.connect()
+    d = c.result("tx.prepare", {"signal": {"kind": "noise", "width": 1e6}})
+    for freq in (1.2e6, 5999.8e6):
+        assert "outside" in c.error("tx.send", {**SEND, "id": d["id"], "freq": freq})["message"]
+    assert radio_log("hackrf_transfer") == []
 
 
 @pytest.mark.parametrize("freq", [121.5e6, 137e6 - 1, 156.8e6, 406.05e6, 1090e6, 1575.42e6])

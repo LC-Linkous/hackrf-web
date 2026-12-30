@@ -208,6 +208,11 @@ def test_recording_cannot_follow_into_the_next_session(bridge: RunningBridge) ->
             msg = c._pump(10)
             got += isinstance(msg, dict) and msg.get("id") in (1, 2)
         assert sm._rec is None and c.result("record.status") == {"active": False}
+    # The moment in which the session ends but still says that it runs, held still:
+    c.result("session.start", IQ)
+    sm._recordable = False
+    assert c.error("record.start", {"max_seconds": 5})["code"] == "busy"
+    assert sm._rec is None
 
 
 def test_short_write_leaves_whole_samples(tmp_path: Path) -> None:

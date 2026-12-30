@@ -147,8 +147,9 @@ def replaying(make_bridge: Any, recording: str, monkeypatch: pytest.MonkeyPatch)
 def test_replay_plays_the_recording_over_and_over(replaying: Client) -> None:
     c = replaying
     assert c.hello["source"] == "replay" and c.hello["replay"]["name"] == "tone.iq"
-    s = c.result("session.start", {**IQ, "center": 5e9, "sample_rate": 20e6})["settings"]
-    assert (s["center"], s["sample_rate"], s["lna"]) == (100e6, 2e6, None)
+    s = c.result("session.start", {**IQ, "center": 5e9, "sample_rate": 20e6,
+                                   "ppm": 50})["settings"]      # it is corrected already
+    assert (s["center"], s["sample_rate"], s["lna"], s["ppm"]) == (100e6, 2e6, None, 0)
     f = c.spectrum_frames(12)[-1]                       # well past the end of 0.2 s
     level = np.frombuffer(f.payload, np.float32)
     at = f.header["start"] + (int(level.argmax()) + 0.5) * f.header["bin_width"]

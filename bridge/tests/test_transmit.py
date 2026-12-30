@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from conftest import TOKEN, Client, RunningBridge
+from conftest import TOKEN, Client, RunningBridge, until
 
 from hackrf_web import session
 
@@ -48,6 +48,15 @@ def wait_off(b: RunningBridge, seconds: float) -> None:
     end = time.monotonic() + seconds
     while on_air(b):
         assert time.monotonic() < end, "still transmitting"
+        time.sleep(0.02)
+
+
+def ends_and_stays_off(b: RunningBridge) -> None:
+    """No tone is on, starting or waiting, and none comes up in the next half second."""
+    until("the end of it", lambda: b.bridge.sm._job is None)
+    again = time.monotonic() + 0.5
+    while time.monotonic() < again:
+        assert b.bridge.sm._job is None and b.bridge.sm.state == "idle", "it came back"
         time.sleep(0.02)
 
 
@@ -147,8 +156,8 @@ def test_page_closing_while_the_tone_starts(b: RunningBridge) -> None:
         c = b.connect()
         c.ws.send(json.dumps({"id": 1, "method": "tx.tone", "params": TONE}))
         c.ws.close()
-        time.sleep(0.6)
-        assert not on_air(b)
+        until("the page being gone", lambda: not b.bridge.sm._tx_pages)
+        ends_and_stays_off(b)
 
 
 def test_tone_waits_out_a_busy_board(b: RunningBridge, radio_log: Any,
@@ -272,9 +281,7 @@ def test_switching_off_right_after_a_tone_is_never_missed(make_bridge: Any) -> N
         c.result("tx.enable", {"enabled": True})
         c.ws.send(json.dumps({"id": "t", "method": "tx.tone", "params": TONE}))
         c.result("tx.enable", {"enabled": False})
-        wait_off(b, 2)
-        time.sleep(0.4)
-        assert not on_air(b) and b.bridge.sm.state == "idle"
+        ends_and_stays_off(b)
 
 
 def test_unlocking_ends_with_the_page(make_bridge: Any) -> None:
@@ -282,8 +289,7 @@ def test_unlocking_ends_with_the_page(make_bridge: Any) -> None:
     c = b.connect()
     c.result("tx.enable", {"enabled": True})
     c.ws.close()
-    time.sleep(0.2)
-    assert not b.bridge.sm._tx_pages
+    until("the page being gone", lambda: not b.bridge.sm._tx_pages)
     assert b.connect().error("tx.tone", TONE)["code"] == "not_allowed"
 
 

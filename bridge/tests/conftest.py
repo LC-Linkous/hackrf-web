@@ -30,6 +30,14 @@ from hackrf_web.stubtools import install
 TOKEN = "test-token"
 
 
+def until(what: str, true: Callable[[], Any], seconds: float = 10.0) -> None:
+    """Wait for something, for as long as a busy computer may need."""
+    end = time.monotonic() + seconds
+    while not true():
+        assert time.monotonic() < end, f"{what}: not within {seconds:g} s"
+        time.sleep(0.02)
+
+
 @dataclass
 class Frame:
     header: dict[str, Any]

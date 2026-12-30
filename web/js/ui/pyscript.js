@@ -277,7 +277,7 @@ ${j.remove_dc ? '    pairs -= pairs.mean(axis=0)                     # the spike
 ` : `    x, rate, made = make(SIGNAL)
     codes = to_int8(x, AMPLITUDE)
     seen = look(codes, rate)
-    lo, hi = seen["from"], seen["to"]
+    lo, hi = min(0, seen["from"]), max(0, seen["to"])        # every HackRF leaks a carrier at FREQ
     print(made)
 `}    seconds = len(codes) / 2 / rate + 1.5 if ONCE else SECONDS     # it takes a moment to start
     quiet = np.zeros(2 * int((3 if ONCE else PAUSE) * rate), np.int8)

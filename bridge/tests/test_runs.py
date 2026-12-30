@@ -59,6 +59,8 @@ def test_the_meter_is_right() -> None:
     assert measure(noise)["snr"] is None                                # nothing there
     spike = measure(tone + noise + 0.5)                                 # not the board's own
     assert abs(spike["snr"] - d["snr"]) < 0.2
+    loud = measure(tone + noise + 0.4 * np.exp(-2j * np.pi * 0.2 * n))  # not another signal's
+    assert abs(loud["noise"] - d["noise"]) < 0.3 and abs(loud["snr"] - d["snr"]) < 0.4
     assert measure(np.clip((tone * 20).real, -1, 1) + 0j)["clipped"] > 0.1
 
 
@@ -160,6 +162,18 @@ def test_nothing_gets_in_between(client: Client) -> None:
                       ("run.start", RECORD)):
         assert client.error(method, p)["code"] == "busy"
     client.result("run.stop")
+
+
+def test_a_run_that_was_stopped_starts_nothing_more(bridge: RunningBridge) -> None:
+    # Between the stop and the moment in which the run notices
+    c, sm = bridge.connect(), bridge.bridge.sm
+    c.result("run.start", {**RECORD, "wait": 5})
+    run = sm.run
+    assert run is not None
+    sm._require_idle("the run", run)
+    run.cancel.set()
+    with pytest.raises(BridgeError, match="stopped"):
+        sm._require_idle("the run", run)
 
 
 def test_events_tell_how_far_it_is(client: Client) -> None:

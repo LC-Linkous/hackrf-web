@@ -141,6 +141,8 @@ def test_transmit(what: dict[str, Any], tmp_path: Path, stub_tools: str, radio_l
 def test_transmit_not_where_lives_depend_on_it(tmp_path: Path, stub_tools: str,
                                                radio_log: Any) -> None:
     run({**SEND, "what": "tone", "freq": 121.5e6}, tmp_path, stub_tools, "yes\n", 1)
+    beside = {"kind": "am", "sample_rate": 20e6, "offset": 7e6}     # 1604 MHz is not free
+    run({**SEND, "what": "am", "freq": 1604e6, "signal": beside}, tmp_path, stub_tools, "yes\n", 1)
     assert radio_log("hackrf_transfer") == []
 
 

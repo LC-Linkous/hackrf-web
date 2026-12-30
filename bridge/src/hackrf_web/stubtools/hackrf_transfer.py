@@ -58,7 +58,7 @@ def synth(freq: float, rate: float, seed: int = 0, lna: int = 32, vga: int = 28,
     More gain makes everything larger. Only the LNA and the amplifier also make
     a signal stand further above the noise, as in a real receiver.
     """
-    front = lna + 14 * amp
+    front = lna + 11 * amp
     scale = 10 ** ((front + vga - 60) / 20)
     hiss = 0.62 * scale * ((1 + 10 ** ((20 - front) / 10)) / (1 + 10 ** ((20 - 32) / 10))) ** 0.5
     codes_rms = noise * (0.5 ** 2 + hiss ** 2) ** 0.5       # and the converter's own noise
