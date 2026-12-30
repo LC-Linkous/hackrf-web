@@ -234,12 +234,28 @@ class SessionManager:
                 self._end_listening()
                 self.monitor_stop()
                 self._zooms.clear()
+                if p.get("antenna_power") is True:
+                    self._power_off(dev)
             finally:
                 self._pipeline = self._health = self._latest = None
                 self._job = None
                 if self.state != "idle":
                     self._set_state("idle", reason=reason)
                 job.done.set()
+
+    def _power_off(self, dev: Any) -> None:
+        """Device thread, after a session that powered the antenna port.
+
+        The board switches the power off when the tool closes it. A tool that was
+        killed never did; opening and closing the board once more makes up for it.
+        """
+        child = getattr(dev, "child", None)
+        if child is None or child.returncode in (0, None):
+            return
+        try:
+            dev.info()
+        except Exception as e:
+            self._log(f"antenna power may still be on: unplug the board to be sure ({e})", "error")
 
     def _began(self, job: Job, settings: dict[str, Any]) -> None:
         self.seq = self.dropped = 0
@@ -401,14 +417,16 @@ class SessionManager:
         f_min, f_max = f_min // 1e6 * 1e6, -(-f_max // 1e6) * 1e6   # whole MHz, outward
         ppm = _ppm(p)
         clock = 1 + ppm / 1e6       # the tool takes whole MHz only, so the names are corrected
-        passes = dev.sweep_passes(f_min, f_max, bin_width=bin_width, **_gains(p))
+        power = switch(p, "antenna_power")
+        passes = dev.sweep_passes(f_min, f_max, bin_width=bin_width, bias_tee=power, **_gains(p))
         job.force = dev.end_child
         used: dict[str, Any] = dict(dev.last_params or {})   # after hackrfpy's checks and snapping
         settings: dict[str, Any] = {
             "mode": "sweep", "unit": "dB(hackrf_sweep)", "level_unit": "dBFS",
             "f_min": f_min, "f_max": f_max,
             "bin_width": used.get("bin_width"), "lna": used.get("lna"),
-            "vga": used.get("vga"), "amp": bool(used.get("amp")), "ppm": ppm}
+            "vga": used.get("vga"), "amp": bool(used.get("amp")), "ppm": ppm,
+            "antenna_power": bool(used.get("bias_tee"))}
         try:
             # The first pass proves the board is there.
             fr = next(passes, None)
@@ -457,32 +475,33 @@ class SessionManager:
         overlap = choice(p, "overlap", tuple(OVERLAPS), 0)
         detector = choice(p, "detector", ("average", "peak"), "average")
         ppm = 0.0 if replay else _ppm(p)            # a recording's frequency is right already
-        clock = 1 + ppm / 1e6
+        power = switch(p, "antenna_power") and not replay
         dc, gains, found = switch(p, "dc"), _gains(p), None
         if switch(p, "auto_gain"):
             if replay:
                 raise BridgeError("unsupported", "a recording's gain can't be changed")
             self._log("looking for a good gain")
-            found = find_gain(dev, job, center / clock, rate, gains["amp"],
-                              lambda d: self.emit("gain", d))
+            found = find_gain(dev, job, center, rate, gains["amp"],
+                              lambda d: self.emit("gain", d), ppm=ppm, bias_tee=power)
             if found["status"] != "nothing":        # else keep what the person had
                 gains.update(lna=found["lna"], vga=found["vga"])
             self._log(f"gain search: {found['status']}, lna {gains['lna']} vga {gains['vga']}, "
                       f"{found['tries']} tries")
         with scene:
             rx, source, blocks, first = patiently(
-                job, lambda: self._open_receiver(dev, job, center / clock, rate,
-                                                 {**gains, "baseband_bw": width}))
+                job, lambda: self._open_receiver(dev, job, center, rate, {
+                    **gains, "baseband_bw": width, "ppm": ppm, "bias_tee": power}))
         recorded: list[Recorder] = []
         peak: PeakTap | None = None
         try:
             used: dict[str, Any] = dict(dev.last_params or {})
             source.sample_rate = rate = float(used.get("sample_rate", rate))
-            source.center_freq = center = float(used.get("freq", center)) * clock
+            source.center_freq = center = float(used.get("freq", center))
             settings: dict[str, Any] = {
                 "mode": "iq", "unit": "dBFS", "level_unit": "dBFS", "center": center,
                 "sample_rate": rate, "lna": used.get("lna"), "vga": used.get("vga"),
                 "amp": bool(used.get("amp")), "baseband_bw": used.get("baseband_bw"),
+                "antenna_power": bool(used.get("bias_tee")),
                 "filter": width,                        # what was asked for; None: to fit the rate
                 "fft_size": nfft, "avg": avg,
                 "overlap": overlap, "detector": detector,
@@ -954,9 +973,9 @@ class SessionManager:
                                                             self.limits.max_seconds)}
         self.limits.check(want["freq"], want["freq"], want["txvga"], want["amp"], want["duration"])
 
-        def start(dev: Any, freq: float) -> Any:
-            return dev.transmit_cw(freq, rate, amplitude=amplitude, txvga=want["txvga"],
-                                   amp=want["amp"])
+        def start(dev: Any) -> Any:
+            return dev.transmit_cw(want["freq"], rate, amplitude=amplitude, txvga=want["txvga"],
+                                   amp=want["amp"], ppm=want["ppm"])
         return self._launch("tx.tone", "tx", self._send_it, {
             **want, "start": start, "amplitude": amplitude, "made": {"kind": "tone"}}, owner)
 
@@ -985,10 +1004,10 @@ class SessionManager:
             self.limits.check(want["freq"] + it.lo, want["freq"] + it.hi, want["txvga"],
                               want["amp"], want["duration"])
 
-        def start(dev: Any, freq: float) -> Any:
+        def start(dev: Any) -> Any:
             # repeat, also for once: only then is there a handle that can stop it at once
-            return dev.transmit(freq, it.rate, it.path, txvga=want["txvga"], amp=want["amp"],
-                                repeat=True)
+            return dev.transmit(want["freq"], it.rate, it.path, txvga=want["txvga"],
+                                amp=want["amp"], ppm=want["ppm"], repeat=True)
         return self._launch("tx.send", "tx", self._send_it, {
             **want, "start": start, "amplitude": it.made.get("amplitude"),
             "made": {**it.made, "once": it.once, "pause": it.pause}}, owner)
@@ -1035,8 +1054,7 @@ class SessionManager:
         """One attempt, start to finish. None if it ended as it should, else the reason."""
         # No duration here on purpose: with one, hackrfpy blocks until it is over
         # and returns nothing that could stop it.
-        clock = 1 + p["ppm"] / 1e6
-        handle = p["start"](dev, p["freq"] / clock)
+        handle = p["start"](dev)
         launched, wall = time.monotonic(), time.time()
         end = launched + p["duration"]
         job.force = handle.stop
@@ -1044,7 +1062,7 @@ class SessionManager:
         died = False
         try:
             used: dict[str, Any] = dict(dev.last_params or {})
-            s = {"mode": "tx", "freq": round(float(used.get("freq", 0)) * clock),
+            s = {"mode": "tx", "freq": round(float(used.get("freq", 0))),
                  "ppm": p["ppm"], "sample_rate": used.get("sample_rate"),
                  "txvga": used.get("txvga"), "amplitude": p["amplitude"],
                  "amp": bool(used.get("amp")), "duration": round(p["duration"], 3),

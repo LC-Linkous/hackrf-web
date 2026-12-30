@@ -244,7 +244,7 @@ class Bridge:
                 "stereo", "sideband", "zoom",
                 *DECODERS]
         if not self.replay:
-            have += ["sweep", "record", "auto_gain", "select", "runs"]
+            have += ["sweep", "record", "auto_gain", "select", "runs", "antenna_power"]
         if self.tx_unlock:
             have += ["tx", "tx_send"]
         return have

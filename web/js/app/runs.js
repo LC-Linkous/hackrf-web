@@ -34,7 +34,7 @@ const JOBS = { run: recordJob, step: stepsJob };
 /** Say under a form what pressing its button will do. */
 function foretell() {
   for (const [k, job] of Object.entries(JOBS)) {
-    let t; try { const p = job(), rate = p.iq.sample_rate; t = p.kind === 'record' ? `${fmtHzExact(p.iq.center)}, ${fmtHz(rate)} wide, LNA ${p.iq.lna}, VGA ${p.iq.vga}, amplifier ${p.iq.amp ? 'on' : 'off'}: as on the IQ tab and the gain card. Takes about ${span(lasts(p))} and ${size(2 * rate * p.count * p.seconds)}.` : `${p.values.length} step${p.values.length === 1 ? '' : 's'}, about ${span(lasts(p))}. All else is as on the IQ tab and the gain card.`; } catch (e) { t = e.message; }
+    let t; try { const p = job(), rate = p.iq.sample_rate; t = p.kind === 'record' ? `${fmtHzExact(p.iq.center)}, ${fmtHz(rate)} wide, LNA ${p.iq.lna}, VGA ${p.iq.vga}, amplifier ${p.iq.amp ? 'on' : 'off'}${p.iq.antenna_power ? ', antenna power on' : ''}: as on the IQ tab and the gain card. Takes about ${span(lasts(p))} and ${size(2 * rate * p.count * p.seconds)}.` : `${p.values.length} step${p.values.length === 1 ? '' : 's'}, about ${span(lasts(p))}. All else is as on the IQ tab and the gain card.`; } catch (e) { t = e.message; }
     text(`${k}About`, t);
   }
 }

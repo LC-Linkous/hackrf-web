@@ -8,16 +8,20 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 ### Please note
 
 - **IQ recordings made on Windows with an earlier version are suspect.** The HackRF tools
-  corrupt live streams there. hackrfpy 1.3 repairs that, and hackrf-web needs 1.3.1.
+  corrupt live streams there. hackrfpy 1.3 repairs that, and hackrf-web needs 1.4.
 - `uv run hackrf-web` opens the page from your own copy now. The demo on GitHub Pages opens
   only with `--hosted`, and may connect only then.
 - Transmitting is switched on with a box on the page, for that page only. `--allow-tx` starts
   with it on, `--no-tx` makes it impossible. It is not available on macOS. Frequencies of
   aircraft, distress calls and satellite navigation are refused.
+- The RF amplifier adds about 11 dB, not the 14 dB that the page said. If you set levels in dBm
+  with the amplifier on, do it again.
 - Scan levels are in dB on `hackrf_sweep`'s own scale. They were labelled dBFS, which is wrong.
 
 ### New
 
+- **Antenna power** (3.3 V on the antenna connector) for active antennas and amplifiers while
+  receiving. Off at every start, never saved, and shown in the top bar while it is on.
 - **Listen:** FM radio in stereo with station names (RDS), narrow FM, AM and single sideband. Scan a range, save
   stations and scan only those, pass by the ones you don't want, save the sound as WAV.
 - **Monitor:** a list of every burst, or decoded packets: Bluetooth LE, Wi-Fi beacons, key

@@ -42,18 +42,18 @@ const named = fields => Object.fromEntries(Object.entries(fields).filter(([id]) 
 const words = e => Object.fromEntries(Object.entries(cleanExperiment(e)).map(([k, v]) => [EXPERIMENT[k], v]));
 /** What a file says about how it was made, by the names on the screen. The fields of the Runs tab only count for a run. */
 export function facts(d) {
-  const fields = Object.fromEntries(Object.entries(d.setup?.fields || {}).filter(([k]) => d.run || !/^(run|step)[A-Z]/.test(k))), amp = d.used?.session?.amp;
-  return { ...words(d.experiment), ...named(fields), ...(d.clock_ppm != null && { 'Clock correction (ppm)': d.clock_ppm }), ...(amp != null && { 'RF amplifier': amp ? 'on' : 'off' }), ...(d.board?.name && { Board: `${d.board.name}${d.board.serial ? ` ${String(d.board.serial).slice(-8)}` : ''}` }) };
+  const fields = Object.fromEntries(Object.entries(d.setup?.fields || {}).filter(([k]) => d.run || !/^(run|step)[A-Z]/.test(k))), amp = d.used?.session?.amp, power = d.used?.session?.antenna_power;
+  return { ...words(d.experiment), ...named(fields), ...(d.clock_ppm != null && { 'Clock correction (ppm)': d.clock_ppm }), ...(amp != null && { 'RF amplifier': amp ? 'on' : 'off' }), ...(power != null && { 'Antenna power': power ? 'on' : 'off' }), ...(d.board?.name && { Board: `${d.board.name}${d.board.serial ? ` ${String(d.board.serial).slice(-8)}` : ''}` }) };
 }
 /** Say what a file was made with, and what is different now. */
 export function showDetails(d, name) {
-  const s = d.used.session || {}, amp = s.amp != null && s.amp !== $('amp').checked, there = facts({ ...d, used: null, board: null }), here = facts({ experiment: settings.experiment, setup: { fields: configs.readFields($) }, clock_ppm: settings.ppm, run: d.run });
+  const s = d.used.session || {}, amp = s.amp != null && s.amp !== $('amp').checked, power = s.mode && !!s.antenna_power !== $('antPower').checked, there = facts({ ...d, used: null, board: null }), here = facts({ experiment: settings.experiment, setup: { fields: configs.readFields($) }, clock_ppm: settings.ppm, run: d.run });
   const diff = differences(there, here).filter(([k]) => k in there), when = new Date(d.written || NaN), known = !Number.isNaN(+when);
   $('detailsTitle').textContent = d.experiment.name || name; $('detailsWhen').textContent = [name, known && when.toLocaleString(), d.board?.name && `${d.board.name}${d.board.serial ? ` · ${String(d.board.serial).slice(-8)}` : ''}`, d.used.signal?.arriving != null && d.used.signal.arriving < 0.95 && 'samples were lost'].filter(Boolean).join(' · ');
   $('detailsNotes').textContent = d.experiment.notes || ''; $('detailsNotes').hidden = !d.experiment.notes;
   $('detailsSame').textContent = diff.length ? '' : 'Everything is set the same now.';
   $('detailsTable').hidden = !diff.length; $('detailsTable').tBodies[0].replaceChildren(...diff.map(([k, a, b]) => h('tr', {}, h('td', {}, k), h('td', {}, a || '—'), h('td', {}, b || '—'))));
-  $('detailsAmp').hidden = !amp; if (amp) $('detailsAmp').textContent = `It was made with the RF amplifier ${s.amp ? 'on' : 'off'}. Switch it yourself, if that is safe for what is connected.`;
+  $('detailsAmp').hidden = !amp && !power; $('detailsAmp').textContent = `It was made with ${[amp && `the RF amplifier ${s.amp ? 'on' : 'off'}`, power && `antenna power ${s.antenna_power ? 'on' : 'off'}`].filter(Boolean).join(' and ')}. Switch that yourself, if it is safe for what is connected.`;
   $('detailsUse').hidden = !d.setup; $('detailsUse').onclick = () => {
     const odd = useFields(configs.parse(JSON.stringify(d.setup))); $('details').close(); if (d.used.session?.mode) setForm(d.used.session.mode === 'sweep' ? 'sweep' : 'iq');
     con.dim(`using the settings of ${name}${odd.length ? `; left out, because they don't fit here: ${odd.join(', ')}` : ''}`); };

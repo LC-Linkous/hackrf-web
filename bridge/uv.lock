@@ -102,7 +102,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "hackrfpy", specifier = ">=1.3.1,<2" },
+    { name = "hackrfpy", specifier = ">=1.4.0,<2" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "sdr-dsp", specifier = ">=1.0,<2" },
     { name = "websockets", specifier = ">=13" },
@@ -118,15 +118,15 @@ dev = [
 
 [[package]]
 name = "hackrfpy"
-version = "1.3.1"
+version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/72/51/15b11fc81c83bf79f825ea64d1955c27606014ff033563a432c5e11e3c24/hackrfpy-1.3.1.tar.gz", hash = "sha256:291eddb19b9638a5329f700bf431cd27d38f5ee3b320ac3ea697a1a0f8a87765", size = 81813, upload-time = "2026-12-24T01:06:18.686Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f5/b6/ed90bb417c35a699f09886eda1c04b6e2d8b56a392c9026914d0bf0abe47/hackrfpy-1.4.0.tar.gz", hash = "sha256:34310939f5fd8dc1578d37223e365a31b5d505ee728f03250a2127e4df6f16ef", size = 110202, upload-time = "2026-12-30T18:55:03.706Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b4/19/51872acc1a9988e9202ba3f883bb241e8fe6cf217046032ec7a19fb6ddd4/hackrfpy-1.3.1-py3-none-any.whl", hash = "sha256:21013a7acdbf3acb02cf3419bd841789cda710f7f8f4b030cce8e3f442d9c18a", size = 87032, upload-time = "2026-12-24T01:06:17.555Z" },
+    { url = "https://files.pythonhosted.org/packages/24/e4/6a25347b116a59d79b7c651d86c4faefc5ab2d65a720963a8e6d9885f1c0/hackrfpy-1.4.0-py3-none-any.whl", hash = "sha256:37e6454371e3e1ecbb63b99328799e882b95dbbf470b5915a555095d67ef5c93", size = 117029, upload-time = "2026-12-30T18:55:02.454Z" },
 ]
 
 [[package]]

@@ -3,7 +3,7 @@
 import { MONITORS } from '../ui/monitors.js';
 import { stretchable } from '../ui/panes.js';
 import { applyTheme, flipTheme, onComputerTheme, settings, theme } from '../ui/settings.js';
-import { refreshFlow, refreshHealth, refreshTune, showGains } from './cards.js';
+import { refreshFlow, refreshHealth, refreshPower, refreshTune, showGains } from './cards.js';
 import { refreshCloser } from './closer.js';
 import { refreshBase } from './hunting.js';
 import { refreshListen } from './listening.js';
@@ -77,7 +77,7 @@ export function refreshSessionUi() {
   refreshHealth(); refreshListen(); refreshTune(); refreshFlow(); refreshBase(); sigList.draw(true);
   $('snapBtn').disabled = !iqRun; $('tuneBtn').disabled = !on || !state.markers.length || recording || s.state === 'tx';
   ['preflightBtn', 'detectBtn'].forEach(id => $(id).disabled = !on || run || !!state.checking); $('diagHint').hidden = !(on && run);
-  refreshTransmit(); refreshRuns(); refreshCloser();
+  refreshPower(); showGains(); refreshTransmit(); refreshRuns(); refreshCloser();
   if (running()) { $('runBtn').textContent = 'Stop the run'; $('runBtn').disabled = !!state.busy; $('runBtn').classList.add('running'); $('runBtn').title = ''; $('applyBtn').hidden = true; $('tuneBtn').disabled = $('scanBtn').disabled = true; }
   // A replayed recording has its own frequency, rate and gains.
   const replay = replaying(), only = state.hello?.replay; $('replayNote').hidden = !only; if (only) $('replayNote').textContent = `Replaying ${replay.name}, ${replay.seconds} s, over and over. Its frequency and gains can't be changed.`;

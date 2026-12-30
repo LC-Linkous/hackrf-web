@@ -61,7 +61,9 @@ class Recorder:
         s = self.settings
         write_sigmf_meta(self.path, s["center"], self.sample_rate, lna=s["lna"], vga=s["vga"],
                          amp=s["amp"], start_time=self.start_time,
-                         extra={"hackrf-web:bridge": True, **self.extra,
+                         extra={"hackrf-web:bridge": True,
+                                **({"hackrf:bias_tee": True} if s.get("antenna_power") else {}),
+                                **self.extra,
                                 **{f"hackrf-web:{k}": v for k, v in extra.items()}})
 
     def read_sidecar(self) -> Any:

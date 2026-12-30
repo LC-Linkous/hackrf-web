@@ -61,9 +61,24 @@ export function refreshFlow() {
   say('flowMonitor', !m.on ? 'off' : m.decode && m.decode !== 'bursts' ? decoderName(m.decode).replace(/[:(].*/, '').trim() : 'bursts');
   say('flowState', s.state === 'idle' ? '' : bad ? 'losing data' : iq && a != null ? 'complete' : ''); $('flowCard').dataset.level = bad ? 'warn' : iq && a != null ? 'ok' : '';
 }
-export function showGains() { const unknown = !!replaying(); $('lnaOut').textContent = unknown ? '—' : snapGain('lna', +$('lna').value); $('vgaOut').textContent = unknown ? '—' : snapGain('vga', +$('vga').value); $('gainState').textContent = unknown ? '' : `LNA ${$('lnaOut').textContent}, VGA ${$('vgaOut').textContent}${$('amp').checked ? ', amp on' : ''}`; }
+export function showGains() { const unknown = !!replaying(); $('lnaOut').textContent = unknown ? '—' : snapGain('lna', +$('lna').value); $('vgaOut').textContent = unknown ? '—' : snapGain('vga', +$('vga').value); $('gainState').textContent = unknown ? '' : `LNA ${$('lnaOut').textContent}, VGA ${$('vgaOut').textContent}${$('amp').checked ? ', amp on' : ''}${$('antPower').checked ? ', power on' : ''}`; }
+/** Asked each time it is ticked: DC can damage what is connected. */
+let agreed = false;
+function askPower() {
+  if ($('antPower').checked && !confirm('Put 3.3 V DC on the antenna connector while receiving?\n\nOnly do this for an antenna or amplifier that needs it, at most 50 mA. Some antennas are a short circuit for DC, and other equipment can be damaged.')) $('antPower').checked = false;
+  agreed = $('antPower').checked;
+}
+/** The power's box and the badge. Without a bridge that can switch it, it is off. */
+export function refreshPower() {
+  const can = !!state.rf?.has('antenna_power') && !replaying(), s = state.session; if (!can) agreed = false;
+  if (!can || (s.state === 'idle' && !agreed && !state.busy)) $('antPower').checked = false;      // also if another page had switched it on
+  $('antPower').disabled = !can || running(); $('antPower').parentElement.title = can ? 'Puts up to 50 mA of DC on the antenna connector while it receives' : !state.rf ? 'Connect to a bridge first.' : state.demo ? 'Not in the demo.' : replaying() ? 'This needs a board.' : OLD_BRIDGE;
+  $('powerBadge').hidden = !(s.state !== 'idle' && s.settings?.antenna_power);
+}
 
 export function wire() {
+  $('antPower').checked = false; $('antPower').addEventListener('input', askPower);
+  $('powerBadge').addEventListener('click', () => { $('antPower').checked = agreed = false; showGains(); state.rf?.stop().catch(e => fault(e.message)); });
   $('gainForm').addEventListener('input', () => { showGains(); refreshSessionUi(); });
   $('gainForm').addEventListener('submit', e => { e.preventDefault(); if (!$('applyBtn').hidden && !$('applyBtn').disabled) run(true); });
   $('tuneForm').addEventListener('submit', e => { e.preventDefault(); moveTo(parseFloat($('tuneFreq').value) * 1e6); $('tuneFreq').blur(); });

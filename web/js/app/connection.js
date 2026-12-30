@@ -88,7 +88,7 @@ function askForToken() { lookAt('plots'); state.welcome = true; refreshScreens()
 /** lost: why, if it was not the person's choice. */
 export async function disconnect(lost) {
   if (!state.rf) return;                                     // still opening: connect() reports it
-  const rf = state.rf, wasDemo = state.demo; state.rf = null; state.leaving = true; $('connectBtn').disabled = true;
+  const rf = state.rf, wasDemo = state.demo; state.rf = null; $('antPower').checked = false; state.leaving = true; $('connectBtn').disabled = true;
   rf.link.onEvent = rf.link.onFrame = rf.link.onClose = null;
   // Only end what this tab began: another tab may be using the board.
   try { if (!lost && state.mine) await rf.stop(); } catch {}

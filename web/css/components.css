@@ -69,7 +69,7 @@ table.signals tr.new { background: color-mix(in srgb, var(--err) 14%, transparen
 code { font-family: var(--mono); font-size: .9em; background: var(--screen); border: 1px solid var(--edge); padding: 0 4px; border-radius: 3px; }
 
 /* running state for Single / Continuous / CW */
-.btn.running { background: var(--warn); border-color: var(--warn); color: #1a1a1a; font-weight: 700; }
+.btn.running, .btn.running:hover:not(:disabled) { background: var(--warn); border-color: var(--warn); color: #1a1a1a; font-weight: 700; }
 .btn.running::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #1a1a1a; margin-right: 8px; animation: pulse 1s ease-in-out infinite; vertical-align: 1px; }
 @keyframes pulse { 50% { opacity: .25; } }
 .btn.busy { color: var(--ink-2); }

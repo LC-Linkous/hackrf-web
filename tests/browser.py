@@ -39,7 +39,14 @@ class Page:
         self.p = browser.new_context(viewport={"width": width, "height": height},
                                      accept_downloads=True).new_page()
         self.p.on("pageerror", lambda e: self.problems.append(f"error: {e}"))
-        self.p.on("dialog", lambda d: d.accept())
+        self.asked: list[str] = []
+        self.agree = True
+
+        def answer(d: Any) -> None:
+            self.asked.append(d.message)
+            d.accept() if self.agree else d.dismiss()
+
+        self.p.on("dialog", answer)
         self.p.on("request", lambda r: self._asked(r.url))
         self.p.goto(url)
 
@@ -240,6 +247,27 @@ def steps_a_setting_and_compares(a: Page) -> None:
     a.until("comparing", lambda: a.seen("pairPlot") and "+0.0 dB" in a.text("pairSaid"))
     a.click("plotsTab")
     a.click("modeIq")
+    a.click("runBtn")
+    a.button("Stop IQ")
+
+
+@step
+def powers_the_antenna_only_after_asking(a: Page) -> None:
+    a.click("runBtn")                       # IQ is still running
+    a.button("Start IQ")
+    box, a.agree = a.p.locator("#antPower"), False
+    assert not box.is_checked() and box.is_enabled()
+    box.click()
+    assert "3.3 V" in a.asked[-1] and not box.is_checked()
+    a.agree = True
+    box.click()
+    assert box.is_checked() and not a.seen("powerBadge")
+    a.click("runBtn")
+    a.until("the power showing", lambda: a.seen("powerBadge"))
+    a.click("powerBadge")
+    a.until("it being off", lambda: not a.seen("powerBadge"))
+    a.button("Start IQ")
+    assert not box.is_checked()
     a.click("runBtn")
     a.button("Stop IQ")
 

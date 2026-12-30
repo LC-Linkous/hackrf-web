@@ -259,7 +259,7 @@ test('the constellation is enlarged only as far as the signal fits', async () =>
 test('setups are saved without what must not travel, and odd ones are refused', async () => {
   const { make, parse, putField, FIELDS } = await js('ui/configs.js'), html = root('web/index.html');
   for (const id of FIELDS) assert.ok(html.includes(`id="${id}"`), id);
-  for (const id of ['amp', 'txEnable', 'txAmp', 'txFreq', 'pagerText', 'bridgeToken', 'bridgeAddr']) assert.ok(!FIELDS.includes(id), id);
+  for (const id of ['amp', 'antPower', 'txEnable', 'txAmp', 'txFreq', 'pagerText', 'bridgeToken', 'bridgeAddr']) assert.ok(!FIELDS.includes(id), id);
   const c = make({ palette: 'x', bridgeAddr: '127.0.0.1:1' }, { fMin: '88' }, {}, '1'); assert.ok(!JSON.stringify(c).includes('127.0.0.1')); assert.equal(parse(JSON.stringify(c)).fields.fMin, '88');
   for (const bad of ['nope', '{}', '[]', 'null', '{"format":"hackrf-web-config","version":9}']) assert.throws(() => parse(bad), Error, bad);
   assert.deepEqual(parse('{"format":"hackrf-web-config","version":1,"fields":[1],"settings":"x"}').fields, {});
@@ -328,8 +328,9 @@ test('what is typed on the Transmit tab becomes what the bridge asks for', async
 test('levels in dBm follow the gain', async () => {
   const { calibrate, inDbm } = await js('ui/level.js'), sw = { mode: 'iq', unit: 'dBFS', pts: 5, f: [1, 2, 3, 4, 5], dbm: Float32Array.of(-70, -30, -70, -70, -70), settings: { lna: 32, vga: 28, amp: false } };
   const cal = calibrate(sw, 1, -40, 0), at = (x, c = cal) => inDbm({ ...sw, ...x }, c); assert.equal(at({}).dbm[1], -40); assert.equal(at({}).unit, 'dBm');
-  assert.equal(at({ settings: { lna: 24, vga: 28, amp: true } }).dbm[1], -46); assert.equal(calibrate(at({}), 1, -40, 0).k, cal.k);           // also from a frame that is in dBm
+  assert.equal(at({ settings: { lna: 24, vga: 28, amp: true } }).dbm[1], -43); assert.equal(calibrate(at({}), 1, -40, 0).k, cal.k);           // also from a frame that is in dBm
   assert.equal(at({ mode: 'sweep' }).unit, 'dBFS'); assert.equal(at({ settings: { lna: null } }).unit, 'dBFS'); assert.equal(at({}, null).unit, 'dBFS');
+  const lit = { ...sw.settings, antenna_power: true }, powered = calibrate({ ...sw, settings: lit }, 1, -40, 0); assert.equal(at({ settings: lit }).unit, 'dBFS'); assert.equal(at({}, powered).unit, 'dBFS'); assert.equal(at({ settings: lit }, powered).dbm[1], -40);      // power may have switched an amplifier on
 });
 
 test('the Packets tab counts what it says it counts', async () => {

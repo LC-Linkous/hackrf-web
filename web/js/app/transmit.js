@@ -88,7 +88,7 @@ async function transmit() {
   try {
     frequency(); const duration = parseFloat($('txDur').value); if (!once && !(duration > 0 && duration <= most)) throw new Error(`Set a duration of at most ${most} s.`);
     const it = tone ? null : await prepare(), now = frequency(), why = forbidden(limits, now + (it?.reach[0] || 0), now + (it?.reach[1] || 0)); if (why) throw new Error(why);
-    const how = once ? `once, ${+it.seconds.toFixed(2)} s` : `for at most ${duration} s`, strong = `TX VGA ${txvga} dB, ${tone ? `DAC amplitude ${$('txAmpl').value}/127` : `highest value ${it.peak}/127`}, amplifier ${amp ? 'ON (+14 dB)' : 'off'}`;
+    const how = once ? `once, ${+it.seconds.toFixed(2)} s` : `for at most ${duration} s`, strong = `TX VGA ${txvga} dB, ${tone ? `DAC amplitude ${$('txAmpl').value}/127` : `highest value ${it.peak}/127`}, amplifier ${amp ? 'ON (+11 dB)' : 'off'}`;
     if (!confirm(`Transmit ${SIGNALS[kind()].name.toLowerCase()}?\n\n${fmtHzExact(now)}${it ? `, ${fmtHz(it.occupied)} wide` : ''}, ${how}\n${strong}\n\nMake sure the antenna port is connected to a dummy load or an antenna you are allowed to use on this frequency. The page cannot check either.`)) return;
     say('starting…'); const common = withDetails({ freq: now, txvga, amp, ppm: settings.ppm });
     if (tone) await rf.txTone({ ...common, duration, amplitude: +$('txAmpl').value }); else await rf.txSend({ ...common, id: it.id, ...(!once && { duration }) });

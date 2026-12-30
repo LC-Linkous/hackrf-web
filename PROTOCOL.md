@@ -183,8 +183,12 @@ One session at a time; every change goes through `idle`.
 Gains are `lna` (0 to 40 dB; 32), `vga` (0 to 62 dB; 28) and `amp` (switch,
 off). They are snapped to the board's steps.
 
+`antenna_power` (switch, off; feature `antenna_power`) puts 3.3 V DC on the antenna connector while
+the board receives. It has to be asked for in every start, goes off when the session ends, however
+it ends, and is ignored for a recording that is played. `settings.antenna_power` says whether it is on.
+
 `ppm` (-100 to 100; 0) is how many millionths the board's clock is too fast. Frequencies in calls
-and replies are always the true ones; the board is tuned so that they are. `hackrf_sweep` takes
+and replies are always the true ones; the board is tuned so that they are, and its sample rate is corrected too. `hackrf_sweep` takes
 whole MHz only, so there `start` and `stop` are corrected instead. A recording that is played
 needs none.
 
@@ -460,7 +464,8 @@ were killed.
                "details", "ppm", "filter", "window", "peak",
                "stereo", "sideband", "zoom",
                "ble", "adsb", "ais", "acars", "aprs", "same", "sonde", "lora", "zigbee", "wifi", "pager", "fobs", "meteor",
-               "sweep", "record", "auto_gain", "select", "runs", "tx", "tx_send"],
+               "sweep", "record", "auto_gain", "select", "runs", "antenna_power",
+               "tx", "tx_send"],
   "fake": false, "tx_max_seconds": 30,
   "allow_tx": false,       // transmit is on for this page from the start
   "tx_unlock": true }      // tx.enable may switch it on

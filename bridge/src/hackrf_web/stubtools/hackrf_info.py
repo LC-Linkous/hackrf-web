@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
-from .common import serials
+from .common import power, serials
 
 HEAD = """\
 hackrf_info version: 2024.02.1
@@ -23,3 +23,4 @@ Hardware supported by installed firmware:
 if __name__ == "__main__":
     print(HEAD + "\n".join(BOARD.format(index=i, serial=s) for i, s in enumerate(serials())),
           end="")
+    power(False)

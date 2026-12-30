@@ -24,7 +24,7 @@ function act() {
   if (state.tab === 'monitor' && state.busy !== 'starting') return state.monitor.on ? stopMonitor() : $('roundSel').value ? startRound() : startMonitor();
   return run();
 }
-function gains() { return { lna: +$('lna').value, vga: +$('vga').value, amp: $('amp').checked }; }
+function gains() { return { lna: +$('lna').value, vga: +$('vga').value, amp: $('amp').checked, antenna_power: $('antPower').checked }; }
 /** The person stopped it before it had begun: not a fault. */
 export const cancelled = e => /was stopped as it was starting/.test(e.message);
 /** Everything a start would use, checked. */
@@ -38,7 +38,7 @@ export function paramsOf(form) {
 }
 const FORM = { sweep: ['fMin', 'fMax', 'binWidth', 'lna', 'vga'], iq: ['center', 'sampleRate', 'fftSize', 'avgN', 'detSel', 'overlapSel', 'windowSel', 'filterSel', 'lna', 'vga'] };
 /** ppm: the clock correction it runs with. */
-export const formKey = (ppm = settings.ppm) => [state.form, ...FORM[state.form].map(id => { const v = $(id).value; return Number.isNaN(+v) ? v : +v; }), $('amp').checked, ppm].join();
+export const formKey = (ppm = settings.ppm) => [state.form, ...FORM[state.form].map(id => { const v = $(id).value; return Number.isNaN(+v) ? v : +v; }), $('amp').checked, $('antPower').checked, ppm].join();
 /** Which mode is needed now. The tab follows, unless it already uses that mode. */
 export function setForm(mode) { state.form = mode; if (state.tab !== 'rec' && (state.tab === 'sweep') !== (mode === 'sweep')) state.tab = mode; refreshSessionUi(); }
 export function setTab(tab) { state.tab = tab; if (tab !== 'rec') state.form = tab === 'sweep' ? 'sweep' : 'iq'; refreshSessionUi(); }
@@ -86,7 +86,7 @@ export function joinSession() {
   const set = (id, v) => { if (v == null) return; if ($(id).tagName === 'SELECT') setSelect(id, v); else $(id).value = String(v); };
   if (mode === 'iq') { set('center', g.center / 1e6); set('sampleRate', g.sample_rate); set('fftSize', g.fft_size); set('avgN', g.avg); $('detSel').value = g.detector || 'average'; $('overlapSel').value = g.overlap || 0; $('windowSel').value = g.window || 'hann'; $('filterSel').value = g.filter || ''; }
   else { set('fMin', g.f_min / 1e6); set('fMax', g.f_max / 1e6); set('binWidth', g.bin_width); }
-  set('lna', g.lna); set('vga', g.vga); $('amp').checked = !!g.amp; $('presetSel').value = '';
+  set('lna', g.lna); set('vga', g.vga); $('amp').checked = !!g.amp; $('antPower').checked = !!g.antenna_power; $('presetSel').value = '';
   showGains(); updateRbw(); state.applied = formKey(g.replay ? undefined : g.ppm ?? 0);
 }
 export async function takeSnapshot(auto) {

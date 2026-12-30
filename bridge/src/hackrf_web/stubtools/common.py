@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import math
 import os
@@ -83,7 +84,21 @@ def _claim_board() -> bool:
     return not (release and os.path.exists(last) and time.time() - os.path.getmtime(last) < release)
 
 
+def power(on: bool) -> None:
+    """The antenna port's power, as a file. Like the real board's it stays on if the
+    program is killed, until the next one closes the board properly."""
+    place = _place("board.power")
+    if place is None:
+        return
+    if on:
+        with open(place, "w"):
+            pass
+    elif os.path.exists(place):
+        os.remove(place)
+
+
 def released() -> None:
+    power(False)
     last = _place("board.last")
     if last is not None:
         with open(last, "w"):
@@ -103,6 +118,9 @@ def open_board(args: argparse.Namespace) -> None:
     if args.serial and not any(s.endswith(args.serial) for s in serials()):
         sys.stderr.write("hackrf_open() failed: HackRF not found (-5)\n")
         sys.exit(1)
+    if str(getattr(args, "p", None)) == "1":
+        power(True)
+        atexit.register(power, False)       # not run if it is killed
 
 
 def on_interrupt(fn: Callable[[], None]) -> None:

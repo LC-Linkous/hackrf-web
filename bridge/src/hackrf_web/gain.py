@@ -18,6 +18,7 @@ from .params import BridgeError
 BUSY_TRIES = 6              # the board can stay claimed for a moment after a child has gone
 
 SETTLE = 0.02               # seconds thrown away after each opening
+WARM_UP = 0.3                   # seconds for an amplifier that the board powers
 SAMPLES = 262144            # looked at per try, as in the health check
 STANDS_OUT = 6              # dB over the noise before we call it a signal
 
@@ -51,14 +52,16 @@ def _signal(iq: np.ndarray, rate: float) -> float:
 
 
 def find_gain(dev: Any, job: Job, center: float, rate: float, amp: bool,
-              tell: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+              tell: Callable[[dict[str, Any]], None], ppm: float = 0.0,
+              bias_tee: bool = False) -> dict[str, Any]:
     """Device thread: try settings until the signal fills the converter well."""
     tries = 0
 
     def look(lna: int, vga: int) -> np.ndarray:
         if job.stop.is_set():
             raise BridgeError("busy", "stopped while looking for the gain")
-        rx = dev.open_receiver(center, rate, lna=lna, vga=vga, amp=amp)
+        rx = dev.open_receiver(center, rate, lna=lna, vga=vga, amp=amp, ppm=ppm,
+                               bias_tee=bias_tee, settle_secs=WARM_UP if bias_tee else None)
         job.force = rx.stop
         try:
             rx.read(int(rate * SETTLE))

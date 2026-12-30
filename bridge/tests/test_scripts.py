@@ -94,6 +94,21 @@ def test_listen_in_stereo_and_to_a_sideband(tmp_path: Path, stub_tools: str) -> 
         assert heard(700, x) > 1.5 * heard(1900, x) > 20 * heard(1300, x)
 
 
+def test_antenna_power(tmp_path: Path, stub_tools: str) -> None:
+    log, on = Path(stub_tools) / "argv.log", {"antenna_power": True}
+    for job in ({"kind": "iq", **IQ, "fft_size": 1024, "baseband_bw": None},
+                {"kind": "scan", "f_min": 88e6, "f_max": 108e6, "bin_width": 1e5, **GAINS}):
+        for extra, value in (({}, "0"), (on, "1")):
+            log.unlink(missing_ok=True)
+            run({**job, **extra}, tmp_path, stub_tools)
+            used = [json.loads(line) for line in log.read_text().splitlines()]
+            assert [a[a.index("-p") + 1] for a in used if "-p" in a] == [value]
+            assert not (Path(stub_tools) / "board.power").exists()
+    said = [json.loads(f.read_text())["global"]["hackrf:bias_tee"]
+            for f in tmp_path.glob("iq-*.sigmf-meta")]
+    assert True in said
+
+
 @pytest.mark.parametrize("decode", ["bursts", "ble"])
 def test_monitor(decode: str, tmp_path: Path, stub_tools: str) -> None:
     said = run({"kind": "monitor", **IQ, "center": 2403e6, "sample_rate": 8e6, "decode": decode,

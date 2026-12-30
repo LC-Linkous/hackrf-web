@@ -44,13 +44,13 @@ export function mismatch(base, sw) {
   if (base.mode !== sw.mode) return `It is from ${base.mode === 'iq' ? 'IQ mode' : 'a scan'}`;
   if (base.unit && base.unit !== sw.unit) return `Its levels are in ${base.unit}`;
   if (Math.abs(base.binWidth / sw.binWidth - 1) > 0.01) return 'Its bin width is different';
-  const s = sw.settings || {}; if (!G.every(k => same(base.gains[k], s[k]))) return 'Its gains are different';
+  const s = sw.settings || {}; if (!G.every(k => same(base.gains[k], s[k])) || !!base.gains.antenna_power !== !!s.antenna_power) return 'Its gains are different';
   if (base.mode === 'iq' && !same(base.avg, s.avg)) return 'Its averaging is different';
   return base.stop <= sw.start || base.start >= sw.stop ? 'It is from another part of the spectrum' : '';
 }
 /** What is usual, bin by bin: the highest level while it was taken. */
 export function createTaking(sw, now) {
-  const s = sw.settings || {}, base = { mode: sw.mode, unit: sw.unit, start: sw.start, stop: sw.stop, pts: sw.pts, binWidth: sw.binWidth, gains: Object.fromEntries(G.map(k => [k, s[k] ?? null])), avg: s.avg ?? null, fft: s.fft_size ?? null, asked: s.bin_width ?? null, t: now, frames: 0, level: Float32Array.from(sw.dbm) };
+  const s = sw.settings || {}, base = { mode: sw.mode, unit: sw.unit, start: sw.start, stop: sw.stop, pts: sw.pts, binWidth: sw.binWidth, gains: { ...Object.fromEntries(G.map(k => [k, s[k] ?? null])), ...(s.antenna_power && { antenna_power: true }) }, avg: s.avg ?? null, fft: s.fft_size ?? null, asked: s.bin_width ?? null, t: now, frames: 0, level: Float32Array.from(sw.dbm) };
   return { base, add(next) { if (next.pts !== base.pts || next.start !== base.start || next.stop !== base.stop || mismatch(base, next)) return false; for (let i = 0; i < base.pts; i++) if (next.dbm[i] > base.level[i]) base.level[i] = next.dbm[i]; base.frames++; return true; } };
 }
 /** How far a frame is above the baseline, for each bin; NaN where the baseline has nothing. Neighbours count: a carrier drifts. */

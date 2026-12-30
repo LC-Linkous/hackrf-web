@@ -21,9 +21,10 @@ It needs the HackRF tools, on the PATH or in the folder that HACKRFPY_TOOLS_DIR 
 ${notes.experiment?.length ? `\n${notes.experiment.map(([k, v]) => `${plain(k)}: ${plain(v)}`).join('\n')}\n` : ''}"""
 `;
 }
-const HACKRFPY = 'hackrfpy>=1.3.1,<2', DSP = 'sdr-dsp>=1.0,<2';
+const HACKRFPY = 'hackrfpy>=1.4.0,<2', DSP = 'sdr-dsp>=1.0,<2';
 const gains = j => `LNA, VGA = ${py(j.lna)}, ${py(j.vga)}        # dB
-AMP = ${py(!!j.amp)}             # the RF amplifier, +14 dB. Check what is on the antenna port first
+AMP = ${py(!!j.amp)}             # the RF amplifier, about +11 dB. Check what is on the antenna port first
+POWER = ${py(!!j.antenna_power)}           # 3.3 V DC on the antenna port. Only for an antenna or amplifier that needs it
 PPM = ${py(j.ppm || 0)}               # how many millionths this board's clock is too fast`;
 
 const JOBS = {
@@ -43,7 +44,7 @@ OUT = time.strftime("scan-%Y-%m-%d-%H-%M-%S.csv")
 def main() -> None:
     clock = 1 + PPM / 1e6
     passes = HackRF().sweep_passes(F_MIN, F_MAX, bin_width=BIN_WIDTH, lna=LNA, vga=VGA, amp=AMP,
-                                   num_sweeps=PASSES)
+                                   bias_tee=POWER, num_sweeps=PASSES)
     with open(OUT, "w", newline="") as f:
         out = csv.writer(f)
         out.writerow(["time", "freq_hz", "level_db"])
@@ -73,8 +74,7 @@ OUT = time.strftime("iq-%Y-%m-%d-%H-%M-%S.iq")
 
 def main() -> None:
     began, left, last = datetime.now(timezone.utc), int(SECONDS * RATE), np.empty(0)
-    tuned = CENTER / (1 + PPM / 1e6)
-    with HackRF().open_receiver(tuned, RATE, lna=LNA, vga=VGA, amp=AMP,
+    with HackRF().open_receiver(CENTER, RATE, lna=LNA, vga=VGA, amp=AMP, bias_tee=POWER, ppm=PPM,
                                 baseband_bw=FILTER) as rx, open(OUT, "wb") as f:
         while left:
             block = rx.read(min(left, 262144))
@@ -84,7 +84,8 @@ def main() -> None:
             left -= len(block)
             if len(block) >= FFT:
                 last = block
-    write_sigmf_meta(OUT, CENTER, RATE, lna=LNA, vga=VGA, amp=AMP, start_time=began)
+    write_sigmf_meta(OUT, CENTER, RATE, lna=LNA, vga=VGA, amp=AMP, start_time=began,
+                     extra={"hackrf:bias_tee": POWER})
     print("wrote", OUT, "and its .sigmf-meta")
     if len(last):
         freqs, level = psd(last, RATE, nfft=FFT, window=WINDOW, center_freq=CENTER, scaling="dbfs"${j.detector === 'peak' ? `,
@@ -128,9 +129,10 @@ def through(steps: list, x: np.ndarray) -> np.ndarray:
 
 
 def main() -> None:
-    HackRF().capture(CENTER / (1 + PPM / 1e6), RATE, out=IQ, num_samples=int(SECONDS * RATE),
-                     lna=LNA, vga=VGA, amp=AMP)
-    write_sigmf_meta(IQ, CENTER, RATE, lna=LNA, vga=VGA, amp=AMP)
+    HackRF().capture(CENTER, RATE, out=IQ, num_samples=int(SECONDS * RATE),
+                     lna=LNA, vga=VGA, amp=AMP, bias_tee=POWER, ppm=PPM)
+    write_sigmf_meta(IQ, CENTER, RATE, lna=LNA, vga=VGA, amp=AMP,
+                     extra={"hackrf:bias_tee": POWER})
     half = {"wfm": 15.5e3, "nfm": 7.5e3, "am": 5e3, "usb": 3.5e3, "lsb": 3.5e3}[MODE]
     channel = [StreamingMixer(RATE, CENTER - FREQ), *lower(RATE, round(RATE / CHANNEL), 100e3)]
     if MODE == "wfm":
@@ -172,8 +174,8 @@ OUT = time.strftime("run-%Y-%m-%d-%H-%M-%S")
 
 def main() -> None:
     time.sleep(WAIT)
-    with HackRF().open_receiver(CENTER / (1 + PPM / 1e6), RATE, lna=LNA, vga=VGA, amp=AMP,
-                                baseband_bw=FILTER) as rx:
+    with HackRF().open_receiver(CENTER, RATE, lna=LNA, vga=VGA, amp=AMP, bias_tee=POWER,
+                                ppm=PPM, baseband_bw=FILTER) as rx:
         rx.read(max(1, int(SETTLE * RATE)))
         first = time.monotonic()
         for n in range(COUNT):
@@ -187,7 +189,8 @@ def main() -> None:
                         raise SystemExit("the stream ended early")
                     f.write(encode_iq(block))
                     left -= len(block)
-            write_sigmf_meta(name, CENTER, RATE, lna=LNA, vga=VGA, amp=AMP, start_time=began)
+            write_sigmf_meta(name, CENTER, RATE, lna=LNA, vga=VGA, amp=AMP, start_time=began,
+                             extra={"hackrf:bias_tee": POWER})
             print("wrote", name)
 `],
   steps: j => [`Measure a signal while ${{ freq: 'the frequency', lna: 'the LNA gain', vga: 'the VGA gain', sample_rate: 'the sample rate', baseband_bw: 'the analog filter' }[j.vary]} changes in steps.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `import csv
@@ -203,7 +206,8 @@ ${Array.from({ length: Math.ceil(j.values.length / 8) }, (_, i) => `    ${j.valu
 FREQ, WIDTH = ${py(j.freq)}, ${py(j.width)}      # Hz, the channel that is measured
 SECONDS, SETTLE = ${py(j.seconds)}, ${py(j.settle)}    # at each step
 SETUP = {"sample_rate": ${py(j.sample_rate)}, "lna": ${py(j.lna)}, "vga": ${py(j.vga)}, "baseband_bw": ${py(j.baseband_bw ?? null)}}
-AMP = ${py(!!j.amp)}             # the RF amplifier, +14 dB. Check what is on the antenna port first
+AMP = ${py(!!j.amp)}             # the RF amplifier, about +11 dB. Check what is on the antenna port first
+POWER = ${py(!!j.antenna_power)}           # 3.3 V DC on the antenna port. Only for an antenna or amplifier that needs it
 PPM = ${py(j.ppm || 0)}               # how many millionths this board's clock is too fast
 OUT = time.strftime(f"steps-{VARY}-%Y-%m-%d-%H-%M-%S.csv")
 
@@ -218,7 +222,7 @@ def main() -> None:
             freq, rate = step.pop("freq"), step.pop("sample_rate")
             center = tuned_for(rate, freq, WIDTH)
             meter = ChannelMeter(rate, center, freq, WIDTH, SECONDS)
-            with board.open_receiver(center / (1 + PPM / 1e6), rate, amp=AMP, **step) as rx:
+            with board.open_receiver(center, rate, amp=AMP, bias_tee=POWER, ppm=PPM, **step) as rx:
                 rx.read(max(1, int(SETTLE * rate)))
                 while not meter.ready.is_set():
                     meter(rx.read(65536))
@@ -235,7 +239,7 @@ from hackrf_web.txlimits import Guard
 FREQ = ${py(j.freq)}            # Hz
 SECONDS = ${py(j.duration)}             # at most this long
 TX_VGA = ${py(j.txvga)}              # dB, 0 to 47
-AMP = ${py(!!j.amp)}             # the RF amplifier, +14 dB
+AMP = ${py(!!j.amp)}             # the RF amplifier, about +11 dB
 AMPLITUDE = ${py(j.amplitude ?? null)}          # the highest value, up to 127${j.what === 'file' ? '; None leaves it as it was recorded' : ''}
 PPM = ${py(j.ppm || 0)}               # how many millionths this board's clock is too fast
 ${j.what === 'tone' ? '' : `ONCE, PAUSE = ${py(!!j.once)}, ${py(j.pause || 0)}      # or over and over, with this many seconds of silence between
@@ -257,10 +261,11 @@ def ask(lo: float, hi: float) -> None:
 
 
 def main() -> None:
-    board, tuned = HackRF(), FREQ / (1 + PPM / 1e6)
+    board = HackRF()
 ${j.what === 'tone' ? `    ask(0, 0)
     board.set_mode("tx")
-    board.transmit_cw(tuned, 2e6, amplitude=AMPLITUDE, txvga=TX_VGA, amp=AMP, duration=SECONDS)
+    board.transmit_cw(FREQ, 2e6, amplitude=AMPLITUDE, txvga=TX_VGA, amp=AMP, ppm=PPM,
+                      duration=SECONDS)
 ` : `${j.what === 'file' ? `    from sdr_dsp.sources import FileSource
     rate = FileSource(RECORDING).sample_rate
     raw = np.fromfile(RECORDING, np.int8, count=2 * int(LENGTH * rate), offset=2 * int(FROM * rate))
@@ -279,7 +284,8 @@ ${j.remove_dc ? '    pairs -= pairs.mean(axis=0)                     # the spike
     np.concatenate([codes, quiet]).tofile("send.iq")
     ask(lo, hi)
     board.set_mode("tx")
-    board.transmit(tuned, rate, "send.iq", txvga=TX_VGA, amp=AMP, repeat=True, duration=seconds)
+    board.transmit(FREQ, rate, "send.iq", txvga=TX_VGA, amp=AMP, ppm=PPM, repeat=True,
+                   duration=seconds)
 `}    print("done")
 `],
   monitor: j => [`${j.decode === 'bursts' ? 'List every burst' : `Decode ${j.label || j.decode}`} at ${MHZ(j.center)} MHz for ${py(j.seconds)} s.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `import json
@@ -300,7 +306,8 @@ def main() -> None:
     : `DECODERS[${py(j.decode)}](RATE, CENTER, {"freq": ${py(j.freq)}, "width": ${py(j.width || 250e3)}, "sf": 0, "text": False})`}
     began, blocks = time.time(), int(SECONDS * RATE / BLOCK)
     # If this computer is too slow for it, record first and decode the file afterwards
-    with HackRF().open_receiver(CENTER / (1 + PPM / 1e6), RATE, lna=LNA, vga=VGA, amp=AMP) as rx:
+    with HackRF().open_receiver(CENTER, RATE, lna=LNA, vga=VGA, amp=AMP, bias_tee=POWER,
+                                ppm=PPM) as rx:
         for n in range(blocks):
             for found in finder.block(n, rx.read(BLOCK)):
                 found.pop("picture", None)

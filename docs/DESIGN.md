@@ -31,7 +31,7 @@ look when it is wrong.
   protocol (bits, checksums, corrections) is in `decode/`, and `channel.py` has a faster
   version of one of sdr_dsp's filters, which a test compares with it.
 - **Both libraries are finished** as far as hackrf-web is concerned (hackrfpy
-  1.3.1, sdr-dsp 1.0). If something is missing, hackrf-web works around it.
+  1.4.0, sdr-dsp 1.0). If something is missing, hackrf-web works around it.
 
 `bridge/tests/test_layering.py` checks what can be checked of this: no FFT, scipy or
 subprocess in the bridge, nothing that imitates hackrfpy, no level math on the page.
@@ -101,6 +101,11 @@ outside. hackrfpy offers that for IQ streams and tones, not for sweeps, so
 `Board` in `device.py` overrides hackrfpy's private `_run` to keep hold of the
 process. A test covers it (`test_stalled_sweep_can_be_stopped`): look there first
 if a hackrfpy update breaks something.
+
+**Antenna power** goes off when a HackRF tool closes the board. A tool that was killed never
+does, so after a session that had power on, `_power_off` in `session.py` opens and closes the
+board once more. The simulated board keeps its power in the same way (`board.power`), and
+`test_antenna_power.py` checks each way a session can end.
 
 **The page's parts** (`web/js/app/`) call each other freely, so their imports go in circles. That
 works because of two rules. `main.js` loads `parts.js` first, which makes the lists and panels.

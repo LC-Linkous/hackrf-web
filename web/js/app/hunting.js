@@ -51,6 +51,7 @@ async function runLikeBaseline() {
   if (b.mode === 'iq') { $('center').value = +((b.start + b.stop) / 2e6).toFixed(5); setSelect('sampleRate', Math.round(b.stop - b.start)); if (b.fft) setSelect('fftSize', b.fft); if (b.avg) setSelect('avgN', b.avg); updateRbw(); }
   else { $('fMin').value = Math.round(b.start / 1e6); $('fMax').value = Math.round(b.stop / 1e6); if (b.asked) setSelect('binWidth', b.asked); else $('binWidth').value = ''; }
   if (g.lna != null) $('lna').value = g.lna; if (g.vga != null) $('vga').value = g.vga; showGains();
+  if (!!g.antenna_power !== $('antPower').checked) { state.baseNote = `It was taken with antenna power ${g.antenna_power ? 'on' : 'off'}. Switch it yourself, if that is safe for what is connected.`; refreshBase(); }
   if (g.amp != null && $('amp').checked !== g.amp) { state.baseNote = `It was taken with the RF amplifier ${g.amp ? 'on' : 'off'}. Switch it yourself, if that is safe for what is connected.`; refreshBase(); }
   if (state.rf) await run(true);
 }

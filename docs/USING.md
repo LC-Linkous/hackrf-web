@@ -15,7 +15,7 @@ The cards on the left are always in view:
 - **Frequency**: what you hear while you listen, or else the centre of the span. Type another
     one, or step with − and +. While you listen, that is one channel; the span moves only
     if it has to.
-- **Gain**: LNA, VGA and the RF amplifier.
+- **Gain**: LNA, VGA, the RF amplifier and antenna power.
 - **Signal level**: whether that is right, in IQ mode.
 - **Reception**: what is running, and whether all of it gets through, from the HackRF to the
     bridge and from there to your speakers. Look here first if the sound has holes.
@@ -214,6 +214,13 @@ view. Double-click the bar to fit the window again.
     board's serial number and your notes are in them; both can be switched off.
     A CSV has it in its last line, which starts with `#`. pandas skips that with
     `read_csv(…, comment="#")`.
+- **Antenna power** — 3.0 to 3.3 V DC on the antenna connector, at most 50 mA, for an active
+    antenna or an amplifier at the antenna. It is off each time the page opens, and the page asks
+    before it switches it on: some antennas are a short circuit for DC, and other equipment can
+    be damaged. It is on only while the board receives, and the top bar says so all that time;
+    a click there stops both. It is never saved in a setup and never on while transmitting. If a
+    HackRF tool dies, the bridge switches the power off itself; if it can't, it says so under
+    *Settings*, *Bridge and diagnostics*. Then unplug the board to be sure.
 - **Clock correction** — under *Settings*, *Accuracy*. A HackRF's clock is off by some millionths (ppm),
     so everything shows up a little too high or low. Type the frequency of a station you know,
     press *Measure*, then *Correct for it*. It is as good as the station: try a few, or a steady
@@ -293,7 +300,7 @@ available on macOS, where nothing would end a transmission if the bridge were ki
 - **Settings** — the last tab. The list on its left goes to a section. It works before you connect, too: colours, levels, how far back the
     waterfall goes, region, snapshots, the packet log.
 - **Setups** — save the settings and everything typed into the tabs under a name, or as a
-    JSON file for another computer. The bridge's token, transmitting, the RF amplifier and
+    JSON file for another computer. The bridge's token, transmitting, the RF amplifier, antenna power and
     what pagers say are never part of it.
 - **Light and dark** — follows your computer until you press the button at the
     top right.

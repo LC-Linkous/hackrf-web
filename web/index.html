@@ -29,6 +29,7 @@
   <h1>hackrf-web</h1>
   <button class="btn primary" id="connectBtn">Connect to bridge</button>
   <span class="status" id="status" role="status"><span class="dot"></span><span id="statusText">Not connected</span></span>
+  <button type="button" class="badge warn" id="powerBadge" title="Stop receiving, which switches it off" hidden>⚡ Antenna power on · Stop</button>
   <button type="button" class="badge onair" id="txBadge" title="End the transmission" hidden>● ON AIR · Stop</button>
   <span class="spacer"></span>
   <div class="recbar" id="recBar" role="group" aria-label="Recording">
@@ -72,7 +73,8 @@
           <p class="hint" id="replayNote" hidden></p>
           <div class="field"><label for="lna">LNA <span><span id="lnaOut">32</span> dB</span></label><input type="range" id="lna" min="0" max="40" step="8" value="32"></div>
           <div class="field"><label for="vga">VGA <span><span id="vgaOut">28</span> dB</span></label><input type="range" id="vga" min="0" max="62" step="2" value="28"></div>
-          <label class="row check" title="Leave it off unless you know what is on the antenna port"><input type="checkbox" id="amp"> <span>RF amplifier (+14 dB)</span></label>
+          <label class="row check" title="Leave it off unless you know what is on the antenna port"><input type="checkbox" id="amp"> <span>RF amplifier (about +11 dB)</span></label>
+          <label class="row check" title="Puts up to 50 mA of DC on the antenna connector while it receives"><input type="checkbox" id="antPower" autocomplete="off" disabled> <span>Antenna power (3.3 V)</span></label>
         </form>
         <div class="tools"><button type="button" class="btn small" id="autoGainBtn" disabled>Auto gain</button></div>
         <p class="hint" id="autoGainText" role="status" hidden></p>
@@ -171,7 +173,7 @@ uv run hackrf-web</pre>
           </div>
           <div class="tools"><button type="submit" class="btn" id="stepGo" disabled>Start stepping</button><button type="button" class="btn small" id="stepPy" title="This as a Python script">Python</button></div>
           <p class="hint" id="stepAbout"></p>
-          <p class="hint">It tunes beside the signal, so that the spike in the centre is never in the channel. The RF amplifier stays as it is on the gain card.</p>
+          <p class="hint">It tunes beside the signal, so that the spike in the centre is never in the channel. The RF amplifier and the antenna power stay as they are on the gain card.</p>
         </form>
         <section class="card" id="stepResult">
           <h3>Progress and result</h3>
@@ -247,7 +249,7 @@ uv run hackrf-web</pre>
           <div id="txScaleField" hidden><label class="row check"><input type="checkbox" id="txScale"> <span>Make its highest value as set below</span></label></div>
           <div class="field" id="txAmplField"><label for="txAmpl">DAC amplitude <span class="suffix"><span id="txAmplOut">64</span> / 127</span></label><input type="range" id="txAmpl" min="1" max="127" step="1" value="64" style="width:100%"></div>
           <div class="field"><label for="txvga">TX VGA <span class="suffix"><span id="txvgaOut">0</span> dB</span></label><input type="range" id="txvga" min="0" max="47" step="1" value="0" style="width:100%"></div>
-          <label class="row check"><input type="checkbox" id="txAmp"> <span>RF amplifier on transmit (+14 dB)</span></label>
+          <label class="row check"><input type="checkbox" id="txAmp"> <span>RF amplifier on transmit (about +11 dB)</span></label>
           <div class="tools" style="margin-top:14px"><button type="submit" class="btn" id="txLook" disabled>Preview</button><button type="button" class="btn" id="txBtn" disabled>Transmit…</button><button type="button" class="btn small" id="txPy" title="This as a Python script for hackrfpy">Python</button></div>
           <p class="hint" id="txStatus" role="status"></p>
         </form>
@@ -323,7 +325,7 @@ uv run hackrf-web</pre>
           <p class="soft">A setup is everything on this tab, and what is typed into Scan, IQ, Listen, Monitor and Runs.</p>
           <div class="setbox">
           <div class="set">
-            <div class="what"><label for="cfgName">Save as it is now</label><p class="hint">Never in it: the bridge's address and token, transmitting, the RF amplifier, showing what pagers say, the experiment, the corrections for your board, and the names you gave to addresses. Filters are in it, and some of those hold an address.</p></div>
+            <div class="what"><label for="cfgName">Save as it is now</label><p class="hint">Never in it: the bridge's address and token, transmitting, the RF amplifier, antenna power, showing what pagers say, the experiment, the corrections for your board, and the names you gave to addresses. Filters are in it, and some of those hold an address.</p></div>
             <div class="ctl"><input type="text" id="cfgName" maxlength="60" placeholder="e.g. Pagers at home"><button type="button" class="btn" id="cfgSave">Save</button></div>
             <div class="under"><ul class="saved" id="cfgList"></ul><p class="hint" id="cfgNote" role="status"></p></div>
           </div>
