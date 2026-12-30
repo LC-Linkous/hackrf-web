@@ -9,7 +9,7 @@ export const LIMITS = {
   srMin: 2e6, srMax: 20e6, srWarnBelow: 8e6,
   lna: [0, 40, 8],        // IF gain, 8 dB steps
   vga: [0, 62, 2],        // baseband gain, 2 dB steps
-  txvgaMax: 47, ampDb: 14,
+  txvgaMax: 47,
   fftSizes: [256, 512, 1024, 2048, 4096, 8192],
   // all are multiples of 250 kHz, which listening and most decoders need
   sampleRates: [2e6, 2.5e6, 3e6, 4e6, 5e6, 6e6, 7e6, 8e6, 9e6, 10e6, 12e6, 12.5e6, 14e6, 15e6, 16e6, 18e6, 20e6],

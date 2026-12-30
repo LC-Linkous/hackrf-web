@@ -112,11 +112,12 @@
       <div class="choices" id="choices">
         <section class="card">
           <h3>I have a HackRF</h3>
-          <p>Set up the bridge once. It opens your own copy of this page, already connected.</p>
+          <p>Run hackrf-web on the computer it is plugged into. You need <a href="https://docs.astral.sh/uv/">uv</a> and the HackRF tools first; the full steps say where to get them.</p>
           <pre class="code" id="cloneCode">git clone https://github.com/LC-Linkous/hackrf-web
 cd hackrf-web/bridge
 uv sync
 uv run hackrf-web</pre>
+          <p class="hint">This opens your own copy of the page, already connected. With <code>--hosted</code> at the end it opens the one on GitHub.</p>
           <div class="tools"><button type="button" class="btn" id="copyClone">Copy</button><button type="button" class="btn" id="setupSteps">Full setup steps</button></div>
         </section>
         <div class="col">
@@ -768,7 +769,7 @@ uv run hackrf-web</pre>
 </dialog>
 
 <footer id="footer">
-  hackrf-web <span id="appVersion"></span> · Last updated <time id="updated" datetime="2026-10-17">2026-10-17</time> · <a href="https://github.com/LC-Linkous/hackrf-web/blob/main/LICENSE">GPL-2.0</a> · Maintained by <a href="https://github.com/LC-Linkous">LC Linkous</a> · Not affiliated with Great Scott Gadgets
+  hackrf-web <span id="appVersion"></span> · Last updated <time id="updated" datetime="2026-12-30">2026-12-30</time> · <a href="https://github.com/LC-Linkous/hackrf-web/blob/main/LICENSE">GPL-2.0</a> · Maintained by <a href="https://github.com/LC-Linkous">LC Linkous</a> · Not affiliated with Great Scott Gadgets
 </footer>
 
 <script type="module" src="js/main.js"></script>

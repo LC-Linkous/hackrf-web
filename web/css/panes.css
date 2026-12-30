@@ -1,13 +1,19 @@
 /* panes.css — the plot as one window, spectrum over waterfall, two or four. */
 /* SPDX-License-Identifier: GPL-2.0-only */
 
-.panes { display: grid; gap: 8px; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
-.panes[data-layout="sw"] { grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); gap: 4px; }
+.panes { position: relative; --gap: 10px; display: grid; gap: var(--gap); flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+.panes:is([data-layout="sw"], [data-layout="2"], [data-layout="4"]) { grid-template-rows: minmax(0, var(--row-a)) minmax(0, var(--row-b)); }
 /* two windows go side by side where there is room: that leaves each its full height */
-@media (min-width: 1200px) { .panes[data-layout="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.plot-handle { flex: none; height: 12px; margin: 0 0 -6px; cursor: ns-resize; touch-action: none; background: linear-gradient(var(--ink-3), var(--ink-3)) center / 64px 3px no-repeat; border-radius: 4px; }
+@media (min-width: 1200px) { .panes[data-layout="2"] { grid-template-columns: minmax(0, var(--col-a)) minmax(0, var(--col-b)); grid-template-rows: minmax(0, 1fr); } .panes[data-layout="2"] > .divider.row { display: none; } }
+@media (max-width: 1199.98px) { .panes[data-layout="2"] > .divider.col { display: none; } }
+/* the lines between plots, to drag; they lie in the gap */
+.divider { position: absolute; z-index: 2; touch-action: none; border-radius: 4px; }
+.divider.row { left: 0; right: 0; height: var(--gap); top: calc((100% - var(--gap)) * var(--row)); cursor: ns-resize; background: linear-gradient(var(--ink-3), var(--ink-3)) center / 64px 3px no-repeat; }
+.divider.col { top: 0; bottom: 0; width: var(--gap); left: calc((100% - var(--gap)) * var(--col)); cursor: ew-resize; background: linear-gradient(var(--ink-3), var(--ink-3)) center / 3px 64px no-repeat; }
+.divider:hover, .divider.active, .divider:focus-visible { background-color: color-mix(in srgb, var(--accent) 22%, transparent); }
+.plot-handle { flex: none; height: 12px; margin: 0 0 -6px; cursor: ns-resize; touch-action: none; background: linear-gradient(var(--ink-3), var(--ink-3)) center / 110px 4px no-repeat; border-radius: 4px; }
 .plot-handle:hover, .plot-handle.active, .plot-handle:focus-visible { background-color: color-mix(in srgb, var(--accent) 22%, transparent); }
-.panes[data-layout="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.panes[data-layout="4"] { grid-template-columns: minmax(0, var(--col-a)) minmax(0, var(--col-b)); }
 .pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .pane-head { margin-bottom: 4px; }
 .pane-head .views .btn { padding: 2px 8px; font-size: .8rem; }
@@ -15,7 +21,7 @@
 .pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: crosshair; }
 @media (max-width: 900px), (max-height: 479px) {
   .panes { grid-auto-rows: auto; }
-  .panes[data-layout="sw"] { grid-template-rows: auto; }
+  .panes:is([data-layout="sw"], [data-layout="2"], [data-layout="4"]) { grid-template-rows: none; } .divider { display: none; }
   .panes[data-layout="4"] { grid-template-columns: minmax(0, 1fr); }
   .panes.sized { height: auto !important; } .plot-handle { display: none; }
   .pane .chart-wrap { flex: none; height: 46vh; min-height: 220px; }

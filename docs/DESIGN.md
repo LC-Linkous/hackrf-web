@@ -107,11 +107,6 @@ does, so after a session that had power on, `_power_off` in `session.py` opens a
 board once more. The simulated board keeps its power in the same way (`board.power`), and
 `test_antenna_power.py` checks each way a session can end.
 
-**The page's parts** (`web/js/app/`) call each other freely, so their imports go in circles. That
-works because of two rules. `main.js` loads `parts.js` first, which makes the lists and panels.
-And a part does nothing while it loads: what it has to do at the start is in its `wire()`, which
-`main.js` calls when all of them are there.
-
 **Who may connect.** The page is static and works from anywhere, so the bridge decides: only
 pages from this computer, the one named with `--page` or `--hosted`, and any added with
 `--allow-origin`, and each needs the token. It reaches the page behind the `#` of the address,
@@ -183,9 +178,6 @@ converter. A signal as wide as the whole span doesn't stand out, so there it fin
 nothing and leaves the gains alone. The RF amplifier is never part of the search,
 because a strong signal can damage it.
 
-**The demo** (`web/demo/`) is made by `tools/make_demo.py`, which runs the bridge
-with `--replay` and `--fake`. Run it again when the frames change.
-
 **Listening and the monitor** have threads of their own (`worker.py`). The device
 thread only puts blocks into a short queue, and when that is full they lose a block.
 So a slow computer costs sound or bursts, never samples of a recording.
@@ -211,36 +203,6 @@ noise, and joins neighbours in time and frequency into bursts.
 out for the page. What counts as the same packet is written twice, there and in
 `ui/packets.js`: change both.
 
-**Packets** are held once, in `ui/packetdb.js`, whatever the protocol. It answers questions about
-them in one pass, about 40 ms for 50,000, knows nothing of the screen and is tested without one.
-Two lists draw from it: `ui/packets.js` at the bottom, one kind at a time, and `ui/explorer.js`,
-the Packets tab. In the second, only the rows in view are on the
-page. The text of the filter is the only state of the tick boxes: they read it with
-`clauses()` and write it with `withValues()`, so that typing and ticking cannot disagree.
-
-**Taking turns** (`ui/rounds.js`, and `app/turns.js`) is the page's work, like a
-scan over more than one span: the bridge knows only the monitor that runs now. With `resume`
-it goes on with the counts and the file of the last one of the same kind.
-
-**Signals** (`ui/signals.js`) are found on the page, five times a second, in the frames it
-draws anyway. The noise under each bin is the median around it; what stands out of a short
-average twice within four seconds is a signal. A finer look (IQ after a scan) corrects its
-frequency and width. A baseline is the highest level of each bin for ten seconds, and only
-frames with the same gains and bin width are compared with it. The levels are the bridge's:
-the page compares them, and measures none.
-
-**Files of packets** (`ui/packetfile.js`) are read from the end, 4 MiB at a time, until there
-are as many packets as the page holds, so a log of any size opens. A log and a file from disk
-go through the same reader, into a store of their own: what is live goes on collecting. The
-bridge hands out only files that are named like its logs and lie in the recordings folder.
-`ui/labels.js` has the saved filters and the names for addresses.
-
-**Drawing** (`web/js/plot/`, and `app/plots.js`): a plot is drawn once for each
-frame, about 12 times a second, and never because the mouse moved. The line under the pointer and
-its text are elements that lie over the canvas. The waterfall keeps its picture as a ring of lines
-and paints only new ones. All of this runs on the same computer as the bridge, so what the page
-wastes, the sound pays for.
-
 **The clock** is corrected in `session.py` and nowhere else. Above it, on the page, in files and in
 the decoders, a frequency is always the true one.
 
@@ -248,9 +210,6 @@ the decoders, a frequency is always the true one.
 really used. They go into the file itself where the format has a place for it. `ui/pyscript.js`
 writes the Python scripts; `test_scripts.py` lets node write each kind and runs it against the
 simulated board.
-
-**Setups** (`ui/configs.js`) are a list of field ids. A new field on a tab belongs in it, unless
-it transmits, can damage something or uncovers what is private.
 
 **Decoders** (`decode/`) turn samples into packets. A new one is a class with
 `block(number, iq)` and a line in `DECODERS`; the protocol, the list on the page and
@@ -280,6 +239,49 @@ goes bit by bit, which is too slow for 72,000 of them a second.
 tools, so the real board is not touched. For the moment in which the tool starts,
 environment variables tell it the file and the position.
 
+## The page
+
+**The page's parts** (`web/js/app/`) call each other freely, so their imports go in circles. That
+works because of two rules. `main.js` loads `parts.js` first, which makes the lists and panels.
+And a part does nothing while it loads: what it has to do at the start is in its `wire()`, which
+`main.js` calls when all of them are there.
+
+**Drawing** (`web/js/plot/`, and `app/plots.js`): a plot is drawn once for each
+frame, about 12 times a second, and never because the mouse moved. The line under the pointer and
+its text are elements that lie over the canvas. The waterfall keeps its picture as a ring of lines
+and paints only new ones. All of this runs on the same computer as the bridge, so what the page
+wastes, the sound pays for.
+
+**Packets** are held once, in `ui/packetdb.js`, whatever the protocol. It answers questions about
+them in one pass, about 40 ms for 50,000, knows nothing of the screen and is tested without one.
+Two lists draw from it: `ui/packets.js` at the bottom, one kind at a time, and `ui/explorer.js`,
+the Packets tab. In the second, only the rows in view are on the
+page. The text of the filter is the only state of the tick boxes: they read it with
+`clauses()` and write it with `withValues()`, so that typing and ticking cannot disagree.
+
+**Taking turns** (`ui/rounds.js`, and `app/turns.js`) is the page's work, like a
+scan over more than one span: the bridge knows only the monitor that runs now. With `resume`
+it goes on with the counts and the file of the last one of the same kind.
+
+**Signals** (`ui/signals.js`) are found on the page, five times a second, in the frames it
+draws anyway. The noise under each bin is the median around it; what stands out of a short
+average twice within four seconds is a signal. A finer look (IQ after a scan) corrects its
+frequency and width. A baseline is the highest level of each bin for ten seconds, and only
+frames with the same gains and bin width are compared with it. The levels are the bridge's:
+the page compares them, and measures none.
+
+**Files of packets** (`ui/packetfile.js`) are read from the end, 4 MiB at a time, until there
+are as many packets as the page holds, so a log of any size opens. A log and a file from disk
+go through the same reader, into a store of their own: what is live goes on collecting. The
+bridge hands out only files that are named like its logs and lie in the recordings folder.
+`ui/labels.js` has the saved filters and the names for addresses.
+
+**Setups** (`ui/configs.js`) are a list of field ids. A new field on a tab belongs in it, unless
+it transmits, can damage something or uncovers what is private.
+
+**The demo** (`web/demo/`) is made by `tools/make_demo.py`, which runs the bridge
+with `--replay` and `--fake`. Run it again when the frames change.
+
 ## Rules for changes
 
 - Call sdr_dsp with **keyword arguments**. Its argument order changed once, and a
@@ -295,19 +297,16 @@ environment variables tell it the file and the position.
 
 ## What comes next
 
-All phases of 0.3 are done.
-
-**On a real board:** the README says what has been tried. Of the rest, the most important is to
-watch on a second receiver (into a dummy load, at low power) that each way of stopping a tone
-ends it.
-
-**Then:** tag 0.3.0.
+**Before 0.3.0 is tagged,** on a real board: the README says what has been tried. Of the rest, two
+matter most. With a meter and nothing connected, that antenna power is there while the board
+receives and gone after each way of stopping. And on a second receiver, into a dummy load at low
+power, that each way of stopping a transmission ends it.
 
 **Next decoders,** if someone asks: fobs and tyre sensors that use FSK, other
 weather sensors, the 80,000 symbol mode of Meteor-M, 2.4 GHz remote controls.
 
-**Later, maybe:** levels in dBm with a calibration file, transmit from
-a file, measuring how sweep and IQ levels relate, other boards (`HackRFSource` in
-`pipeline.py` and `Board` are where that would start).
+**Later, maybe:** an external clock and a hardware trigger, which hackrfpy has already; measuring how
+scan and IQ levels relate; other boards (`HackRFSource` in `pipeline.py` and `Board` are where that
+would start).
 
-**Not planned:** publishing to PyPI, WebUSB, writing firmware.
+**Not planned:** publishing to PyPI, WebUSB, a flowgraph editor, writing firmware.

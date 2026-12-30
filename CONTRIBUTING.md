@@ -67,8 +67,8 @@ get a test there. If you change dependencies, commit the updated `uv.lock`.
 Page changes also need a look of your own, with `uv run hackrf-web
 --fake` and with *Try without hardware*, in light and dark.
 
-**Changes to transmitting** need a test in `bridge/tests/test_transmit.py` that
-fails without the change. The stand-in tools log how they were called, so a
+**Changes to transmitting** need a test in `bridge/tests/test_transmit.py` or
+`test_tx_send.py` that fails without the change; antenna power has `test_antenna_power.py`. The stand-in tools log how they were called, so a
 test can check what would have gone to the board.
 
 ## Style

@@ -160,6 +160,9 @@ pre.code { margin: 0 0 12px; padding: 10px 14px; font-family: var(--mono); font-
 .about { padding: 32px clamp(16px, 6vw, 90px) 40px; flex: 1; }
 .about .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 350px); gap: 32px 64px; max-width: 1220px; margin: 0 auto; }
 .about h2 { font-size: 2rem; margin: 0 0 12px; line-height: 1.2; } .about h3 { font-size: 1.3rem; margin: 30px 0 12px; }
+.about h4 { font-size: 1.08rem; margin: 22px 0 12px; }
+.about .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin: 0 0 14px; } .about .options .card { padding: 14px 16px; } .about .options b.t { display: block; margin-bottom: 10px; } .about .options li { margin-bottom: 4px; }
+#aboutDemo { margin-bottom: 12px; }
 .about aside h3:first-child { margin-top: 6px; }
 .about p { margin: 0 0 10px; max-width: 70ch; } .about .soft { color: var(--ink-2); }
 .about ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; counter-reset: s; }

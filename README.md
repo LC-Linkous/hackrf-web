@@ -1,15 +1,13 @@
 # hackrf-web
 
-A quick bench page for the HackRF One. Run a small bridge on the computer the
-board is plugged into, open the page, and you have live spectrum and waterfall
-across any span to 6 GHz, IQ at one centre frequency with the FFT done locally,
-IQ snapshots as time-domain and constellation views, IQ recording to SigMF, and
-a transmit section that stays locked until you enable it.
+A bench page for the HackRF One, in your browser: live spectrum and waterfall up to 6 GHz,
+FM, AM and sideband sound, decoders from Bluetooth to weather balloons, IQ recording, and
+test signals to send, which stay locked until you enable them.
 
 <p align="center"><img src="web/media/screenshot.png" alt="hackrf-web playing a real HackRF recording of the FM band: spectrum above waterfall, the card with the Scan, IQ, Listen and Monitor tabs below them, and the list of signals that stand out at the bottom" width="900"></p>
 
 This is the browser companion to the [hackrfpy](https://github.com/LC-Linkous/hackRF_python)
-library. It covers plugging in and looking; scripts cover everything else.
+library. What you set up on the page can be saved as a Python script, to go on from there.
 
 ## What it does
 
@@ -24,35 +22,51 @@ library. It covers plugging in and looking; scripts cover everything else.
 | **Recordings** | play one again in every view, without a board |
 | **Experiments** | notes and all settings go into every file, and can be read back from it; clock and level correction; any job as a Python script |
 | **Runs** | timed recordings in numbered files; one setting in steps, with a table and plot of signal and noise; compare two files |
+| **Antenna power** | 3.3 V for an active antenna or amplifier while receiving; off at every start |
 | **Transmit** | test signals and recordings, with a preview, limits and a log; locked until you enable it |
 
 **[How to use all of it](docs/USING.md)** is a guide of its own.
 
-## Ways to use it
+## Quick start
 
-| | You need | The page comes from |
+hackrf-web runs on **your own computer**, the one the HackRF is plugged into. Two parts work
+together there: the **bridge**, a small Python program that talks to the board, and the **page**
+in your browser. Your samples and recordings stay on that computer.
+
+**Set it up, once.** Install [uv](#2-install-uv) and the [HackRF tools](#1-get-the-hackrf-tools), then:
+
+```sh
+git clone https://github.com/LC-Linkous/hackrf-web
+cd hackrf-web/bridge
+uv sync
+uv run hackrf-web --doctor       # checks the tools and the board
+```
+
+If it doesn't find the tools (the usual case on Windows), [say where they are](#4-check-everything).
+
+**Then start it, in one of two ways.** Both use your board. They differ in where the page comes from:
+
+| | Option 1: all of it on your computer | Option 2: the page from GitHub |
 |---|---|---|
-| **[Run your own](#setup)** with your HackRF | the setup below | your computer |
-| **[The hosted demo](#the-hosted-demo)** with your HackRF | the setup below, internet | GitHub Pages |
-| **[Look around](#look-around-no-hardware)** without one | a browser | GitHub Pages |
+| Start it, in `hackrf-web/bridge` | `uv run hackrf-web` | `uv run hackrf-web --hosted` |
+| What opens | `http://127.0.0.1:8765/` | https://lc-linkous.github.io/hackrf-web/ |
+| Internet | not needed | needed for the page |
+| Browser | one on this computer | Chrome, Edge or Firefox on this computer |
+| Version of the page | always fits your bridge | always the newest |
 
-With a HackRF you always run a small program, the **bridge**, on the computer the
-board is plugged into. Your samples and recordings stay there.
+If you are not sure, take option 1. The page opens already connected. Next time, this is the only
+step. [Start it](#start-it) has the details of both.
 
-### Look around, no hardware
+### No HackRF?
 
 Open **https://lc-linkous.github.io/hackrf-web/** and press *Try without hardware*.
 In IQ mode it replays frames computed from a real HackRF One recording of the FM
 band; its scans are simulated. Nothing to install.
 
-## Setup
+With the bridge installed, `uv run hackrf-web --fake` runs everything with a simulated board. It
+needs no HackRF tools.
 
-Four things, once:
-
-1. [the HackRF tools](#1-get-the-hackrf-tools), which are **not** included here
-2. [uv](#2-install-uv), which looks after Python
-3. [hackrf-web itself](#3-get-hackrf-web)
-4. [a check](#4-check-everything) that all of it works together
+## Setup, step by step
 
 ### 1. Get the HackRF tools
 
@@ -78,12 +92,8 @@ You don't need GNU Radio or any other SDR software.
    files next to the `.exe` files.
 5. Plug in the HackRF and run `C:\hackrf-tools-windows\hackrf_info.exe` in PowerShell.
 
-You don't have to add the folder to the PATH. **Tell hackrf-web where it is** with one line in
-`bridge/.env`, as in [step 4](#4-check-everything):
-
-```ini
-HACKRF_WEB_TOOLS_DIR=C:\hackrf-tools-windows
-```
+You don't have to add the folder to the PATH. In [step 4](#4-check-everything) you tell
+hackrf-web where it is.
 
 If you have [radioconda](https://github.com/ryanvolz/radioconda), you already have the tools.
 
@@ -179,7 +189,12 @@ that one is used. `--doctor` prints the full path of each tool, so check that th
 You want to see `OK` beside `hackrf_info`, `hackrf_transfer` and `hackrf_sweep`,
 `boards detected : 1`, and `no problems found`. The other tools in the list are optional.
 
-## Connect
+## Start it
+
+Plug in the board, then choose one of the two. Leave the terminal open while you use the page:
+Ctrl+C there stops the bridge and lets go of the board.
+
+### Option 1: all of it on your computer
 
 ```sh
 cd hackrf-web/bridge
@@ -189,13 +204,31 @@ uv run hackrf-web
 Your browser opens the page at `http://127.0.0.1:8765/`, already connected: the green dot at
 the top names your board.
 
-The controls are in the card **below the plot**, with the tabs *Scan*, *IQ*, *Listen*,
-*Monitor* and *Recording*. Choose a band on **Scan** and press **Start scan**, the button at the right end
-of those tabs. Frequency, gains and signal level are on the left. *Runs*, *Transmit*
-and *Settings* are tabs above the plot, beside *Plots* and *Packets*.
+This way works offline, the page always fits your bridge, and you can change it: edit the files
+in `web/` and reload.
 
-Leave the terminal open while you use the page. Ctrl+C there stops the bridge and lets go
-of the board.
+### Option 2: the page from GitHub
+
+```sh
+cd hackrf-web/bridge
+uv run hackrf-web --hosted
+```
+
+This opens https://lc-linkous.github.io/hackrf-web/, connected to your bridge. If the browser
+asks whether the page may reach devices on your local network, choose **Allow**: that is
+the bridge. Use Chrome, Edge or Firefox; Safari doesn't allow it. The page is always
+the newest version, so if it says that your bridge is older, [update](#update).
+
+Only the page comes from GitHub. The bridge still runs on your computer, and your samples go no
+further than from there to your browser. Opening the address by itself, without the bridge, gives
+you the demo but not your board.
+
+### Once it is open
+
+The controls are in the card **below the plot**, with the tabs *Scan*, *IQ*, *Listen*,
+*Monitor* and *Recording*. Choose a band on **Scan** and press **Start scan**, the button at
+the right end of those tabs. Frequency, gains and signal level are on the left. *Runs*,
+*Transmit* and *Settings* are tabs above the plot, beside *Plots* and *Packets*.
 
 **No browser opened, or you closed the tab?** The terminal shows how to get back:
 
@@ -211,26 +244,7 @@ starts. It keeps other web pages away from your board.
 
 The browser has to be on the same computer as the bridge.
 
-**No board at hand?** `uv run hackrf-web --fake` runs everything with a simulated one, and
-needs no HackRF tools either.
-
-### The hosted demo
-
-The demo on GitHub Pages can use your board, too. It needs the same setup:
-
-```sh
-uv run hackrf-web --hosted
-```
-
-This opens https://lc-linkous.github.io/hackrf-web/, connected to your bridge. If the browser
-asks whether the page may reach devices on your local network, choose **Allow**: that is
-the bridge. Use Chrome, Edge or Firefox; Safari doesn't allow it. The demo is always
-the newest version, so if it says that your bridge is older, [update](#update).
-
-Your own copy works offline, always matches your bridge, and can be changed: edit the
-files in `web/` and reload.
-
-### Host your own copy
+### Host the page yourself
 
 Fork this repository and turn on GitHub Pages for it (source: *GitHub Actions*).
 Then name your page when you start the bridge:
@@ -274,6 +288,7 @@ Then start the bridge again. If you downloaded a ZIP instead, download a new one
 | The board is busy | Only one program can use it. Close SDR#, GNU Radio or a second bridge |
 | *can't listen on port 8765* | Another bridge is running. Stop it, or use `--port 8766` |
 | `uv` is not recognized, or not found | Open a new terminal after installing it |
+| The page opens but isn't connected | Start the bridge, and open the `page:` address that it prints. An old address has an old token |
 | The page says that the bridge is older | [Update](#update), and start the bridge again |
 | *This computer is losing some* | Choose a lower sample rate, and plug the board straight into the computer |
 | The sound is choppy | The line under the *Listen* fields says why. 8 MHz is easier than 20, and the Monitor costs time, too |
@@ -301,9 +316,10 @@ there on purpose: the token, which is new at each start, and `--allow-tx`.
 ## Status
 
 This is version 0.3 in progress. Scanning, IQ mode, listening, auto gain, a short test tone and
-unplugging the board have been tried on a real HackRF One (firmware 2024.02.1, Windows). The
-monitor with its decoders, recording and replay have so far been tested only with simulated hardware
-and other people's recordings, so reports are very welcome.
+unplugging the board have been tried on a real HackRF One (firmware 2024.02.1, Windows). So far
+tested only with simulated hardware and other people's recordings: the monitor with its decoders,
+recording and replay, stereo and single sideband, runs, antenna power, and test signals other than the
+tone. Reports are very welcome.
 
 ## Documents
 

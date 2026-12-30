@@ -108,6 +108,30 @@ def shows_iq_in_four_windows(a: Page) -> None:
 
 
 @step
+def gives_one_plot_more_room(a: Page) -> None:
+    def tall() -> float:
+        return float(a.p.evaluate("document.querySelector('.pane').getBoundingClientRect().height"))
+
+    a.p.locator('button[data-layout="sw"]').click()
+    line, before = a.p.locator(".divider.row"), tall()
+    box = line.bounding_box()
+    assert box is not None
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    a.p.mouse.move(x, y)
+    a.p.mouse.down()
+    a.p.mouse.move(x, y + 25)
+    a.p.mouse.move(x, y + 50)
+    a.p.mouse.up()
+    assert 45 < tall() - before < 55
+    a.p.locator('button[data-layout="1"]').click()
+    a.p.locator('button[data-layout="sw"]').click()
+    assert 45 < tall() - before < 55        # it is kept
+    line.dblclick()
+    assert abs(tall() - before) < 2
+    a.p.locator('button[data-layout="1"]').click()
+
+
+@step
 def plays_sound_and_tunes(a: Page) -> None:
     a.click("tabListen")
     a.fill("listenFreq", 98.1)

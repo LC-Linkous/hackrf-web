@@ -1,7 +1,15 @@
 # Using hackrf-web
 
-How to install it and connect is in the [README](../README.md). This is what the page can do once
-it runs.
+How to install and start it is in the [README](../README.md#quick-start). This is what the page can
+do once it runs.
+
+- [Where things are](#where-things-are)
+- Receiving: [Scan and IQ](#scan-and-iq), [Listen](#listen), [Monitor](#monitor), [Packets](#packets)
+- Looking: [Finding things](#finding-things), [The plots](#the-plots),
+    [Gains and antenna power](#gains-and-antenna-power), [Levels and accuracy](#levels-and-accuracy)
+- Keeping: [Recording](#recording), [Doing it again](#doing-it-again), [Runs](#runs)
+- [Transmit](#transmit)
+- [Everything else](#everything-else)
 
 ## Where things are
 
@@ -27,27 +35,43 @@ Markers, signals, stations, packets and console share the panel at the bottom, w
 until you open it. Right-click the spectrum to listen there, to centre IQ there or
 to place a marker. Before you connect, the plot area shows how to get started.
 
-Drag the bar under the plots to make them taller, for each choice of windows.
+Drag the line between two plots to give one of them more room, for example the spectrum over the
+waterfall. Drag the bar under the plots to make all of them taller. Each choice of windows keeps its
+own sizes.
 If they no longer fit, they scroll, and the tabs, the button and the bottom panel stay in
-view. Double-click the bar to fit the window again.
+view. Double-click a line or the bar for the usual size.
 
-## The four jobs
+## Scan and IQ
 
 - **Scan** — `hackrf_sweep` over any span with 21 band presets, from
     shortwave to 6 GHz, and bin width. Edges snap outward
     to whole MHz.
 - **IQ** — `hackrf_transfer -r -` at a centre frequency and sample rate
     (2–20 Msps), with the FFT size and averaging done in the bridge.
-- **Listen** — plays one channel through your speakers: FM radio, narrow FM, AM or
+- **Short signals** — usually a frame shows a few thousand samples and skips the
+    rest, which at 8 MHz is about 99 of 100: a short burst is mostly missed. With *Each frame is:
+    the highest, for short signals* the bridge looks at every sample and keeps the highest level
+    of each bin. Noise reads 8 to 10 dB higher then, so don't compare levels with the average.
+    *Overlap* uses each sample two or four times, so that a burst between two FFTs doesn't look
+    weaker; it also makes the average smoother. It costs computing time: the line beside the button
+    says if not every sample could be looked at.
+- **Window and filter** — *Blackman* shows weak signals beside strong ones,
+    *none* is the sharpest. The filter is the board's own, before the converter: a narrow one
+    keeps strong neighbours out.
+
+## Listen
+
+- **One channel** — plays one channel through your speakers: FM radio, narrow FM, AM or
     a single sideband, with squelch. It needs no second program and no restart; if the frequency is
     outside the span, IQ mode moves there first. *Listen here* in the right-click menu
-    and *Listen to marker 1* pick the kind from the band. *Start scanning* goes
+    and *Listen to marker 1* pick the kind from the band. *Save this one* keeps a frequency with its name,
+    kind and squelch under *Stations* at the bottom, to go back to with one click.
+- **Scan a range** — *Start scanning* goes
     through a range and stops at each channel where something is sent. It looks at the
     whole span at once, so empty channels cost no time; a range wider than the span is
-    done in parts. *Save this one* keeps a frequency with its name, kind and
-    squelch under *Stations* at the bottom, to go back to with one click. *Saved stations*
-    under *Scan a range* scans only those, and *Always pass by* keeps scans from stopping
-    at a channel again. *Save as WAV* writes the last minute you heard to the
+    done in parts. *Saved stations* scans only those, and *Always pass by* keeps scans from stopping
+    at a channel again.
+- **Save as WAV** — writes the last minute you heard to the
     recordings folder. *Settings*, *Sound and packets*, keeps up to 30 minutes; each takes 6 MB of
     memory, or 12 in stereo.
 - **Stereo** — for FM radio, when *Stereo* is ticked and the station's signal is clean; the line
@@ -59,82 +83,89 @@ view. Double-click the bar to fit the window again.
     long antenna.
 - **Station names** — in *Listen*, FM stations that send them (RDS) show their name
     and often what is playing. It takes a few seconds and a clear signal.
-- **Monitor** — lists what is sent in the span, live or from a recording:
-    - *any burst*: when, where, how wide, how long and how strong. Bursts shorter than
-        about 0.3 ms (at 8 Msps) read longer and weaker than they are.
-    - *Bluetooth LE advertisements*: address, name, maker, services, iBeacons.
-    - *Wi-Fi networks*: name, address, channel, security, from the beacons of 802.11b
-        and 802.11a/g. Uses 20 MHz, so it needs a fast computer and USB port. What
-        people send is never read.
-    - *key fobs and weather sensors*: which fob and which button, for simple remotes
-        (PT2262, EV1527) and KeeLoq fobs (HCS200 to HCS301). The rolling part of a code is
-        left out. Sensors: Acurite, LaCrosse, Nexus, Prologue and their copies.
-    - *LoRa*: Meshtastic senders, hops and channel, LoRaWAN device addresses. The
-        contents are nearly always encrypted. Follows one channel at a time.
-    - *Zigbee and Thread*: addresses and network, on one channel. Contents are encrypted.
-    - *aircraft positions (ADS-B)*: callsign, altitude, position, speed, squawk.
-    - *aircraft messages (ACARS)*: registration, flight and the text.
-    - *ships (AIS)*: position, speed, name, callsign, destination.
-    - *NOAA weather alerts (SAME)*: what, for which counties, for how long. United
-        States only. **Do not rely on it for safety.**
-    - *weather balloons (RS41)*: number, position, height, speed.
-    - *amateur positions (APRS)*: position, weather, messages.
-    - *satellite pictures*: Meteor-M N2-3 and N2-4, line by line as they pass, under
-        *Picture* at the bottom. Needs an antenna for 137 MHz outdoors. Pictures are kept
-        by the page only: press *Save PNG* before you close it.
-    - *pagers (POCSAG, FLEX)*: who was called, when, and how long the message was.
-        What it says is hidden until you tick a box. In the US and many other
-        countries you may only read messages that are meant for you or for everybody.
 
-    Pick what to look for and the page tunes to where it is. For LoRa, ACARS, balloons,
-    APRS, pagers and fobs you can also right-click a signal and choose *Decode here*.
+## Monitor
 
-    For bursts, *From* and *To* keep it to a part of the spectrum, up to 18 MHz wide. The
-    sample rate, FFT and the rest of IQ mode can be set on the same tab.
+Lists what is sent in the span, live or from a recording:
 
-    **Take turns:** the HackRF decodes one thing at a time, but it can go from one to the
-    next: Wi-Fi 1, 6 and 11 for ten seconds each, then Bluetooth, then key fobs. Choose a
-    ready-made round or add your own turns. Moving takes about a second, and what is sent
-    while it is elsewhere is missed. The Packets tab has all of it in one list, and each kind
-    keeps one log file.
+- *any burst*: when, where, how wide, how long and how strong. Bursts shorter than
+    about 0.3 ms (at 8 Msps) read longer and weaker than they are.
+- *Bluetooth LE advertisements*: address, name, maker, services, iBeacons.
+- *Wi-Fi networks*: name, address, channel, security, from the beacons of 802.11b
+    and 802.11a/g. Uses 20 MHz, so it needs a fast computer and USB port. What
+    people send is never read.
+- *key fobs and weather sensors*: which fob and which button, for simple remotes
+    (PT2262, EV1527) and KeeLoq fobs (HCS200 to HCS301). The rolling part of a code is
+    left out. Sensors: Acurite, LaCrosse, Nexus, Prologue and their copies.
+- *LoRa*: Meshtastic senders, hops and channel, LoRaWAN device addresses. The
+    contents are nearly always encrypted. Follows one channel at a time.
+- *Zigbee and Thread*: addresses and network, on one channel. Contents are encrypted.
+- *aircraft positions (ADS-B)*: callsign, altitude, position, speed, squawk.
+- *aircraft messages (ACARS)*: registration, flight and the text.
+- *ships (AIS)*: position, speed, name, callsign, destination.
+- *NOAA weather alerts (SAME)*: what, for which counties, for how long. United
+    States only. **Do not rely on it for safety.**
+- *weather balloons (RS41)*: number, position, height, speed.
+- *amateur positions (APRS)*: position, weather, messages.
+- *satellite pictures*: Meteor-M N2-3 and N2-4, line by line as they pass, under
+    *Picture* at the bottom. Needs an antenna for 137 MHz outdoors. Pictures are kept
+    by the page only: press *Save PNG* before you close it.
+- *pagers (POCSAG, FLEX)*: who was called, when, and how long the message was.
+    What it says is hidden until you tick a box. In the US and many other
+    countries you may only read messages that are meant for you or for everybody.
 
-    **Filter** the list the way Wireshark does. Plain words search everything. To compare
-    fields: `channel == 6`, `level > -50`, `name contains "guest"`, `says matches "^WPA"`,
-    joined by `&&`, `||`, `!` and brackets;
-    `channel in {1, 6}` is short for two of them. Every value in the *Says* column is a field, with
-    `_` for spaces; `freq` is in MHz, `width` in kHz, `length` in ms. Or right-click a value.
+Pick what to look for and the page tunes to where it is. For LoRa, ACARS, balloons,
+APRS, pagers and fobs you can also right-click a signal and choose *Decode here*.
 
-    **The Packets tab**, beside *Plots*, is the large version of the list, with everything
-    collected so far in one place, whatever the protocol:
-    - *Narrow down* lists the types, senders, channels and so on with their numbers. Tick
-        what you want, or hide what you don't: your own router, for example. Ticking writes the
-        filter for you, so you can go on from there by hand.
-    - Drag over the timeline to keep to a stretch of time.
-    - Click a packet for all its fields and bytes, and for its sender: how often it is heard,
-        how strong over time, and any number it sends, such as a temperature. *Follow* shows only
-        that sender.
-    - Sort by a column, change its width, or choose others: any field can be one.
-    - *New senders* shows the first packet of each. *Pause* holds the list still while
-        packets are collected. *Export* saves the rows as CSV, JSON or, for BLE and Wi-Fi, PCAP.
-    - *Saved* keeps filters under a name. Give one a colour and it marks the packets that fit,
-        whatever else you filter on.
-    - Name a sender, *my phone* or *neighbour's router*, and the name stands wherever the
-        address did. Names stay in this browser. Phones change their Bluetooth address every few
-        minutes, so a name helps with things that keep theirs.
-    - *Live ▾* opens a log file from an earlier day in the same tab, or a CSV or JSON from
-        this page that somebody sent you. Of a very large one it reads the newest part.
+For bursts, *From* and *To* keep it to a part of the spectrum, up to 18 MHz wide. The
+sample rate, FFT and the rest of IQ mode can be set on the same tab.
 
-    The log at the bottom stays, and makes room while this tab is open.
+**Take turns:** the HackRF decodes one thing at a time, but it can go from one to the
+next: Wi-Fi 1, 6 and 11 for ten seconds each, then Bluetooth, then key fobs. Choose a
+ready-made round or add your own turns. Moving takes about a second, and what is sent
+while it is elsewhere is missed. The Packets tab has all of it in one list, and each kind
+keeps one log file.
 
-    **Repeats:** each packet shows how often it has been seen. *Repeats as one* lists each
-    only once, *By sender* adds up what is known of each.
+**Filter** the list the way Wireshark does. Plain words search everything. To compare
+fields: `channel == 6`, `level > -50`, `name contains "guest"`, `says matches "^WPA"`,
+joined by `&&`, `||`, `!` and brackets;
+`channel in {1, 6}` is short for two of them. Every value in the *Says* column is a field, with
+`_` for spaces; `freq` is in MHz, `width` in kHz, `length` in ms. Or right-click a value.
 
-    **The log:** everything found is also written to `monitor-….csv` in the recordings
-    folder, with those counts. The page holds the newest 50,000 (more in *Settings*); the
-    file has no such limit. It holds addresses of devices around you, so look through it before
-    you share it. *Settings* turns it off.
+**Repeats:** each packet shows how often it has been seen. *Repeats as one* lists each
+only once, *By sender* adds up what is known of each.
 
-    Save what is listed as CSV, or for BLE and Wi-Fi as a PCAP file for Wireshark.
+**The log:** everything found is also written to `monitor-….csv` in the recordings
+folder, with those counts. The page holds the newest 50,000 (more in *Settings*); the
+file has no such limit. It holds addresses of devices around you, so look through it before
+you share it. *Settings* turns it off.
+
+Save what is listed as CSV, or for BLE and Wi-Fi as a PCAP file for Wireshark.
+
+## Packets
+
+Beside *Plots*. It is the large version of the Monitor's list, with everything collected so far in
+one place, whatever the protocol:
+
+- *Narrow down* lists the types, senders, channels and so on with their numbers. Tick
+    what you want, or hide what you don't: your own router, for example. Ticking writes the
+    filter for you, so you can go on from there by hand.
+- Drag over the timeline to keep to a stretch of time.
+- Click a packet for all its fields and bytes, and for its sender: how often it is heard,
+    how strong over time, and any number it sends, such as a temperature. *Follow* shows only
+    that sender.
+- Sort by a column, change its width, or choose others: any field can be one.
+- *New senders* shows the first packet of each. *Pause* holds the list still while
+    packets are collected. *Export* saves the rows as CSV, JSON or, for BLE and Wi-Fi, PCAP.
+- *Saved* keeps filters under a name. Give one a colour and it marks the packets that fit,
+    whatever else you filter on.
+- Name a sender, *my phone* or *neighbour's router*, and the name stands wherever the
+    address did. Names stay in this browser. Phones change their Bluetooth address every few
+    minutes, so a name helps with things that keep theirs.
+- *Live ▾* opens a log file from an earlier day in the same tab, or a CSV or JSON from
+    this page that somebody sent you. Of a very large one it reads the newest part.
+
+The log at the bottom stays, and makes room while this tab is open.
 
 ## Finding things
 
@@ -177,15 +208,41 @@ view. Double-click the bar to fit the window again.
 - **Trace math on the page** — max hold, min hold, power average, Hold.
 - **Hide the DC spike** — in the plots, without a restart. Recordings keep it.
 
-## Gains and level
+## Gains and antenna power
 
-- **Gains** — LNA (8 dB steps), VGA (2 dB steps), RF amp, snapped the way the
-    library snaps them.
+- **Gains** — LNA (8 dB steps), VGA (2 dB steps), and an RF amplifier that adds about
+    11 dB. The page takes the nearest step that the board has.
 - **Signal health** — in IQ mode, whether the level is too low, too high or
     right, how much of the converter's range it uses, and what to change.
 - **Auto gain** — tries LNA and VGA settings and keeps the best. The board
     restarts for each try, so it can take half a minute. It never touches the RF
     amplifier, and leaves your gains alone when nothing stands out.
+- **Antenna power** — 3.0 to 3.3 V DC on the antenna connector, at most 50 mA, for an active
+    antenna or an amplifier at the antenna. It is off each time the page opens, and the page asks
+    before it switches it on: some antennas are a short circuit for DC, and other equipment can
+    be damaged. It is on only while the board receives, and the top bar says so all that time;
+    a click there stops both. It is never saved in a setup and never on while transmitting. If a
+    HackRF tool dies, the bridge switches the power off itself; if it can't, a red number
+    on the *Console* says so. Then unplug the board to be sure.
+
+## Levels and accuracy
+
+The HackRF is not a calibrated instrument, and levels depend on the gains. The two modes also use
+different scales, so don't compare one with the other:
+
+- **IQ mode** is in dBFS: a tone that fills the 8-bit range reads 0.
+- **Scan mode** is in dB on `hackrf_sweep`'s own scale.
+
+The unit is on the axis, in the markers table and in every export. Under *Settings*, *Accuracy*, there
+are two corrections:
+
+- **Clock correction** — a HackRF's clock is off by some millionths (ppm),
+    so everything shows up a little too high or low. Type the frequency of a station you know,
+    press *Measure*, then *Correct for it*. It is as good as the station: try a few, or a steady
+    carrier. It belongs to one board; measure again if you change boards.
+- **Levels in dBm** — put marker 1 on a carrier whose strength you know, from a signal
+    generator for example, and type that strength. IQ levels are then shown in dBm for all
+    gains, as long as the antenna power is as it was. Expect a few dB of error. The squelch, the Monitor and scans stay as they were.
 
 ## Recording
 
@@ -214,30 +271,6 @@ view. Double-click the bar to fit the window again.
     board's serial number and your notes are in them; both can be switched off.
     A CSV has it in its last line, which starts with `#`. pandas skips that with
     `read_csv(…, comment="#")`.
-- **Antenna power** — 3.0 to 3.3 V DC on the antenna connector, at most 50 mA, for an active
-    antenna or an amplifier at the antenna. It is off each time the page opens, and the page asks
-    before it switches it on: some antennas are a short circuit for DC, and other equipment can
-    be damaged. It is on only while the board receives, and the top bar says so all that time;
-    a click there stops both. It is never saved in a setup and never on while transmitting. If a
-    HackRF tool dies, the bridge switches the power off itself; if it can't, it says so under
-    *Settings*, *Bridge and diagnostics*. Then unplug the board to be sure.
-- **Clock correction** — under *Settings*, *Accuracy*. A HackRF's clock is off by some millionths (ppm),
-    so everything shows up a little too high or low. Type the frequency of a station you know,
-    press *Measure*, then *Correct for it*. It is as good as the station: try a few, or a steady
-    carrier. It belongs to one board; measure again if you change boards.
-- **Levels in dBm** — put marker 1 on a carrier whose strength you know, from a signal
-    generator for example, and type that strength. IQ levels are then shown in dBm for all
-    gains. Expect a few dB of error. The squelch, the Monitor and scans stay as they were.
-- **Short signals** — on the IQ tab. Usually a frame shows a few thousand samples and skips the
-    rest, which at 8 MHz is about 99 of 100: a short burst is mostly missed. With *Each frame is:
-    the highest, for short signals* the bridge looks at every sample and keeps the highest level
-    of each bin. Noise reads 8 to 10 dB higher then, so don't compare levels with the average.
-    *Overlap* uses each sample two or four times, so that a burst between two FFTs doesn't look
-    weaker; it also makes the average smoother. It costs computing time: the line beside the button
-    says if not every sample could be looked at.
-- **Window and filter** — on the IQ tab. *Blackman* shows weak signals beside strong ones,
-    *none* is the sharpest. The filter is the board's own, before the converter: a narrow one
-    keeps strong neighbours out.
 - **Python** — the button on the card makes a script of what the tab is set to, for hackrfpy
     and sdr_dsp. `uv run hackrf-scan.py` runs it. The *About* page has more.
 
@@ -258,7 +291,7 @@ the run* on the card ends it.
     and a CSV file in the recordings folder.
 - **Settings** — all else is as on the IQ tab and the gain card, with the clock correction. The
     board restarts at each step, which takes about a second; *Settle* waits some more. A run never
-    switches the RF amplifier.
+    switches the RF amplifier or the antenna power by itself.
 - **Compare two files** — draws two saved traces, or two runs in steps, over each other, and says
     how far apart they are. Below are the settings that differ. That part also works with
     recordings, WAVs, logs and pictures. *What is on screen* takes the current trace. Files with
@@ -297,8 +330,8 @@ available on macOS, where nothing would end a transmission if the bridge were ki
 
 - **More than one HackRF** — a picker appears above the gains. `--serial`
     chooses one at the start.
-- **Settings** — the last tab. The list on its left goes to a section. It works before you connect, too: colours, levels, how far back the
-    waterfall goes, region, snapshots, the packet log.
+- **Settings** — the last tab. The list on its left goes to a section. It works before you connect,
+    too: colours, levels, how far back the waterfall goes, region, snapshots, the packet log.
 - **Setups** — save the settings and everything typed into the tabs under a name, or as a
     JSON file for another computer. The bridge's token, transmitting, the RF amplifier, antenna power and
     what pagers say are never part of it.
@@ -311,14 +344,3 @@ available on macOS, where nothing would end a transmission if the bridge were ki
     a red number means something went wrong. The About page has examples.
 - **About** — quick start, how to use the page and the console, and links to the
     documentation.
-
-## Levels are relative
-
-The HackRF is not a calibrated instrument, and levels depend on the gains. The
-two modes also use different scales, so don't compare one with the other:
-
-- **IQ mode** is in dBFS: a tone that fills the 8-bit range reads 0. Or in dBm, see
-  [Doing it again](#doing-it-again).
-- **Scan mode** is in dB on `hackrf_sweep`'s own scale.
-
-The unit is on the axis, in the markers table and in every export.

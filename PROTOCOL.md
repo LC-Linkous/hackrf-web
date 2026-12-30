@@ -176,7 +176,7 @@ One session at a time; every change goes through `idle`.
 |---|---|---|
 | `session.start` | `mode: "sweep"`, `f_min`, `f_max` (Hz, 1 MHz to 6 GHz; 88 and 108 MHz), `bin_width` (Hz, 2445 to 5 MHz; the tool's own), `ppm`, gains | One spectrum per complete pass. Edges move outward to whole MHz, and `hackrf_sweep` may cover more than asked: read `start` and `stop`. A pass with a part missing is counted in `dropped`, not shown |
 | `session.start` | `mode: "iq"`, `center` (Hz; 98.1 MHz), `sample_rate` (2 to 20 MHz; 8 MHz), `fft_size` (power of two, 256 to 8192; 2048), `avg` (1 to 16; 4), `detector` (`"average"` of `avg` FFTs, or `"peak"`; `"average"`), `overlap` (0, 50 or 75 percent; 0), `dc` (switch, off), `auto_gain` (switch, off), `window` (`"hann"`, `"hamming"`, `"blackman"`, `"rect"`; `"hann"`), `baseband_bw` (Hz, one of the board's filters, or `null` to fit the rate), `ppm`, `file` and `from` (see [Playing a recording](#playing-a-recording)), gains | One spectrum per 1/`fps` s at most. `dc` removes the centre spike from what is shown, never from a recording. With `peak` a frame is the highest level that each bin had since the frame before, from every sample; `avg` does not count then |
-| `session.stop` | none | Ends any session, including a tone. Forces it after 2 s |
+| `session.stop` | none | Ends any session, including a transmission. Forces it after 2 s |
 | `session.kill` | none | The same, without the 2 s |
 | `session.status` | none | `{ state, mode, settings, seq, fps, dropped, since, recording, audio, monitor, run, health, last_error }` |
 
@@ -188,9 +188,9 @@ the board receives. It has to be asked for in every start, goes off when the ses
 it ends, and is ignored for a recording that is played. `settings.antenna_power` says whether it is on.
 
 `ppm` (-100 to 100; 0) is how many millionths the board's clock is too fast. Frequencies in calls
-and replies are always the true ones; the board is tuned so that they are, and its sample rate is corrected too. `hackrf_sweep` takes
-whole MHz only, so there `start` and `stop` are corrected instead. A recording that is played
-needs none.
+and replies are always the true ones: the board's tuning and sample rate are corrected so that they
+are. `hackrf_sweep` takes whole MHz only, so there `start` and `stop` are corrected instead. A
+recording that is played needs none.
 
 `session.start` replies `{ state, mode, settings }` once the first data has
 arrived, so a missing board is an error, not a start. `settings` always holds
@@ -226,7 +226,7 @@ means too little gain.
 | `idle` | nothing | start-up, a stop, any failure |
 | `sweep` | `hackrf_sweep` | `session.start` with `mode: "sweep"` |
 | `iq` | `hackrf_transfer -r` | `session.start` with `mode: "iq"` |
-| `tx` | `hackrf_transfer -c` | `tx.tone` |
+| `tx` | `hackrf_transfer -c` or `-t` | `tx.tone`, `tx.send` |
 
 ### run
 
@@ -429,7 +429,7 @@ were killed.
 
 ## When a page goes away
 
-- A tone stops at once when the page that started it disconnects.
+- A transmission stops at once when the page that started it disconnects.
 - With no page left, a sweep or IQ session stops after 10 s. A recording runs
   to its time limit first.
 - When the bridge ends, it stops the session before anything else.

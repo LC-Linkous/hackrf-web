@@ -38,7 +38,8 @@ def render(src: pathlib.Path) -> str:
     # links to sibling .md files → the rendered pages; the live-tool link stays as is
     for slug, name, _ in DOCS:
         # from the top folder as docs/USING.md, from docs/ as USING.md or ../README.md
-        text = re.sub(rf"\]\((?:\./|\.\./)?(?:{re.escape(name)}|{re.escape(name.rsplit('/')[-1])})\)", f"](../{slug}/)", text)
+        text = re.sub(rf"\]\((?:\./|\.\./)?(?:{re.escape(name)}|{re.escape(name.rsplit('/')[-1])})(#[^)]*)?\)",
+                      lambda m, slug=slug: f"](../{slug}/{m[1] or ''})", text)
     text = text.replace("](web/media/", "](../media/").replace('src="web/media/', 'src="../media/')
     for name in ("LICENSE", "CODE_OF_CONDUCT.md"):          # these stay on GitHub
         text = text.replace(f"]({name})", f"](https://github.com/LC-Linkous/hackrf-web/blob/main/{name})")

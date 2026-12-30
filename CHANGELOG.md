@@ -22,8 +22,9 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 
 - **Antenna power** (3.3 V on the antenna connector) for active antennas and amplifiers while
   receiving. Off at every start, never saved, and shown in the top bar while it is on.
-- **Listen:** FM radio in stereo with station names (RDS), narrow FM, AM and single sideband. Scan a range, save
-  stations and scan only those, pass by the ones you don't want, save the sound as WAV.
+- **Listen:** FM radio in stereo with station names (RDS), narrow FM, AM and single sideband.
+  Scan a range, save stations and scan only those, pass by the ones you don't want, save the
+  sound as WAV.
 - **Monitor:** a list of every burst, or decoded packets: Bluetooth LE, Wi-Fi beacons, key
   fobs, weather sensors, LoRa, Zigbee and Thread, ADS-B, ACARS, AIS, NOAA alerts, weather
   balloons, APRS, pagers and pictures from Meteor-M. It can take turns with several.
@@ -39,9 +40,9 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
   each file, and can be read back from it. The board's clock can be measured and corrected,
   levels shown in dBm, and any job saved as a Python script for hackrfpy and sdr_dsp.
 - **IQ mode:** can look at every sample and show the highest level, so that short signals are
-  not missed; overlap of 50 or 75%. It says whether the level is right, finds good gains by itself, and can hide the DC
-  spike. 17 sample rates, 4 FFT windows, and the board's
-  analog filter by hand.
+  not missed; overlap of 50 or 75%. It says whether the level is right, finds good gains by
+  itself, and can hide the DC spike. 17 sample rates, 4 FFT windows, and the board's analog
+  filter by hand.
 - **Channel, Eye and Sound:** views of one channel from close by. The eye diagram finds the
   symbol rate of FSK, GFSK, MSK and on-off keying by itself.
 - **Runs:** the same recording several times on a schedule; or one setting (frequency, gain,
@@ -52,9 +53,9 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
   frequency, gain and time that the bridge checks, protected frequencies, and a log.
 - **The page:** one card with a tab for each job, small cards for frequency, gain, level and
   reception that are always in view (or hidden), 21 band presets, names of bands over the
-  spectrum, plots as tall as you like, a waterfall that goes back up to an hour, light and
+  spectrum, plots as large as you like, a waterfall that goes back up to an hour, light and
   dark, fonts that need no internet, Transmit and Settings as tabs, setups to
-  save and share, an About page.
+  save and share, an About page with a quick start for your own computer.
 - **The bridge:** preferences in `bridge/.env`, a choice of board if there are several, `--fake`
   for a simulated one.
 
