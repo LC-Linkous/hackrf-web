@@ -23,12 +23,12 @@ export const SIGNALS = {
   two_tone: { name: 'Two tones', use: 'Two carriers of equal level. An amplifier that is not linear adds more lines beside them.', fields: [['spacing', 'Apart (kHz)', N, 10, 0.01, 16000, 1e3]] },
   morse: { name: 'Morse', use: 'A keyed carrier with soft edges, for station identification and CW receivers.', fields: [['text', 'Text', 'text', 'TEST'], ['wpm', 'Words a minute', N, 15, 5, 40, 1]] },
   stereo: { name: 'FM station', use: 'Broadcast FM in stereo: a tone on the left, another on the right, a station name and a text (RDS). For FM radios, stereo decoders and car radios on the bench.', fields: [['name', 'Station name', 'text', 'TEST'], ['text', 'Text', 'text', 'hackrf-web test signal'], ['left', 'Left (Hz)', N, 1000, 30, 15000, 1], ['right', 'Right (Hz)', N, 400, 30, 15000, 1]] },
-  aprs: { name: 'APRS packet', use: 'A status text in an amateur radio packet (AX.25, 1200 baud). It asks no repeater to pass it on. On the amateur bands it takes a licence, and your own call sign.', fields: [['call', 'Call sign', 'text', 'N0CALL'], ['text', 'Text', 'text', 'Test'], EVERY(2)] },
-  lora: { name: 'LoRa packet', use: 'Plain text in a LoRa packet of no network, for receivers and for trying out range and spreading factors.', fields: [['text', 'Text', 'text', 'Hello from hackrf-web'], ['sf', 'Spreading factor', N, 9, 7, 12, 1], ['width', 'Bandwidth', 'select', '125', [['125', '125 kHz'], ['250', '250 kHz'], ['500', '500 kHz']]], EVERY(2)] },
-  ble: { name: 'Bluetooth name', use: 'A Bluetooth Low Energy advertisement with a name in it. Phones and scanners nearby list it; nothing can connect to it.', fields: [['text', 'Name', 'text', 'hackrf-web'], ['channel', 'Channel', 'select', '37', [['37', '37 (2402 MHz)'], ['38', '38 (2426 MHz)'], ['39', '39 (2480 MHz)']]], EVERY(0.2)] },
+  aprs: { name: 'APRS packet', tile: 'APRS', use: 'A status text in an amateur radio packet (AX.25, 1200 baud). It asks no repeater to pass it on. On the amateur bands it takes a licence, and your own call sign.', fields: [['call', 'Call sign', 'text', 'N0CALL'], ['text', 'Text', 'text', 'Test'], EVERY(2)] },
+  lora: { name: 'LoRa packet', tile: 'LoRa', use: 'Plain text in a LoRa packet of no network, for receivers and for trying out range and spreading factors.', fields: [['text', 'Text', 'text', 'Hello from hackrf-web'], ['sf', 'Spreading factor', N, 9, 7, 12, 1], ['width', 'Bandwidth', 'select', '125', [['125', '125 kHz'], ['250', '250 kHz'], ['500', '500 kHz']]], EVERY(2)] },
+  ble: { name: 'Bluetooth name', tile: 'Bluetooth', use: 'A Bluetooth Low Energy advertisement with a name in it. Phones and scanners nearby list it; nothing can connect to it.', fields: [['text', 'Name', 'text', 'hackrf-web'], ['channel', 'Channel', 'select', '37', [['37', '37 (2402 MHz)'], ['38', '38 (2426 MHz)'], ['39', '39 (2480 MHz)']]], EVERY(0.2)] },
   sound: { name: 'Sound', use: 'A WAV file from the recordings folder as a voice channel carries it: narrow FM, broadcast FM, AM or single sideband. Many receivers open their squelch only for a CTCSS tone.', fields: [['mode', 'Mode', 'select', 'nfm', [['nfm', 'Narrow FM'], ['fm', 'FM radio'], ['am', 'AM'], ['usb', 'Upper sideband'], ['lsb', 'Lower sideband']]], ['ctcss', 'CTCSS (Hz), or empty', N, '', 60, 260, 1, true], ['from', 'From (s)', N, 0, 0, 100000, 1], ['seconds', 'Length (s)', N, 10, 0.1, 60, 1]] },
   file: { name: 'Recording', use: 'A file from the recordings folder, or a part of it. It carries everything that was in the span, including other people\'s transmissions.', fields: [['from', 'From (s)', N, 0, 0, 100000, 1], ['seconds', 'Length (s)', N, 5, 0.01, 600, 1]] },
-  custom: { name: 'Custom', use: 'Any modulation the bridge can make, with all its parameters.', fields: [['modulation', 'Modulation', 'select', 'qpsk', [...MODS, ['ofdm', 'OFDM', OTHER], ['noise', 'Noise', OTHER], ['comb', 'Comb of carriers', OTHER], ['pulse', 'Pulses', OTHER], ['fm', 'FM with a tone', OTHER], ['am', 'AM with a tone', OTHER]]], SYMBOLS, DEVIATION, ['rolloff', 'Roll-off (0.05 to 1)', N, 0.35, 0.05, 1, 1], PATTERN,
+  custom: { name: 'Custom', use: 'Any modulation the bridge can make, with all its parameters.', fields: [['modulation', 'Type', 'select', 'qpsk', [...MODS, ['ofdm', 'OFDM', OTHER], ['noise', 'Noise', OTHER], ['comb', 'Comb of carriers', OTHER], ['pulse', 'Pulses', OTHER], ['fm', 'FM with a tone', OTHER], ['am', 'AM with a tone', OTHER]]], SYMBOLS, DEVIATION, ['rolloff', 'Roll-off (0.05 to 1)', N, 0.35, 0.05, 1, 1], PATTERN,
     WIDTH, ['notch', 'Notch (kHz)', N, 0, 0, 12000, 1e3], CARRIERS, APART, ['sub', 'On each carrier', 'select', 'qpsk', [['qpsk', 'QPSK'], ['qam16', '16-QAM'], ['qam64', '64-QAM']]], ['length', 'Pulse length (µs)', N, 100, 1, 500000, 1e-6], ['period', 'Every (ms)', N, 10, 0.01, 2000, 1e-3], TONE, DEPTH] },
 };
 /** Which fields count with what is chosen. */
@@ -86,7 +86,18 @@ export function span({ freq, params }, ready) {
   const s = params?.signal; if (!params) return [freq, freq];
   if (s?.kind === 'chirp') return [freq - s.width / 2, freq + s.width / 2]; return ready ? [freq + ready.from, freq + ready.to] : null;
 }
-/** The numbers for the Output card: [name, value, is it a warning?]. */
+/** How the tiles are sorted. */
+export const GROUPS = [['Test signals', ['tone', 'fm', 'am', 'digital', 'chirp', 'two_tone']], ['Content', ['morse', 'stereo', 'aprs', 'lora', 'ble', 'sound']], ['Your own', ['file', 'custom']]];
+/** What to call the fields of a kind. */
+export const PART = { digital: 'Modulation', custom: 'Modulation', chirp: 'Sweep', file: 'Which part', sound: 'How it is sent', two_tone: 'Tones', fm: 'Modulation', am: 'Modulation' };
+/** A signal in a sequence, for its row: { name, more, at (MHz), level }. */
+export function describe({ prepare: q, freq, txvga, amp }) {
+  const s = q.signal, m = f => `${+(f / 1e6).toFixed(5)}`, i = q.impair, more = []; let name;
+  if (q.file) { name = 'Recording'; more.push(q.file); if (q.channel) more.push(`one channel, ${fmtHz(q.channel.width)}`); } else if (q.sound) { name = 'Sound'; more.push(q.sound); }
+  else { name = sentName(s); if (s.symbol_rate) more.push(`${+(s.symbol_rate / 1e3).toFixed(3)} kBd`); if (s.kind === 'chirp') more.push(`${+(s.period * 1e3).toPrecision(4)} ms`); if (s.tone) more.push(`${s.tone} Hz tone`); if (s.text) more.push(`“${s.text}”`); if (s.spacing) more.push(`${fmtHz(s.spacing)} apart`); }
+  if (i) more.push(i.snr != null ? `S/N ${i.snr} dB` : 'bad conditions'); return { name, more: more.join(', '), at: s?.kind === 'chirp' ? `${m(freq - s.width / 2)} to ${m(freq + s.width / 2)}` : m(freq + (s?.offset || q.channel?.to || 0)), level: `VGA ${txvga}${amp ? ' + amplifier' : ''}${q.amplitude == null ? '' : `, DAC ${q.amplitude}`}` };
+}
+/** The numbers for the Check and send card: [name, value, is it a warning?]. */
 export function numbers(p, ready, level) {
   const at = span(p, ready), s = p.params?.signal, out = [];
   out.push(at && at[0] !== at[1] ? ['Range', `${(at[0] / 1e6).toFixed(3)} to ${(at[1] / 1e6).toFixed(3)} MHz`] : ['Frequency', mhz(p.freq)]);

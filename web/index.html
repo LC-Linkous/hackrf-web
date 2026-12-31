@@ -205,31 +205,38 @@ uv run hackrf-web</pre>
     <section class="about prefs" id="transmit" aria-label="Transmit" hidden>
       <div class="chart-head" data-tabs></div>
       <div class="txgrid">
-        <div class="txset">
-          <section class="card">
-            <h3>Transmitter <span class="badge" id="txState">off</span></h3>
+        <section class="card" id="rfOut" aria-labelledby="rfName">
+          <h3><span id="rfName">RF output</span> <span class="badge" id="txState">off</span><span class="hint">For every signal below</span></h3>
+          <div class="txset">
+          <section>
+            <h4>Transmitter</h4>
             <label class="row check"><input type="checkbox" id="txEnable" disabled> <span><b>Enable transmit</b></span></label>
+            <div class="tx-warning" id="txWarning">Transmitting into the wrong load, band or power level can damage equipment or break the law. Check what is on the antenna port before you tick this. It stays on until you untick it, disconnect or close this page.</div>
             <p class="hint" id="txWhy"></p>
             <div id="txRx" hidden><p id="txRxText"></p><button type="button" class="btn" id="txRxBtn">Stop receiving</button><p class="hint" id="txRxNote"></p></div>
           </section>
-          <form class="card" id="txPortForm" novalidate>
-            <h3 id="txPortName">Antenna port</h3>
+          <form id="txPortForm" novalidate>
+            <h4 id="txPortName">Antenna port</h4>
             <div class="seg" id="txPort" role="radiogroup" aria-labelledby="txPortName"><label><input type="radio" name="txPort" value="load" checked> <span>Load</span></label><label><input type="radio" name="txPort" value="cable"> <span>Cable</span></label><label><input type="radio" name="txPort" value="antenna"> <span>Antenna</span></label></div>
             <div class="field" id="txAttenField" hidden><label for="txAtten">Attenuation (dB)</label><input type="number" id="txAtten" value="30" min="0" max="120" step="any"></div>
             <dl class="nums" id="txPower"></dl>
             <p class="hint" id="txPortNote"></p>
           </form>
-          <section class="card">
-            <h3>Limits <button type="button" class="btn small" id="limEdit" disabled>Edit</button></h3>
+          <section>
+            <h4>Limits <button type="button" class="btn small" id="limEdit" disabled>Edit</button></h4>
             <dl class="nums" id="limNow"></dl>
           </section>
-        </div>
-        <div class="txmid">
+          </div>
+        </section>
+        <section class="card" id="txChoose">
+          <h3><span><i class="num">1</i>Choose</span></h3>
+          <div class="kinds" id="txKinds"></div>
+        </section>
+        <div class="txwork">
         <form class="card" id="txForm" novalidate>
-          <h3>Signal</h3>
-          <div class="kinds" id="txKinds" role="group" aria-label="Signal"></div>
-          <div class="about-it"><b id="txName"></b><p id="txUse"></p></div>
-          <div class="fields">
+          <h3><span><i class="num">2</i>Set up: <span id="txName"></span></span></h3>
+          <p id="txUse"></p>
+          <div class="part" id="txSource" hidden><h4 id="txSourceName"></h4><div class="fields">
             <div class="field wide" id="txFileField" hidden><label for="txFile">File</label><select id="txFile"></select></div>
             <div class="field wide" id="txSoundField" hidden><label for="txSound">WAV file</label><select id="txSound"></select></div>
             <div class="field wide" id="txLabelField" hidden><label for="txLabel">Labelled part</label><select id="txLabel"></select></div>
@@ -240,11 +247,16 @@ uv run hackrf-web</pre>
               <div class="field" id="txChField" hidden><label for="txCh">Channel (MHz)</label><input type="number" id="txCh" min="1" max="6000" step="any"></div>
               <div class="field" id="txChWField" hidden><label for="txChW">Its width (kHz)</label><input type="number" id="txChW" value="25" min="1" max="18000" step="any"></div>
             </div>
+            <div class="wide" id="txIn" hidden><b>In this recording</b><ul id="txInList"></ul><p id="txInNote"></p></div>
+          </div></div>
+          <div class="part" id="txWhere"><h4>Where and how long</h4><div class="fields">
             <div class="field" id="txFreqField"><label for="txFreq">Frequency (MHz)</label><input type="number" id="txFreq" value="433.92" min="1" max="6000" step="any"></div>
-            <div class="fields" id="txFields"></div>
             <div class="field" id="txDurField"><label for="txDur">Duration (s)</label><input type="number" id="txDur" value="5" min="0.1" max="600" step="any"></div>
-          </div>
+          </div></div>
+          <div class="part" id="txParts"><h4 id="txPartsName"></h4><div class="fields" id="txFields"></div>
           <div class="strip" id="txStrip" aria-hidden="true" title="Drag an end, or the whole block" hidden></div>
+          </div>
+          <div class="part"><h4>Level</h4>
           <div class="levels">
             <div class="field"><label for="txvga">TX VGA <span><span id="txvgaOut">0</span> dB</span></label><input type="range" id="txvga" min="0" max="47" step="1" value="0"></div>
             <div class="field" id="txAmplField"><label for="txAmpl">DAC amplitude <span><span id="txAmplOut">64</span> of 127</span></label><input type="range" id="txAmpl" min="1" max="127" step="1" value="64"></div>
@@ -254,6 +266,7 @@ uv run hackrf-web</pre>
             <label class="row check" id="txOnceField"><input type="checkbox" id="txOnce"> <span>Send once</span></label>
             <label class="row check" id="txDcField" title="The receiver's own spike would be sent, too" hidden><input type="checkbox" id="txDc" checked> <span>Remove the centre spike</span></label>
             <label class="row check" id="txScaleField" title="Off: as it was recorded" hidden><input type="checkbox" id="txScale"> <span>Set its peak</span></label>
+          </div>
           </div>
           <details id="txMore"><summary>More settings</summary>
             <div class="fields">
@@ -274,51 +287,51 @@ uv run hackrf-web</pre>
             </div>
           </details>
         </form>
-        <form class="card" id="seqForm" novalidate>
-          <h3>Sequence <button type="button" class="btn small" id="seqAdd">Add this signal</button></h3>
-          <p class="hint" id="seqHint">Several signals, one after another, each with its own frequency, level and time. There is about a second between them.</p>
-          <ol class="seq" id="seqList"></ol>
-          <details id="seqStepBox"><summary>Add it in steps</summary>
-            <div class="fields">
-              <div class="field"><label for="seqWhat">Change</label><select id="seqWhat"><option value="freq">Frequency (MHz)</option><option value="txvga">TX VGA (dB)</option><option value="amplitude">DAC amplitude</option><option value="snr">Signal to noise (dB)</option></select></div>
-              <div class="field"><label for="seqFrom">From</label><input type="number" id="seqFrom" step="any"></div>
-              <div class="field"><label for="seqTo">To</label><input type="number" id="seqTo" step="any"></div>
-              <div class="field"><label for="seqBy">By</label><input type="number" id="seqBy" step="any"></div>
-              <button type="button" class="btn" id="seqStepAdd">Add steps</button>
-            </div>
-          </details>
-          <div id="seqMore" hidden>
-            <div class="fields">
-              <div class="field"><label for="seqTimes">Times</label><input type="number" id="seqTimes" value="1" min="1" max="100" step="1"></div>
-              <div class="field"><label for="seqGap">Extra pause between (s)</label><input type="number" id="seqGap" value="0" min="0" max="60" step="any"></div>
-              <div class="field"><label for="seqCall">Morse identification</label><input type="text" id="seqCall" maxlength="20" spellcheck="false" placeholder="call sign, or empty"></div>
-            </div>
-            <p class="hint" id="seqTotal"></p>
-            <div class="btnrow"><button type="button" class="btn primary" id="seqGo" disabled>Transmit the sequence</button><button type="button" class="btn" id="seqClear">Clear</button></div>
-          </div>
-          <p class="hint" id="seqStatus" role="status"></p>
-        </form>
-        </div>
-        <div class="txout">
           <section class="card" id="txOut">
             <div id="txAir" hidden><div class="airhead"><span class="badge onair">On air</span><b id="txLeft"></b></div><progress id="txBar" value="0" max="1" aria-label="Time on air"></progress><button type="button" class="btn" id="txStop">Stop</button></div>
-            <h3>Output</h3>
-            <div class="chart-wrap" hidden><canvas id="txSpectrum" role="img" aria-label="Spectrum of the signal"></canvas></div>
-            <dl class="nums" id="txNumbers"></dl>
+            <h3><span><i class="num">3</i>Check and send</span></h3>
+            <div class="look"><div class="chart-wrap" hidden><canvas id="txSpectrum" role="img" aria-label="Spectrum of the signal"></canvas></div>
+            <dl class="nums" id="txNumbers"></dl></div>
             <p class="hint err" id="txNo" role="status" hidden></p>
-            <div id="txGo"><button type="button" class="btn primary" id="txBtn" disabled>Transmit</button><p class="hint" id="txNeeds"></p></div>
+            <div id="txGo"><div class="two"><button type="button" class="btn primary" id="txBtn" disabled>Transmit</button><button type="button" class="btn" id="seqAdd">+ Add to sequence</button></div><p class="hint" id="txNeeds"></p>
+              <div id="seqAddBox"><button type="button" class="link" id="seqLeave" hidden>Leave signal as it is</button><p class="hint" id="seqSaid" role="status"></p>
+              <details id="seqStepBox"><summary>or add it in steps</summary>
+                <div class="fields">
+                  <div class="field"><label for="seqWhat">Change</label><select id="seqWhat"><option value="freq">Frequency (MHz)</option><option value="txvga">TX VGA (dB)</option><option value="amplitude">DAC amplitude</option><option value="snr">Signal to noise (dB)</option></select></div>
+                  <div class="field"><label for="seqFrom">From</label><input type="number" id="seqFrom" step="any"></div>
+                  <div class="field"><label for="seqTo">To</label><input type="number" id="seqTo" step="any"></div>
+                  <div class="field"><label for="seqBy">By</label><input type="number" id="seqBy" step="any"></div>
+                  <button type="button" class="btn" id="seqStepAdd">Add steps</button>
+                </div>
+              </details>
+              </div>
+            </div>
             <p class="hint" id="txStatus" role="status"></p>
-            <div class="seen" id="txIn" hidden><b>In this recording</b><ul id="txInList"></ul><p id="txInNote"></p></div>
+            <form id="seqForm" novalidate>
+              <h4>Sequence <span class="hint" id="seqTotal"></span></h4>
+              <p class="hint" id="seqHint">Empty. <b>Add to sequence</b> collects several signals here, to go out one after another.</p>
+              <ol class="seq" id="seqList"></ol>
+              <div id="seqMore" hidden>
+                <details id="seqHow"><summary id="seqHowNow"></summary>
+                <div class="fields">
+                  <div class="field"><label for="seqTimes">Times</label><input type="number" id="seqTimes" value="1" min="1" max="100" step="1"></div>
+                  <div class="field"><label for="seqGap">Extra pause between (s)</label><input type="number" id="seqGap" value="0" min="0" max="60" step="any"></div>
+                  <div class="field"><label for="seqCall">Morse identification</label><input type="text" id="seqCall" maxlength="20" spellcheck="false" placeholder="call sign, or empty"></div>
+                </div>
+                </details>
+                <div class="btnrow"><button type="button" class="btn primary" id="seqGo" disabled>Transmit the sequence</button><button type="button" class="btn" id="seqClear">Clear</button></div>
+              </div>
+              <p class="hint" id="seqStatus" role="status"></p>
+            </form>
             <div class="seen" id="txSeen" hidden><b>On the receiver</b><p id="txSeenText"></p></div>
             <details id="txWave" hidden><summary>Waveform</summary><div class="chart-wrap" hidden><canvas id="txTime" role="img" aria-label="Its first samples, I and Q over time"></canvas></div></details>
             <button type="button" class="btn small" id="txPy" title="This as a Python script for hackrfpy">Python</button>
           </section>
-          <section class="card">
-            <h3>Log</h3>
-            <ul class="txlog" id="txLogList"></ul>
-            <p class="hint" id="txLogPath"></p>
-          </section>
         </div>
+        <details class="card" id="txLog" open><summary><b>Log</b></summary>
+          <ul class="txlog" id="txLogList"></ul>
+          <p class="hint" id="txLogPath"></p>
+        </details>
       </div>
     </section>
 

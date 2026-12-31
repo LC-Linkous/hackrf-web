@@ -534,3 +534,11 @@ test('ideal points, the parts that labels name, and the box over them', async ()
   const o = { center: 100e6, sample_rate: 2e6, seconds: 4 }; assert.deepEqual(boxOf({ from: 1, seconds: 2, f_min: 99.5e6, f_max: 100.5e6, label: 'x' }, o), { l: 0.25, r: 0.75, t: 0.25, b: 0.75, name: 'x' }); assert.deepEqual(boxOf({ from: 3, seconds: 9, f_min: null, f_max: null, label: '' }, o), { l: 0.75, r: 1, t: 0, b: 1, name: '' });
   const says = modulation => onReceiver({ freq: 1e8, params: { signal: { kind: 'digital', modulation, symbol_rate: 1e4, rolloff: 0.2 } } }); assert.match(says('dqpsk'), /as QPSK, roll-off 0\.2/); assert.match(says('qam64'), /as 64-QAM/); assert.match(says('oqpsk'), /no demodulator/);
 });
+
+test('every signal has a tile, and says what it is in a sequence', async () => {
+  const { GROUPS, SIGNALS, describe } = await js('ui/txform.js'); assert.deepEqual(GROUPS.flatMap(g => g[1]).sort(), Object.keys(SIGNALS).sort());
+  const row = (prepare, more) => describe({ prepare, freq: 433.92e6, txvga: 10, amp: false, ...more });
+  assert.deepEqual(row({ signal: { kind: 'digital', modulation: 'qpsk', symbol_rate: 5e4 }, amplitude: 64, impair: { snr: 0 } }), { name: 'QPSK', more: '50 kBd, S/N 0 dB', at: '433.92', level: 'VGA 10, DAC 64' });
+  assert.deepEqual(row({ signal: { kind: 'chirp', width: 10e6, period: 0.01 }, amplitude: 1 }, { freq: 435e6, amp: true }), { name: 'Sweep', more: '10 ms', at: '430 to 440', level: 'VGA 10 + amplifier, DAC 1' });
+  assert.deepEqual(row({ file: 'a.iq', channel: { offset: 0, width: 25e3, to: 1e5 } }), { name: 'Recording', more: 'a.iq, one channel, 25.0 kHz', at: '434.02', level: 'VGA 10' }); assert.equal(row({ sound: 'a.wav', amplitude: 5, impair: { cfo: 1 } }).more, 'a.wav, bad conditions'); assert.equal(row({ signal: { kind: 'carrier' }, amplitude: 5 }).name, 'Carrier');
+});

@@ -333,6 +333,10 @@ To repeat a run, choose one of its files under *Settings from a file…* on the 
 Off until you tick *Enable transmit*. That counts for the one page you tick it on, and ends when you
 untick it, disconnect or close the page.
 
+*RF output*, at the top, is what you set once: the transmitter, what is on the antenna port, and the
+limits. Then *Choose* a signal, *Set up*, and *Check and send*. The *Sequence*, for several signals in a
+row, is in there, too.
+
 - **Receiving** — the board does one or the other. *Stop receiving* is under the tick, and *Resume*
     starts the same scan, IQ, listening or monitoring again afterwards.
 - **Antenna port** — a load, a cable or an antenna. For a cable, type the attenuation and compare what
@@ -360,7 +364,7 @@ untick it, disconnect or close the page.
 - **More settings** — the sample rate is chosen to fit. *Offset* moves the signal away from the
     carrier that every HackRF leaks at the frequency it is tuned to. *Pause* is silence between
     repeats.
-- **Output** — what would go out: its spectrum, range, width, band and level, and whether the limits
+- **Check and send** — what would go out: its spectrum, range, width, band and level, and whether the limits
     allow it. It is made anew each time you change something, and nothing goes on air for that. What
     it shows is exactly what is sent.
 - **Transmit** — starts at once, for the time on the button, or once. *Stop* takes the button's place,
@@ -372,10 +376,12 @@ untick it, disconnect or close the page.
     distress calls and satellite navigation are always refused, also if only the leaked carrier would
     be there.
 - **Sequence** — several signals, one after another, each with its own frequency, level and time.
-    *Add this signal* takes what the fields say. *Add it in steps* adds it many times with one thing
-    changed: the frequency, a level or the noise. That also makes a sweep wider than 16 MHz. A
-    call sign under *Morse identification* is sent at the end. All of it is checked against the limits
-    before the first one goes out; the longest time counts for all of them together.
+    *Add to sequence*, under *Transmit*, adds the signal you have just checked. *or add it in steps*
+    adds it many times with one thing changed: the frequency, a level or the noise. That also makes a
+    sweep wider than 16 MHz. Click a signal in the list to have it back in *Set up*; the button then
+    says *Update signal 2*. A call sign under *Morse identification* is sent at the end. All of it is
+    checked against the limits before the first one goes out; the longest time counts for all of them
+    together.
 - **The log** — `transmit-log.csv` in the recordings folder has every transmission: when, where,
     what, how strong, how long and how it ended.
 

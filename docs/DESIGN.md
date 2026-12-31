@@ -144,7 +144,7 @@ moved back. The oscillator of a channel can be 150 Hz off, for speed; here the r
 
 **Transmitting** has two steps. `tx.prepare` makes a file and describes it; `tx.send` can only send
 that file. The page prepares anew whenever a field changes, and *Transmit* works only while the
-Output card shows what the fields say. So what a person saw is what goes out. It is always started as an endless
+*Check and send* card shows what the fields say. So what a person saw is what goes out. It is always started as an endless
 repeat, also when it is to be sent once (then silence follows): only so does hackrfpy return a
 handle that ends it at once. `Guard.check()` is the only place that decides about frequency, gain
 and time.

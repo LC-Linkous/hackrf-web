@@ -37,7 +37,9 @@ class Page:
     def __init__(self, browser: Browser, url: str, width: int = 1366, height: int = 768) -> None:
         self.problems: list[str] = []
         self.p = browser.new_context(viewport={"width": width, "height": height},
-                                     accept_downloads=True).new_page()
+                                     accept_downloads=True,
+                                     # the page takes the region from it: 915 or 868 MHz
+                                     timezone_id="America/New_York").new_page()
         self.p.on("pageerror", lambda e: self.problems.append(f"error: {e}"))
         self.asked: list[str] = []
         self.agree = True
@@ -302,6 +304,7 @@ def transmits_only_when_asked_and_stops(a: Page) -> None:
     a.button("Start IQ")
     a.click("transmitTab")
     assert a.p.locator("#txBtn").is_disabled()
+    assert "can damage equipment or break the law" in a.text("txWarning")   # it got lost once
     a.p.locator("#txEnable").check()
     a.until("transmitting being unlocked", lambda: a.p.locator("#txBtn").is_enabled())
     a.fill("txDur", 20)
@@ -353,6 +356,13 @@ def sends_one_channel_of_a_recording_and_a_sequence(a: Page) -> None:
         "#txBtn").is_enabled())
     a.click("seqAdd")
     assert a.p.locator("#seqList li").count() == 2
+    a.p.locator("#seqList .open").first.click()     # back into the fields, and changed there
+    a.until("its fields", lambda: a.text("seqAdd") == "Update signal 1" and a.seen("txFall")
+            and a.p.locator("#seqAdd").is_enabled() and a.p.locator("#txCut").is_checked())
+    a.fill("txDur", 3)
+    a.click("seqAdd")
+    a.until("the change", lambda: "3 s" in a.p.locator("#seqList li").first.inner_text())
+    assert a.p.locator("#seqList li").count() == 2 and "Add" in a.text("seqAdd")
     a.click("seqGo")
     a.until("the first of two", lambda: "1 of 2" in a.text("txLeft"))
     a.click("txStop")
