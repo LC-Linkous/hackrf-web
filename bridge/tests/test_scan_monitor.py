@@ -166,7 +166,7 @@ def test_monitor_lists_the_simulated_packets(client: Client) -> None:
     assert client.result("monitor.start") == {
         "on": True, "decode": "bursts", "above": 12, "gap_ms": 5, "freq": None,
         "width": 250e3, "sf": 0, "text": False, "log": None, "resume": False, "f_min": None,
-        "f_max": None}
+        "f_max": None, "spreadsheet_safe": True}
     got: list[Any] = []
     while len(got) < 30:
         d = client.wait_event(lambda e: e["event"] == "bursts")["data"]
@@ -261,6 +261,42 @@ def test_a_name_goes_into_the_log_as_it_was_received(tmp_path: Path, name: str) 
         assert not got.startswith(("=", "+", "-", "@"))
         assert (got[1:] if re.match(r"'+[=+\-@]", got) else got) == name
     assert json.loads(row["facts"])["name"] == name
+    assert "as_received" not in row
+
+
+def test_the_page_chooses_what_the_log_is_for(client: Client) -> None:
+    client.result("session.start", {**SPAN, "center": 2403e6})
+    for want, columns in (({}, 10), ({"spreadsheet_safe": True}, 10),
+                          ({"spreadsheet_safe": False}, 11)):
+        d = client.result("monitor.start", {"decode": "ble", "log": True, **want})
+        assert d["spreadsheet_safe"] == (columns == 10)
+        path = client.wait_event(lambda e: e["event"] == "packets" and e["data"]["log"]["packets"]
+                                 )["data"]["log"]["path"]
+        client.result("monitor.stop")
+        with open(path, newline="", encoding="utf-8") as f:
+            assert {len(r) for r in csv.reader(f)} == {columns}
+    assert client.error("monitor.start", {"spreadsheet_safe": "no"})["code"] == "bad_request"
+
+
+@pytest.mark.parametrize("name", ["=1+1", "'=1+1", "-5", "@a", 'say "hi",\r\n', "plain"])
+def test_a_log_for_scripts_adds_nothing(tmp_path: Path, name: str) -> None:
+    p = {"t": 0.0, "seen": 1, "type": "x", "who": name, "name": name, "info": name,
+         "freq": 1.0, "level": 0.0, "raw": "", "facts": {}}
+    log = PacketLog(str(tmp_path), "ble", safe=False)
+    log.write([p])
+    log.close()
+    with open(log.path, newline="", encoding="utf-8") as f:
+        row = list(csv.DictReader(f))[0]
+    assert (row["from"], row["name"], row["says"], row["as_received"]) == (name, name, name, "yes")
+    # Rows of the two kinds never get into one file, also when taking turns
+    same, other = (PacketLog(str(tmp_path), "ble", log, safe=s) for s in (False, True))
+    for x in (same, other):
+        x.write([p])
+        x.close()
+    assert same.path == log.path != other.path
+    for path in (log.path, other.path):
+        with open(path, newline="", encoding="utf-8") as f:
+            assert len({len(r) for r in csv.reader(f)}) == 1
 
 
 def test_a_packet_that_breaks_the_reader_costs_only_itself(

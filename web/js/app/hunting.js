@@ -75,5 +75,5 @@ export function wire() {
   fillBaselines();
   $('standOut').addEventListener('change', () => sigList.draw(true));
   $('signalsClear').addEventListener('click', () => { signals.clear(); state.pointed = null; refreshDock(); refreshBase(); sigList.draw(true); chart.dirty = true; });
-  $('signalsCsv').addEventListener('click', () => save(`hackrf-signals-${stamp()}.csv`, new Blob([signalsCsv(sigList.rows().map(s => ({ s, band: bandsAt(state.bands, settings.region, s.f)[0]?.name || '' })))], { type: 'text/csv' })));
+  $('signalsCsv').addEventListener('click', () => save(`hackrf-signals-${stamp()}.csv`, new Blob([signalsCsv(sigList.rows().map(s => ({ s, band: bandsAt(state.bands, settings.region, s.f)[0]?.name || '' })), settings.csvSafe)], { type: 'text/csv' })));
 }

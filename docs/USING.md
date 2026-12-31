@@ -157,6 +157,9 @@ one place, whatever the protocol:
 - Sort by a column, change its width, or choose others: any field can be one.
 - *New senders* shows the first packet of each. *Pause* holds the list still while
     packets are collected. *Export* saves the rows as CSV, JSON or, for BLE and Wi-Fi, PCAP.
+    In a CSV, an apostrophe goes before text that a spreadsheet would run as a formula. To have
+    everything exactly as received, for a script, untick *Make CSV files safe for spreadsheets*
+    on the *Settings* tab.
 - *Saved* keeps filters under a name. Give one a colour and it marks the packets that fit,
     whatever else you filter on.
 - Name a sender, *my phone* or *neighbour's router*, and the name stands wherever the

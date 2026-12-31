@@ -50,8 +50,8 @@ def choice(p: dict[str, Any], name: str, allowed: tuple[Any, ...], default: Any)
     return v
 
 
-def switch(p: dict[str, Any], name: str) -> bool:
-    v = p.get(name, False)
+def switch(p: dict[str, Any], name: str, usual: bool = False) -> bool:
+    v = p.get(name, usual)
     if not isinstance(v, bool):
         raise BridgeError("bad_request", f"{name} must be true or false, got {v!r}")
     return v

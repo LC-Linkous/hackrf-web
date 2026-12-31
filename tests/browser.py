@@ -176,8 +176,19 @@ def lists_what_is_sent(a: Page) -> None:
     a.until("the monitor", lambda: a.text("runBtn") == "Stop monitoring" and a.seen("burstsPanel"))
     a.click("packetsTab")
     assert a.seen("explorer") and not a.seen("panes")
+    a.until("something to export", lambda: a.p.locator(
+        '#explorer [data-x="export"]').is_enabled())
     a.click("runBtn")
     a.button("Start monitoring")
+    for safe in (False, True):
+        a.click("prefsTab")
+        a.p.locator("#set-csvSafe").set_checked(safe)
+        a.click("packetsTab")
+        a.p.locator('#explorer [data-x="export"]').click()
+        with a.p.expect_download() as d:
+            a.p.get_by_text("rows as CSV").click()
+        head = d.value.path().read_text("utf-8").split("\n")[0].split(",")
+        assert ("as_received" in head) != safe, head
     a.click("plotsTab")
 
 
@@ -540,6 +551,8 @@ def remembers_how_it_was_left(a: Page) -> None:
     a.until("that section", lambda: a.p.locator("#keepSound").is_visible() and a.p.evaluate(
         "document.getElementById('set-keep').getBoundingClientRect().top < innerHeight / 2"))
     a.choose("keepSound", "300")
+    assert a.p.locator("#set-csvSafe").is_checked()
+    a.p.locator("#set-csvSafe").uncheck()
     a.p.locator("#gainCard h2 button").click()
     a.click("sidebarBtn")
     a.p.reload()
@@ -548,6 +561,7 @@ def remembers_how_it_was_left(a: Page) -> None:
     assert not a.seen("sidebar") and a.p.input_value("#saveSecs") == "300"
     a.click("sidebarBtn")
     assert a.seen("tuneFreq") and not a.seen("lna")
+    assert not a.p.locator("#set-csvSafe").is_checked()
 
 
 def fits(browser: Browser, url: str) -> None:

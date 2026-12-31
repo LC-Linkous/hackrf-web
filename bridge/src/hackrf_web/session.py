@@ -1052,6 +1052,7 @@ class SessionManager:
                 "freq": None if p.get("freq") is None else number(p, "freq", *FREQ),
                 "width": number(p, "width", 125e3, 500e3, 250e3), "sf": integer(p, "sf", 0, 12, 0),
                 "text": switch(p, "text"), "log": switch(p, "log"), "resume": switch(p, "resume"),
+                "spreadsheet_safe": switch(p, "spreadsheet_safe", True),
                 "f_min": None if p.get("f_min") is None else number(p, "f_min", *FREQ),
                 "f_max": None if p.get("f_max") is None else number(p, "f_max", *FREQ)}
         if (want["f_min"] or 0) >= (want["f_max"] or 1e12):

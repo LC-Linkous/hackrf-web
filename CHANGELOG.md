@@ -90,7 +90,8 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
   made the bridge grow.
 - **Exports:** a name with a line break in it could break a row of a CSV. Names and messages are
   written as they were received. The one addition is an apostrophe before what a spreadsheet would
-  run as a formula, and opening the file on the page takes it off again.
+  run as a formula, and opening the file on the page takes it off again. *Make CSV files safe for
+  spreadsheets* in the settings turns that off.
 - **Security:** text from outside is never put into the page as HTML or into a CSV as a formula.
   The token doesn't stay in the address bar.
   The bridge refuses web pages it doesn't know, even with the token.

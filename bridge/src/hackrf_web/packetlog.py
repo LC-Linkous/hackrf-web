@@ -80,11 +80,13 @@ class PacketLog:
     """One CSV file. Nothing is written, and no file made, before the first packet.
 
     after: an earlier log of the same kind. This one goes on in its file, if it has one.
+    safe: guarded() against spreadsheets. Without it there is one more column that says so, or
+    whoever reads the file would take apostrophes off that belong to a name.
     """
 
     def __init__(self, folder: str, decode: str, after: PacketLog | None = None,
-                 details: dict[str, Any] | None = None) -> None:
-        self._details = details
+                 details: dict[str, Any] | None = None, safe: bool = True) -> None:
+        self._details, self.safe = details, safe
         self.bursts = decode == "bursts"
         stem = os.path.join(folder, time.strftime(f"monitor-{decode}-%Y-%m-%d-%H-%M-%S"))
         self._stem, self.path = stem, stem + ".csv"
@@ -93,6 +95,8 @@ class PacketLog:
         # A turn without a packet made no file: go on in the one before it
         self._after: PacketLog | None = (
             after if after is None or after.made else after._after)
+        if self._after is not None and self._after.safe != safe and not self.bursts:
+            self._after = None                      # it has other columns
         self.problem = ""                           # why it ended, if it did
         self._file: TextIO | None = None
         self._over = False
@@ -104,7 +108,8 @@ class PacketLog:
             return open(self.path, "a", newline="", encoding="utf-8")
         f: TextIO = create(self._stem, ".csv", "x", newline="", encoding="utf-8")
         self.path, self.made = f.name, True
-        csv.writer(f).writerow(BURSTS if self.bursts else PACKETS)
+        csv.writer(f).writerow(BURSTS if self.bursts else
+                                 PACKETS if self.safe else (*PACKETS, "as_received"))
         if self._details is not None:
             beside(self.path, self._details)
         return f
@@ -129,9 +134,11 @@ class PacketLog:
         if self.bursts:
             return [when, round(p["freq"]), round(p["width"]), f"{p['seconds']:.6f}",
                     f"{p['level']:.1f}", f"{p['above']:.1f}", p["steady"]]
-        who, name, says = (guarded(p[k]) for k in ("who", "name", "info"))
+        who, name, says = (guarded(p[k]) if self.safe else p[k]
+                           for k in ("who", "name", "info"))
         return [when, p["seen"], p["type"], who, name, says, round(p["freq"]),
-                f"{p['level']:.1f}", p["raw"], json.dumps(p["facts"], ensure_ascii=False)]
+                f"{p['level']:.1f}", p["raw"], json.dumps(p["facts"], ensure_ascii=False),
+                *(() if self.safe else ("yes",))]
 
     def close(self) -> None:
         self._over = True

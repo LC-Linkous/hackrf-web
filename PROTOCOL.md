@@ -356,7 +356,7 @@ one protocol, for every page.
 
 | Method | Params | Notes |
 |---|---|---|
-| `monitor.start` | `decode` (`"bursts"` or one of the table below; `"bursts"`), `freq` (Hz, or `null` for the usual one), `width` (125, 250 or 500 kHz, in Hz; 250000) and `sf` (7 to 12, or 0 for any; 0) for LoRa, `text` (switch, off) for pagers: tell what messages say, `f_min` and `f_max` (Hz, or `null`) for bursts: only between them, `log` (switch, off): write everything to a file, `resume` (switch, off): go on with the counts and the file of the last monitor with the same `decode`, for taking turns, `above` (dB over the noise, 6 to 60; 12), `gap_ms` (0.5 to 500; 5), [`details`](#details) | `{ on: true, decode, above, gap_ms, freq, width, sf, text, f_min, f_max, log, resume }`. `log` is `null` or `{ path, packets, problem }`. `above` and `gap_ms` are for bursts: pauses shorter than `gap_ms` belong to the burst. Calling it again changes the settings. `bad_request` if what it decodes is not in the span, `unsupported` if the sample rate doesn't suit it |
+| `monitor.start` | `decode` (`"bursts"` or one of the table below; `"bursts"`), `freq` (Hz, or `null` for the usual one), `width` (125, 250 or 500 kHz, in Hz; 250000) and `sf` (7 to 12, or 0 for any; 0) for LoRa, `text` (switch, off) for pagers: tell what messages say, `f_min` and `f_max` (Hz, or `null`) for bursts: only between them, `log` (switch, off): write everything to a file, `resume` (switch, off): go on with the counts and the file of the last monitor with the same `decode`, for taking turns, `spreadsheet_safe` (switch, on; see [the log](#monitor)), `above` (dB over the noise, 6 to 60; 12), `gap_ms` (0.5 to 500; 5), [`details`](#details) | `{ on: true, decode, above, gap_ms, freq, width, sf, text, f_min, f_max, log, resume, spreadsheet_safe }`. `log` is `null` or `{ path, packets, problem }`. `above` and `gap_ms` are for bursts: pauses shorter than `gap_ms` belong to the burst. Calling it again changes the settings. `bad_request` if what it decodes is not in the span, `unsupported` if the sample rate doesn't suit it |
 | `monitor.stop` | none | `{ on: false }` |
 
 A burst is `{ t, freq, width, seconds, level, above, steady }`: when it began, its
@@ -386,7 +386,12 @@ all. `lost` counts blocks the computer was too slow for.
 The log is a CSV in the recordings folder, `monitor-<decode>-<date and time>.csv`, a new one
 for each `monitor.start`. It appears with the first packet, has also those that did not fit
 into an event, and ends when less than 1 GB is free on the disk (`problem` says so). Its
-last column, `facts`, is the packet's `facts` as JSON.
+column `facts` is the packet's `facts` as JSON.
+
+With `spreadsheet_safe` an apostrophe goes before a sender, name or message that a spreadsheet
+would run as a formula, and before one that already begins with apostrophes and such a character:
+take one off to have the original. Without it all text is as received, and one more column at the
+end, `as_received`, has `yes` in every row. The CSV files that the page saves work the same way.
 
 A packet also has `seen`: how often the same one has come since `monitor.start`, counting
 this one. The same means the same bytes from the same sender; for `wifi`, and where `raw` is

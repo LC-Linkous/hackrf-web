@@ -9,6 +9,7 @@ import { compileFilter, clauses, sameField, withValues, withLimit } from './pack
 import { createDb, query, group, sortBy, history, facetsOf, valueOf, hexLines, exportCsv, plain, PROTOCOLS } from './packetdb.js';
 import { readPackets, kindOf } from './packetfile.js';
 import { COLORS } from './labels.js';
+import { settings } from './settings.js';
 
 const ROW = 26, KEY = 'hackrf-web.explorer', BINS = 160, EVERY = 400;     // pixels; ms between updates
 const NAMES = { time: 'Time', date: 'Date', first: 'First heard', protocol: 'Protocol', seen: 'Seen', type: 'Type', who: 'From', name: 'Name', info: 'Says', level: 'Level dBFS', best: 'Best dBFS', freq: 'Frequency', raw: 'Bytes', width: 'Width', seconds: 'Length', above: 'Above noise' };
@@ -247,7 +248,7 @@ export function createExplorer(root, live, { download, stamp, menuFor, toPcap, f
   els.pause.addEventListener('click', () => { frozen = frozen ? null : db.all.slice(); frozenAt = db.total; els.pause.setAttribute('aria-pressed', String(!!frozen)); els.pause.textContent = frozen ? 'Go on' : 'Pause'; update(); });
   els.export.addEventListener('click', () => {
     const r = els.export.getBoundingClientRect(), kinds = new Set(rows.map(p => p.kind)), [kind] = kinds, file = (ext, data, type) => download(`hackrf-packets-${stamp()}.${ext}`, new Blob([data], { type }));
-    showMenu(r.left, r.bottom + 4, [{ text: `These ${rows.length.toLocaleString('en-US')} rows as CSV`, run: () => file('csv', exportCsv(rows), 'text/csv') }, { text: 'As JSON', run: () => file('json', JSON.stringify(rows.map(plain), null, 1), 'application/json') },
+    showMenu(r.left, r.bottom + 4, [{ text: `These ${rows.length.toLocaleString('en-US')} rows as CSV`, run: () => file('csv', exportCsv(rows, settings.csvSafe), 'text/csv') }, { text: 'As JSON', run: () => file('json', JSON.stringify(rows.map(plain), null, 1), 'application/json') },
       { text: 'As PCAP, for Wireshark', disabled: kinds.size !== 1 || !['ble', 'wifi'].includes(kind), run: () => file('pcap', toPcap([...rows].map(p => p.last || p).filter(p => p.raw).sort((a, b) => b.t - a.t), kind), 'application/vnd.tcpdump.pcap') }]);
   });
   els.clear.addEventListener('click', () => { if (db.total && !confirm('Forget every packet on this page? Log files stay.')) return; db.clear(); frozen = null; range = null; chosen = null; els.pause.setAttribute('aria-pressed', 'false'); els.pause.textContent = 'Pause'; update(); });

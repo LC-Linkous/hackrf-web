@@ -26,11 +26,11 @@ export function firstRow(text) {
 const loose = x => String(x).toLowerCase().replace(/[^a-z0-9]/g, ''), KIND = new Map(Object.entries(PROTOCOLS).flatMap(([k, v]) => [[k, k], [loose(v), k]]));
 /** What a file has, by its name: monitor-ble-2026-….csv → 'ble'. */
 export const kindOf = name => name.toLowerCase().split(/[-_. ]/).map(x => KIND.get(x)).find(Boolean) || 'other';
-const KNOWN = new Set(['time_utc', 'time', 'protocol', 'seen', 'type', 'from', 'name', 'says', 'freq_hz', 'level_dbfs', 'raw_hex', 'raw', 'facts', 'width_hz', 'seconds', 'above_noise_db', 'steady', 'label']);
-const bare = x => /^'+[=+\-@]/.test(x) ? x.slice(1) : x;           // the guard against spreadsheets' formulas
-/** One record of a file → [kind, packet], or null if it is none. */
-export function toPacket(r, usual) {
-  const text = k => bare(String(r[k] ?? '')), number = k => r[k] == null || r[k] === '' ? NaN : +r[k];
+const KNOWN = new Set(['time_utc', 'time', 'protocol', 'seen', 'type', 'from', 'name', 'says', 'freq_hz', 'level_dbfs', 'raw_hex', 'raw', 'facts', 'width_hz', 'seconds', 'above_noise_db', 'steady', 'label', 'as_received']);
+const unguarded = x => /^'+[=+\-@]/.test(x) ? x.slice(1) : x;           // the guard against spreadsheets' formulas
+/** One record of a file → [kind, packet], or null if it is none. exact: it has no such guard. */
+export function toPacket(r, usual, exact = r.as_received === 'yes') {
+  const bare = exact ? x => x : unguarded, text = k => bare(String(r[k] ?? '')), number = k => r[k] == null || r[k] === '' ? NaN : +r[k];
   const kind = r.protocol ? KIND.get(loose(r.protocol)) || text('protocol').slice(0, 30) : r.width_hz != null && r.type == null ? 'bursts' : usual, t = Date.parse(r.time_utc ?? r.time) / 1000, freq = number('freq_hz'), level = number('level_dbfs');
   if (![t, freq, level].every(Number.isFinite)) return null;
   if (kind === 'bursts') { const b = { t, freq, level, width: number('width_hz'), seconds: number('seconds'), above: number('above_noise_db'), steady: /^true$/i.test(r.steady) || r.type === 'steady' }; if (!Number.isFinite(b.above)) b.above = 0; return Number.isFinite(b.width) && Number.isFinite(b.seconds) ? [kind, b] : null; }
@@ -64,7 +64,7 @@ export async function readPackets(source, keep, onProgress = () => {}) {
     const rows = csvRows(start ? text.slice(firstRow(text)) : text.slice(text.indexOf('\n') + 1 || text.length)); records = [];
     for (const r of rows) if (r.length === head.length) records.push(Object.fromEntries(head.map((k, i) => [k, r[i]]))); else if (r.length > 1 && !r[0].startsWith('#')) odd++;
   }
-  const packets = []; for (const r of records) { const p = toPacket(r, usual); if (p) packets.push(p); else odd++; }
+  const packets = []; for (const r of records) { const p = toPacket(r, usual, json || undefined); if (p) packets.push(p); else odd++; }
   packets.sort((a, b) => a[1].t - b[1].t); const all = packets.length; if (all > keep) packets.splice(0, all - keep);
   return { packets, whole: !start && all <= keep, odd, bare: packets.length > 0 && packets.every(([k, p]) => k !== 'bursts' && !Object.keys(p.facts).length) };
 }

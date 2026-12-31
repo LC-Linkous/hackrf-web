@@ -164,7 +164,8 @@ class Monitor:
         self._handled = 0                           # blocks it was given
         self._waiting: list[dict[str, Any]] = []
         self._seen, old = before or (Seen(want["decode"]), None)
-        self.log = PacketLog(folder, want["decode"], old, details) if want["log"] else None
+        self.log = PacketLog(folder, want["decode"], old, details,
+                             want.get("spreadsheet_safe", True)) if want["log"] else None
         self._to_log: list[dict[str, Any]] = []
         self._told = time.monotonic()
         self.worker = BlockWorker("monitor", rate, self._block, fail)

@@ -137,10 +137,10 @@ export function hexLines(raw, wide = 16) {
   for (let i = 0; i < bytes.length; i += wide) { const part = bytes.slice(i, i + wide); out.push([i.toString(16).padStart(4, '0'), part.join(' '), part.map(h => { const c = parseInt(h, 16); return c >= 32 && c < 127 ? String.fromCharCode(c) : '·'; }).join('')]); }
   return out;
 }
-/** Rows as CSV: the fields every packet has, then every fact in a column of its own. */
-export function exportCsv(rows) {
+/** Rows as CSV: the fields every packet has, then every fact in a column of its own. safe: see cell(). */
+export function exportCsv(rows, safe = true) {
   const facts = [...new Set(rows.flatMap(p => Object.keys(p.facts)))], label = rows.some(p => p.label), bursts = rows.some(p => p.width != null);
-  const head = ['time_utc', 'protocol', 'seen', 'type', 'from', 'name', ...(label ? ['label'] : []), 'says', 'freq_hz', 'level_dbfs', ...(bursts ? ['width_hz', 'seconds', 'above_noise_db'] : []), ...facts.map(f => f.replaceAll(' ', '_')), 'raw_hex'];
-  return [head.map(cell).join(), ...rows.map(p => [new Date(p.t * 1000).toISOString(), p.protocol, p.seen, p.type, p.who, p.name, ...(label ? [p.label] : []), p.info, Math.round(p.freq), p.level.toFixed(1), ...(bursts ? p.width == null ? ['', '', ''] : [Math.round(p.width), p.seconds.toFixed(6), p.above.toFixed(1)] : []), ...facts.map(f => p.facts[f]), p.raw].map(cell).join())].join('\n') + '\n';
+  const head = ['time_utc', 'protocol', 'seen', 'type', 'from', 'name', ...(label ? ['label'] : []), 'says', 'freq_hz', 'level_dbfs', ...(bursts ? ['width_hz', 'seconds', 'above_noise_db'] : []), ...facts.map(f => f.replaceAll(' ', '_')), 'raw_hex', ...(safe ? [] : ['as_received'])];
+  return [head.map(x => cell(x, safe)).join(), ...rows.map(p => [new Date(p.t * 1000).toISOString(), p.protocol, p.seen, p.type, p.who, p.name, ...(label ? [p.label] : []), p.info, Math.round(p.freq), p.level.toFixed(1), ...(bursts ? p.width == null ? ['', '', ''] : [Math.round(p.width), p.seconds.toFixed(6), p.above.toFixed(1)] : []), ...facts.map(f => p.facts[f]), p.raw, ...(safe ? [] : ['yes'])].map(x => cell(x, safe)).join())].join('\n') + '\n';
 }
 export const plain = p => ({ time: new Date(p.t * 1000).toISOString(), protocol: p.protocol, seen: p.seen, type: p.type, from: p.who, name: p.name, ...(p.label && { label: p.label }), says: p.info, freq_hz: Math.round(p.freq), level_dbfs: +p.level.toFixed(1), ...(p.seconds != null && { seconds: p.seconds, width_hz: Math.round(p.width), above_noise_db: +p.above.toFixed(1) }), facts: p.facts, raw: p.raw });

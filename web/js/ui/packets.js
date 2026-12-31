@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import { fmtHzTo } from '../sa.js';
 import { compileFilter } from './packetfilter.js';
+import { settings } from './settings.js';
 
 const MOST_KINDS = 20000, SHOW = 300, GROUP = 25e3;     // Hz: bursts nearer than this count as the same place
 
@@ -32,12 +33,13 @@ export const sameKey = (p, kind) => p.raw && kind !== 'wifi' ? `${p.who} ${p.raw
 /**
  * A field of a CSV file, with all that was received: nothing is cut or cleaned. One that a spreadsheet would run as
  * a formula gets an apostrophe in front, and so does one that has such an apostrophe already: reading takes one off.
+ * safe false: without that. A file of packets then has the column `as_received`, so that reading takes nothing off.
  */
-export const cell = x => { x = String(x ?? ''); if (/^([=+@]|-(?![\d.])|'+[=+\-@])/.test(x)) x = "'" + x; return /[",\r\n]/.test(x) ? `"${x.replaceAll('"', '""')}"` : x; };
-export function toCsv(list, bursts) {
+export const cell = (x, safe = true) => { x = String(x ?? ''); if (safe && /^([=+@]|-(?![\d.])|'+[=+\-@])/.test(x)) x = "'" + x; return /[",\r\n]/.test(x) ? `"${x.replaceAll('"', '""')}"` : x; };
+export function toCsv(list, bursts, safe = true) {
   const rows = [...list].reverse(), utc = p => new Date(p.t * 1000).toISOString();
   const lines = bursts ? ['time_utc,freq_hz,width_hz,seconds,level_dbfs,above_noise_db,steady', ...rows.map(b => [utc(b), Math.round(b.freq), Math.round(b.width), b.seconds.toFixed(6), b.level.toFixed(1), b.above.toFixed(1), b.steady].join())]
-    : ['time_utc,seen,type,from,name,says,freq_hz,level_dbfs,raw_hex', ...rows.map(p => [utc(p), p.seen ?? '', p.type, p.who, p.name, p.info, Math.round(p.freq), p.level.toFixed(1), p.raw].map(cell).join())];
+    : ['time_utc,seen,type,from,name,says,freq_hz,level_dbfs,raw_hex' + (safe ? '' : ',as_received'), ...rows.map(p => [utc(p), p.seen ?? '', p.type, p.who, p.name, p.info, Math.round(p.freq), p.level.toFixed(1), p.raw, ...(safe ? [] : ['yes'])].map(x => cell(x, safe)).join())];
   return lines.join('\n') + '\n';
 }
 /** Packets as a capture file for Wireshark. BLE is link type 256, with a 10-byte header before each; Wi-Fi is 105, without. */
@@ -138,7 +140,7 @@ export function createPackets({ table, scroller, note }, db, nameOf, onPick, onM
     /** An address got another name. */
     renamed() { drawn = ''; again(); },
     get count() { return store().total; }, get kind() { return kind; },
-    csv: () => new Blob([toCsv(rows(), kind === 'bursts')], { type: 'text/csv' }),
+    csv: () => new Blob([toCsv(rows(), kind === 'bursts', settings.csvSafe)], { type: 'text/csv' }),
     pcap: () => new Blob([toPcap(kept, kind)], { type: 'application/vnd.tcpdump.pcap' }),
   };
 }

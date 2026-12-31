@@ -481,6 +481,10 @@ uv run hackrf-web</pre>
             <div class="ctl"><input type="checkbox" id="set-packetLog" name="packetLog"></div>
           </div>
           <div class="set">
+            <div class="what"><label for="set-csvSafe">Make CSV files safe for spreadsheets</label><p class="hint">Puts an apostrophe before text that Excel or LibreOffice would run as a formula, because names from the air are written by strangers. Untick it for files that a script reads: everything is then exactly as received. JSON always is. For the Monitor's file it counts from its next start.</p></div>
+            <div class="ctl"><input type="checkbox" id="set-csvSafe" name="csvSafe"></div>
+          </div>
+          <div class="set">
             <div class="what"><label for="keepPackets">Packets this page holds at a time</label></div>
             <div class="ctl"><select id="keepPackets" name="keepPackets"><option value="20000">20,000</option><option value="50000">50,000</option><option value="100000">100,000</option><option value="200000">200,000 (about 200 MB)</option></select></div>
           </div>

@@ -25,6 +25,7 @@ const DEFAULTS = {
   zoomIq: true,                  // the constellation fills its window
   keepPackets: 50000,            // decoded packets and bursts held by this page
   packetLog: true,               // the bridge writes them to a file
+  csvSafe: true,                 // CSV files keep a spreadsheet from running a name as a formula
   remember: false,               // start with the fields as they were last time
   rawFrames: false,              // log every frame header in the console
   bridgeAddr: '127.0.0.1:8765',  // remembered bridge address (the token stays in the tab)
@@ -44,7 +45,7 @@ const OK = {
   experiment: v => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(x => typeof x === 'string' && x.length <= 4000),
   details: v => typeof v === 'boolean', detailsSerial: v => typeof v === 'boolean', dbm: v => typeof v === 'boolean', ppm: v => Number.isFinite(v) && Math.abs(v) <= 100,
   cal: v => v === null || (typeof v === 'object' && ['k', 'freq', 'dbm', 't'].every(k => Number.isFinite(v[k]))),
-  keepSound: v => SOUNDS.some(([n]) => n === v), zoomIq: v => typeof v === 'boolean', packetLog: v => typeof v === 'boolean', remember: v => typeof v === 'boolean',
+  keepSound: v => SOUNDS.some(([n]) => n === v), zoomIq: v => typeof v === 'boolean', packetLog: v => typeof v === 'boolean', csvSafe: v => typeof v === 'boolean', remember: v => typeof v === 'boolean',
   avgCount: v => Number.isInteger(v) && v >= 2 && v <= 64, snapshotCount: v => [4096, 16384, 65536].includes(v),
   bands: v => typeof v === 'boolean', stereo: v => typeof v === 'boolean', region: v => ['us', 'eu'].includes(v), removeDc: v => typeof v === 'boolean',
   volume: v => Number.isInteger(v) && v >= 0 && v <= 100, squelch: v => Number.isInteger(v) && v >= -100 && v <= 0,
@@ -67,7 +68,7 @@ export const onComputerTheme = fn => light?.addEventListener('change', fn);
 export function applyTheme() { const r = document.documentElement; r.setAttribute('data-theme', theme()); r.setAttribute('data-traces', settings.traces); forgetColors(); }
 export const levelRange = () => [Math.min(settings.floorDbm, settings.refDbm - 10), settings.refDbm];
 
-const NUMBERS = ['refDbm', 'floorDbm', 'snapshotCount', 'waterfallSecs', 'keepPackets', 'keepSound'], CHECKS = ['autoSnapshot', 'rawFrames', 'zoomIq', 'packetLog', 'remember', 'bands', 'details', 'detailsSerial', 'dbm'];
+const NUMBERS = ['refDbm', 'floorDbm', 'snapshotCount', 'waterfallSecs', 'keepPackets', 'keepSound'], CHECKS = ['autoSnapshot', 'rawFrames', 'zoomIq', 'packetLog', 'csvSafe', 'remember', 'bands', 'details', 'detailsSerial', 'dbm'];
 export const fillOptions = (sel, list) => sel.replaceChildren(...list.map(v => { const [value, text] = Array.isArray(v) ? v : [v, `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} dB`]; return new Option(text, value); }));
 /** onChange(name) after a change. → refresh(), for when the settings changed elsewhere. */
 export function initSettingsPanel(form, onChange) {

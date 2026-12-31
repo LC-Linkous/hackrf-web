@@ -540,7 +540,10 @@ test('a name from the air comes back from a file as it was', async () => {
   const names = ['=1+1', "'=1+1", "''=1+1", '-5', "'-5", '-x', '+49 170', '@home', "'quoted'", 'a,b', 'say "hi"', 'one\rtwo', 'one\r\ntwo', '\r', 'tab\there', ' spaces ', 'nul\u0000bell\u0007', 'ä€😀', '#5', 'x'.repeat(9000)];
   for (const n of names) { const c = cell(n), back = csvRows(`${c}\n`)[0][0]; assert.equal(/^'+[=+\-@]/.test(back) ? back.slice(1) : back, n); if (/^[=+@]/.test(n)) assert.match(c, /^"?'/); }
   const pkts = names.map((name, i) => blePacket({ t: i + 1, name, seen: 1, protocol: 'BLE', kind: 'ble', raw: 'ab'.repeat(4000) }));
-  for (const text of [toCsv(pkts), exportCsv(pkts)]) { const bytes = new TextEncoder().encode(text), got = await readPackets({ name: 'monitor-ble-x.csv', bytes: bytes.length, read: async (o, n) => bytes.slice(o, o + n).buffer }, 1000); assert.deepEqual(got.packets.map(([, p]) => p.name), names); assert.equal(got.odd, 0); assert.ok(got.packets.every(([, p]) => p.raw.length === 8000)); }
+  const { plain } = await js('ui/packetdb.js'), exact = [toCsv(pkts, false, false), exportCsv(pkts, false)];
+  for (const text of exact) { const [head, ...rows] = csvRows(text); assert.equal(head.at(-1), 'as_received'); assert.deepEqual(rows.map(r => r[head.indexOf('name')]).sort(), [...names].sort()); }
+  { const text = JSON.stringify(pkts.map(plain)), bytes = new TextEncoder().encode(text), got = await readPackets({ name: 'ble.json', bytes: bytes.length, read: async (o, n) => bytes.slice(o, o + n).buffer }, 1000); assert.deepEqual(got.packets.map(([, p]) => p.name), names); }
+  for (const text of [toCsv(pkts), exportCsv(pkts), ...exact]) { const bytes = new TextEncoder().encode(text), got = await readPackets({ name: 'monitor-ble-x.csv', bytes: bytes.length, read: async (o, n) => bytes.slice(o, o + n).buffer }, 1000); assert.deepEqual(got.packets.map(([, p]) => p.name), names); assert.equal(got.odd, 0); assert.ok(got.packets.every(([, p]) => p.raw.length === 8000 && !('as received' in p.facts))); }
 });
 
 test('a fact is found under its own name, also where the page has a name like it', async () => {

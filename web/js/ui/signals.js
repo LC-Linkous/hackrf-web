@@ -106,7 +106,7 @@ export function createSignals() {
 }
 /** Is it something the baseline didn't have? */
 export const isNew = s => s.over != null && s.over >= MARGIN;
-export function signalsCsv(rows) {
+export function signalsCsv(rows, safe = true) {
   const iso = t => new Date(t * 1000).toISOString();
-  return ['freq_hz,width_hz,level,best,unit,on_percent,first_utc,last_utc,above_baseline_db,probably', ...rows.map(({ s, band }) => [Math.round(s.f), Math.round(s.width), s.level.toFixed(1), s.best.toFixed(1), s.unit, Math.round(100 * s.hits / s.looks), iso(s.first), iso(s.last), s.over == null ? '' : s.over.toFixed(1), cell(band)].join())].join('\n') + '\n';
+  return ['freq_hz,width_hz,level,best,unit,on_percent,first_utc,last_utc,above_baseline_db,probably', ...rows.map(({ s, band }) => [Math.round(s.f), Math.round(s.width), s.level.toFixed(1), s.best.toFixed(1), s.unit, Math.round(100 * s.hits / s.looks), iso(s.first), iso(s.last), s.over == null ? '' : s.over.toFixed(1), cell(band, safe)].join())].join('\n') + '\n';
 }
