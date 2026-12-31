@@ -241,12 +241,12 @@ class Bridge:
         """What this bridge can do, so that the page needn't offer the rest."""
         have = ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
                 "details", "ppm", "filter", "window", "peak",
-                "stereo", "sideband", "zoom",
+                "stereo", "sideband", "zoom", "overview", "import",
                 *DECODERS]
         if not self.replay:
             have += ["sweep", "record", "auto_gain", "select", "runs", "antenna_power"]
         if self.tx_unlock:
-            have += ["tx", "tx_send"]
+            have += ["tx", "tx_send", "tx_identify", "tx_sequence", "tx_sound", "tx_impair"]
         return have
 
     async def handler(self, ws: Any) -> None:
@@ -352,6 +352,10 @@ class Bridge:
             return sm.tx_send(p, c)
         if method == "tx.prepare":
             return lambda: sm.tx_prepare(p, c)
+        if method == "tx.sequence":
+            return lambda: sm.tx_sequence(p, c)
+        if method == "tx.identify":
+            return lambda: sm.tx_identify(p, c)
         if method == "tx.limits":
             return (lambda: sm.set_limits(p)) if p else sm.limits.as_dict
         if method == "tx.log":
@@ -431,6 +435,12 @@ class Bridge:
             if not isinstance(which, str):
                 raise BridgeError("bad_request", "name must be one of record.list")
             return lambda: {"details": sm.recording_details(which)}
+        if method == "record.import":
+            return lambda: sm.recording_import(p)
+        if method == "record.overview":
+            begin, long = number(p, "from", 0, 1e6, 0), number(p, "seconds", 0.01, 1e6, 1e6)
+            rows, bins = integer(p, "rows", 1, 600, 300), choice(p, "bins", (128, 256, 512), 256)
+            return lambda: sm.recording_overview(p.get("name"), begin, long, rows, bins)
         if method == "record.read":
             offset, length = integer(p, "offset", 0, 2 ** 53), integer(p, "length", 1, MAX_READ)
             return lambda: sm.record_read(offset, length)

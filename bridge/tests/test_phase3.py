@@ -163,6 +163,7 @@ def test_replay_refuses_what_a_recording_cannot_do(replaying: Client) -> None:
                                          "play", "ble", "adsb", "ais", "acars", "aprs", "same",
                                          "sonde", "lora", "zigbee", "wifi", "pager",
                                          "fobs", "meteor", "scan_list", "resume",
+                                         "overview", "import",
                                          "details", "ppm", "filter", "window", "peak", "stereo",
                                          "sideband", "zoom"}
     assert c.error("session.start", {"mode": "sweep"})["code"] == "unsupported"

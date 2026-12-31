@@ -23,7 +23,7 @@ library. What you set up on the page can be saved as a Python script, to go on f
 | **Experiments** | notes and all settings go into every file, and can be read back from it; clock and level correction; any job as a Python script |
 | **Runs** | timed recordings in numbered files; one setting in steps, with a table and plot of signal and noise; compare two files |
 | **Antenna power** | 3.3 V for an active antenna or amplifier while receiving; off at every start |
-| **Transmit** | carrier, FM, AM, GFSK, sweeps, two tones, Morse, recordings and more, each with what it measures and what to expect on the receiver; limits and a log; off until you enable it |
+| **Transmit** | test signals from a carrier to 256-QAM, an FM station, packets, your own sound, and recordings: choose a part, cut out one channel, move it, add noise; sequences; limits and a log; off until you enable it |
 
 **[How to use all of it](docs/USING.md)** is a guide of its own.
 

@@ -67,7 +67,14 @@ bridge/                    the Python package (uv sync; not on PyPI)
     details.py             what a file was made with, kept in the file
     runs.py                timed recordings, and one setting in steps
     signals.py             test signals to send, as loops without a seam
-    prepare.py             the file that is sent, made before it is asked about
+    content.py             signals that say something: an FM station, APRS, LoRa, a Bluetooth name
+    sound.py               a WAV file as FM, AM or SSB
+    excerpt.py             one channel of a recording, cut out and moved
+    impair.py              noise, frequency error, fading and an interferer, added on purpose
+    prepare.py             the file that is sent, made before it is asked about; and sequences
+    identify.py            what the decoders recognise in it, to tell the person who sends it
+    importer.py            recordings of other programs
+    overview.py            a small waterfall of a whole recording
     txlimits.py            where, how strong and how long; the one check for all of it
     sentlog.py             transmit-log.csv
     measure.py             how far a known signal is from where it should be

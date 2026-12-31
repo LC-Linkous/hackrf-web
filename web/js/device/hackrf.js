@@ -73,6 +73,10 @@ export class HackRF {
   offset(freq, kind) { return this.link.call('iq.offset', { freq, kind }); }
   recordStop() { return this.link.call('record.stop'); }
   recordings() { return this.link.call('record.list', {}, { quiet: true }); }
+  /** A small waterfall of a whole recording: { rows, bins, seconds, center, sample_rate, every, payload }, a byte for each level. */
+  recordOverview(name) { return this.piece('record.overview', { name, offset: 0 }); }
+  /** Bring in a file of another program: { name, center, sample_rate, format } → { name }. */
+  recordImport(p) { return this.link.call('record.import', p); }
   /** What the monitor wrote to files: { folder, logs }. */
   logs() { return this.link.call('log.list', {}, { quiet: true }); }
   async logRead(name, offset, length) {
@@ -102,6 +106,10 @@ export class HackRF {
   txTone({ freq, sample_rate = 2e6, txvga = 0, amp = false, amplitude = 64, duration, ppm = 0, details }) { return this.link.call('tx.tone', { freq, sample_rate, txvga: Math.max(0, Math.min(LIMITS.txvgaMax, txvga)), amp: !!amp, amplitude, duration, ...(ppm && { ppm }), ...(details && { details }), confirm: true }); }
   /** Make what is to be sent, and say what it is. Nothing goes on air. p: { signal | file, … } as in PROTOCOL.md. */
   txPrepare(p) { return this.link.call('tx.prepare', p); }
+  /** What the decoders recognise in a recording that was prepared. */
+  txIdentify(id) { return this.link.call('tx.identify', { id }, { quiet: true }); }
+  /** Several signals in a row: { items: [{ prepare, freq, seconds, txvga, amp }], times, gap }. Then txSend({ id }). */
+  txSequence(p) { return this.link.call('tx.sequence', p); }
   /** Send what txPrepare made: { id, freq, duration, txvga, amp, ppm }. */
   txSend(p) { return this.link.call('tx.send', { ...p, confirm: true }); }
   /** p: new limits, or nothing to ask for those that count. */

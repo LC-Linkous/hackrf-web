@@ -4,6 +4,8 @@
 const REPO = 'https://github.com/LC-Linkous/hackrf-web';
 /** Any value as Python writes it. */
 export const py = v => v && typeof v === 'object' ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${py(x)}`).join(', ')}}` : v == null ? 'None' : v === true ? 'True' : v === false ? 'False' : typeof v === 'string' ? JSON.stringify(v) : Number.isInteger(v) && Math.abs(v) >= 1e6 && v % 1000 === 0 ? `${v / 1e6}e6` : String(v);
+/** The same with a line for each value. */
+const pyDict = (o, pad = '') => `{\n${Object.entries(o).map(([k, v]) => `${pad}    ${JSON.stringify(k)}: ${v && typeof v === 'object' ? pyDict(v, `${pad}    `) : py(v)},`).join('\n')}\n${pad}}`;
 /** Text for a docstring or a comment: one line, and nothing that could end it. */
 const plain = s => String(s).replace(/[\\"\r\n]+/g, ' ').trim();
 const MHZ = f => +(f / 1e6).toFixed(6);
@@ -231,23 +233,18 @@ def main() -> None:
             print(f"{value:>12g}  {r['level']:7.1f} dBFS  noise {r['noise']:7.1f}  S/N {r['snr']}")
     print("wrote", OUT)
 `],
-  transmit: j => [`Transmit: ${j.name}, at ${MHZ(j.freq)} MHz.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `import numpy as np
-from hackrfpy import HackRF
-from hackrf_web.signals import look, make, to_int8
-from hackrf_web.txlimits import Guard
+  transmit: j => [`Transmit: ${j.name}, at ${MHZ(j.freq)} MHz.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `from hackrfpy import HackRF
+${j.what === 'tone' ? '' : 'from hackrf_web.prepare import Prepared      # the same code the page uses\n'}from hackrf_web.txlimits import Guard
 
 FREQ = ${py(j.freq)}            # Hz
 SECONDS = ${py(j.duration)}             # at most this long
 TX_VGA = ${py(j.txvga)}              # dB, 0 to 47
 AMP = ${py(!!j.amp)}             # the RF amplifier, about +11 dB
-AMPLITUDE = ${py(j.amplitude ?? null)}          # the highest value, up to 127${j.what === 'file' ? '; None leaves it as it was recorded' : ''}
-PPM = ${py(j.ppm || 0)}               # how many millionths this board's clock is too fast
-${j.what === 'tone' ? '' : `ONCE, PAUSE = ${py(!!j.once)}, ${py(j.pause || 0)}      # or over and over, with this many seconds of silence between
-`}${j.what === 'file' ? `RECORDING = ${py(j.file)}        # with its .sigmf-meta beside it
-FROM, LENGTH = ${py(j.from)}, ${py(j.seconds)}          # seconds of it
-` : j.what === 'tone' ? '' : `SIGNAL = {
-${Object.entries(j.signal).map(([k, v]) => `    ${JSON.stringify(k)}: ${py(v)},`).join('\n')}
-}
+${j.what === 'tone' ? `AMPLITUDE = ${py(j.amplitude)}          # up to 127
+` : ''}PPM = ${py(j.ppm || 0)}               # how many millionths this board's clock is too fast
+${j.what === 'tone' ? '' : `RECORDINGS = "."      # the folder with your recordings and WAV files
+# What to send, as in tx.prepare in PROTOCOL.md
+WHAT = ${pyDict(j.params)}
 `}
 
 def ask(lo: float, hi: float) -> None:
@@ -266,26 +263,15 @@ ${j.what === 'tone' ? `    ask(0, 0)
     board.set_mode("tx")
     board.transmit_cw(FREQ, 2e6, amplitude=AMPLITUDE, txvga=TX_VGA, amp=AMP, ppm=PPM,
                       duration=SECONDS)
-` : `${j.what === 'file' ? `    from sdr_dsp.sources import FileSource
-    rate = FileSource(RECORDING).sample_rate
-    raw = np.fromfile(RECORDING, np.int8, count=2 * int(LENGTH * rate), offset=2 * int(FROM * rate))
-    pairs = raw.reshape(-1, 2).astype(np.float32)
-${j.remove_dc ? '    pairs -= pairs.mean(axis=0)                     # the spike of the receiver that made it\n' : ''}    if AMPLITUDE is not None:
-        pairs *= AMPLITUDE / np.abs(pairs).max()
-    codes = np.clip(np.rint(pairs), -127, 127).astype(np.int8).reshape(-1)
-    lo, hi = -rate / 2, rate / 2
-` : `    x, rate, made = make(SIGNAL)
-    codes = to_int8(x, AMPLITUDE)
-    seen = look(codes, rate)
-    lo, hi = min(0, seen["from"]), max(0, seen["to"])        # every HackRF leaks a carrier at FREQ
-    print(made)
-`}    seconds = len(codes) / 2 / rate + 1.5 if ONCE else SECONDS     # it takes a moment to start
-    quiet = np.zeros(2 * int((3 if ONCE else PAUSE) * rate), np.int8)
-    np.concatenate([codes, quiet]).tofile("send.iq")
-    ask(lo, hi)
+` : `    made = Prepared(".", RECORDINGS, WHAT, SECONDS)      # writes a file; nothing is sent yet
+    print(made.made)
+    ask(made.lo, made.hi)
     board.set_mode("tx")
-    board.transmit(FREQ, rate, "send.iq", txvga=TX_VGA, amp=AMP, ppm=PPM, repeat=True,
-                   duration=seconds)
+    try:
+        board.transmit(FREQ, made.rate, made.path, txvga=TX_VGA, amp=AMP, ppm=PPM, repeat=True,
+                       duration=made.seconds + 1.5 if made.once else SECONDS)
+    finally:
+        made.drop()
 `}    print("done")
 `],
   monitor: j => [`${j.decode === 'bursts' ? 'List every burst' : `Decode ${j.label || j.decode}`} at ${MHZ(j.center)} MHz for ${py(j.seconds)} s.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `import json

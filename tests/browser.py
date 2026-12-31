@@ -326,6 +326,41 @@ def transmits_only_when_asked_and_stops(a: Page) -> None:
 
 
 @step
+def sends_one_channel_of_a_recording_and_a_sequence(a: Page) -> None:
+    a.click("plotsTab")
+    a.click("tabRecord")
+    a.p.locator("#recList").get_by_text("Transmit this").first.click()
+    a.until("its waterfall", lambda: a.seen("txFall") and a.p.locator("#tx-seconds").is_visible())
+    a.p.locator("#txCut").check()
+    pic = a.p.locator("#txFall canvas")
+    pic.scroll_into_view_if_needed()
+    box = pic.bounding_box()
+    assert box is not None
+    a.p.mouse.move(box["x"] + 0.2 * box["width"], box["y"] + 0.2 * box["height"])
+    a.p.mouse.down()
+    a.p.mouse.move(box["x"] + 0.5 * box["width"], box["y"] + 0.4 * box["height"], steps=4)
+    a.p.mouse.up()
+    assert float(a.p.locator("#tx-from").input_value()) > 0
+    a.until("what goes out", lambda: a.p.locator("#txBtn").is_enabled())
+    a.until("a word on what is in it", lambda: "ooking for" not in a.text("txInNote"))
+    # It is only information: whatever it says, the button works
+    assert a.p.locator("#txBtn").is_enabled()
+    a.click("seqAdd")
+    a.p.locator("[data-kind=lora]").click()
+    a.fill("txFreq", 433.92)
+    a.fill("txDur", 2)
+    a.until("the packet", lambda: "LoRa" in a.text("txSeenText") and a.p.locator(
+        "#txBtn").is_enabled())
+    a.click("seqAdd")
+    assert a.p.locator("#seqList li").count() == 2
+    a.click("seqGo")
+    a.until("the first of two", lambda: "1 of 2" in a.text("txLeft"))
+    a.click("txStop")
+    a.until("the end of all", lambda: not a.seen("txBadge"))
+    a.click("seqClear")
+
+
+@step
 def makes_room_for_transmitting(a: Page) -> None:
     a.click("plotsTab")
     a.click("modeSweep")

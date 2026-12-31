@@ -32,9 +32,11 @@ from .decode import DECODERS
 from .device import Board, DeviceThread, Job
 from .frames import clean, pack_frame, spectrum_frame
 from .gain import BUSY_TRIES, find_gain, is_busy, patiently
+from .importer import bring_in, candidates
 from .listen import Listener, wanted
 from .measure import ChannelMeter, Meter, OffsetMeter
 from .monitor import Monitor
+from .overview import overview, packed
 from .params import BridgeError, choice, integer, number, switch
 from .peak import PeakTap
 from .pipeline import (
@@ -47,7 +49,7 @@ from .pipeline import (
     build,
     noise_width,
 )
-from .prepare import LAUNCH, Prepared, Shelf
+from .prepare import LAUNCH, Plan, Prepared, Shelf
 from .recorder import Recorder
 from .replay import find, playing, recordings
 from .runs import Run
@@ -576,9 +578,30 @@ class SessionManager:
     def recordings(self) -> dict[str, Any]:
         try:
             return {"folder": os.path.abspath(self.record_dir),
-                    "recordings": recordings(self.record_dir)}
+                    "recordings": recordings(self.record_dir),
+                    "others": candidates(self.record_dir)}
         except OSError as e:
             raise BridgeError("environment", f"can't read the recordings folder: {e}") from e
+
+    def recording_overview(self, name: Any, start: float, seconds: float, rows: int, bins: int
+                           ) -> bytes:
+        try:
+            path, a = find(self.record_dir, name)
+            level, covers, every = overview(path, a["sample_rate"], start, seconds, rows, bins)
+        except ValueError as e:
+            raise BridgeError("bad_request", str(e)) from e
+        except OSError as e:
+            raise BridgeError("environment", f"can't read the recording: {e}") from e
+        return pack_frame({"kind": "file", "offset": 0, "bytes": level.size, "name": a["name"],
+                           "rows": len(level), "bins": bins,
+                           "from": start, "seconds": covers, "every": every,
+                           "center": a["center"], "sample_rate": a["sample_rate"]}, packed(level))
+
+    def recording_import(self, p: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return {"name": bring_in(self.record_dir, p)}
+        except OSError as e:
+            raise BridgeError("environment", f"can't bring it in: {e}") from e
 
     def logs(self) -> dict[str, Any]:
         """What the monitor wrote. The one it is writing now has `writing`."""
@@ -983,17 +1006,56 @@ class SessionManager:
         """Make the file that tx.send sends, and show what is in it. Nothing is sent."""
         if not self.tx_unlock:
             raise BridgeError("not_allowed", "this bridge can't transmit (--no-tx, or macOS)")
-        made = Prepared(self._shelf.folder, self.record_dir, p, self.limits.max_seconds)
+        return self._keep(owner, Prepared(self._shelf.folder, self.record_dir, p,
+                                          self.limits.max_seconds))
+
+    def tx_sequence(self, p: dict[str, Any], owner: object = None) -> dict[str, Any]:
+        """The same for several signals that follow each other. Nothing is sent."""
+        if not self.tx_unlock:
+            raise BridgeError("not_allowed", "this bridge can't transmit (--no-tx, or macOS)")
+        return self._keep(owner, Plan(self._shelf.folder, self.record_dir, p,
+                                      self.limits.max_seconds))
+
+    def _keep(self, owner: object, made: Prepared | Plan) -> dict[str, Any]:
         if getattr(owner, "gone", False):
             made.drop()
         else:
             self._shelf.put(owner, made)
         return made.about()
 
+    def tx_identify(self, p: dict[str, Any], owner: object = None) -> dict[str, Any]:
+        """What is recognised in what was prepared. For the person who decides, not for a rule."""
+        it = self._shelf.get(owner, p.get("id"))
+        if isinstance(it, Plan):
+            raise BridgeError("bad_request", "only one signal at a time can be looked through")
+        return it.identify()
+
     def tx_send(self, p: dict[str, Any], owner: object = None) -> Wait:
         """Send what tx.prepare made for this page."""
         self._may_transmit(p, "tx.send", owner)
         it = self._shelf.get(owner, p.get("id"))
+        if isinstance(it, Plan):
+            return self._launch("tx.send", "tx", self._send_all, self._planned(it, p), owner)
+        return self._launch("tx.send", "tx", self._send_it, self._ready(it, p), owner)
+
+    def _planned(self, plan: Plan, p: dict[str, Any]) -> dict[str, Any]:
+        """Every signal of it has passed the limits before the first one goes out."""
+        if plan.seconds > self.limits.max_seconds:
+            raise BridgeError("not_allowed", f"together that is {plan.seconds:.0f} s on air, above "
+                              f"the limit of {self.limits.max_seconds:g} s")
+        parts = []
+        for i, (it, item) in enumerate(zip(plan.of, plan.items, strict=True)):
+            try:
+                parts.append(self._ready(it, {
+                    "freq": item.get("freq"), "txvga": item.get("txvga"),
+                    "amp": item.get("amp", False), "duration": item.get("seconds"),
+                    **{k: p[k] for k in ("ppm", "details") if k in p}}))
+            except BridgeError as e:
+                raise BridgeError(e.code, f"signal {i + 1}: {e.message}", e.detail) from e
+        return {"parts": parts, "times": plan.times, "gap": plan.gap}
+
+    def _ready(self, it: Prepared, p: dict[str, Any]) -> dict[str, Any]:
+        """What _send_it needs. Raises if it must not be sent like this."""
         want = self._on_air(p, it.lo, it.hi)
         if it.once:
             self.limits.check(want["freq"] + it.lo, want["freq"] + it.hi, want["txvga"],
@@ -1008,9 +1070,8 @@ class SessionManager:
             # repeat, also for once: only then is there a handle that can stop it at once
             return dev.transmit(want["freq"], it.rate, it.path, txvga=want["txvga"],
                                 amp=want["amp"], ppm=want["ppm"], repeat=True)
-        return self._launch("tx.send", "tx", self._send_it, {
-            **want, "start": start, "amplitude": it.made.get("amplitude"),
-            "made": {**it.made, "once": it.once, "pause": it.pause}}, owner)
+        return {**want, "start": start, "amplitude": it.made.get("amplitude"),
+                "made": {**it.made, "once": it.once, "pause": it.pause}}
 
     def _may_transmit(self, p: dict[str, Any], what: str, owner: object) -> None:
         if owner not in self._tx_pages:
@@ -1035,16 +1096,26 @@ class SessionManager:
         self._log("transmit limits changed by a page", "warn")
         return d
 
+    def _send_all(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
+        many = len(p["parts"]) * p["times"]
+        for i in range(many):
+            if i and job.stop.wait(p["gap"]):
+                return
+            self._send_it(dev, job, {**p["parts"][i % len(p["parts"])], "place": [i + 1, many]})
+            if job.stop.is_set():
+                return
+
     def _send_it(self, dev: Any, job: Job, p: dict[str, Any]) -> None:
         dev.set_mode("tx")
         try:
             for last in [False] * (BUSY_TRIES - 1) + [True]:
                 if job.stop.is_set():
                     raise BridgeError("busy", "stopped before it began")
+                p["announced"] = False
                 error = self._transmit(dev, job, p)
                 if error is None:
                     return
-                if last or job.started.done() or not is_busy(error):
+                if last or p["announced"] or not is_busy(error):
                     raise RuntimeError(error)
                 job.stop.wait(0.25)
         finally:
@@ -1066,7 +1137,7 @@ class SessionManager:
                  "ppm": p["ppm"], "sample_rate": used.get("sample_rate"),
                  "txvga": used.get("txvga"), "amplitude": p["amplitude"],
                  "amp": bool(used.get("amp")), "duration": round(p["duration"], 3),
-                 "signal": p["made"]}
+                 "signal": p["made"], **({"place": p["place"]} if "place" in p else {})}
             # Say "on air" from the moment it could be. The reply waits a little
             # longer, for a child that is going to fail to have failed.
             self._began(job, s)
@@ -1075,29 +1146,32 @@ class SessionManager:
                 now = time.monotonic()
                 if now - told >= 1.0:
                     told = now
-                    self.emit("tx", {"on": True, "freq": s["freq"], "seconds_left": round(left, 1)})
-                if now - launched >= TX_SETTLE and not job.started.done():
-                    self._announce_tone(job, s)
+                    self.emit("tx", {"on": True, "freq": s["freq"], "seconds_left": round(left, 1),
+                                     **({"place": s["place"]} if "place" in s else {})})
+                if now - launched >= TX_SETTLE and not p["announced"]:
+                    self._announce_tone(job, s, p)
                 if job.stop.wait(min(0.05, left)):
                     break
             died = not handle.is_alive() and not job.stop.is_set()
         finally:
             _, err, rc = handle.stop()
             self.emit("tx", {"on": False})
-            if s and (job.started.done() or not died):
+            if s and (p["announced"] or not died):
                 self._note_sent(wall, time.monotonic() - launched, s, p["details"], "failed" if died
                                 else "stopped" if job.stop.is_set() else "done")
         if died:
             return (err.decode(errors="replace").strip()
                     or f"hackrf_transfer ended early (code {rc})")
-        if not job.started.done():                  # over before the settling time
+        if not p["announced"]:                      # over before the settling time
             if job.stop.is_set():
                 raise RuntimeError("stopped")       # _run says so in the reply
-            self._announce_tone(job, s)
+            self._announce_tone(job, s, p)
         return None
 
-    def _announce_tone(self, job: Job, s: dict[str, Any]) -> None:
-        job.started.set_result(s)
+    def _announce_tone(self, job: Job, s: dict[str, Any], p: dict[str, Any]) -> None:
+        p["announced"] = True
+        if not job.started.done():                  # it is, from the second of a sequence on
+            job.started.set_result(s)
         self._log(f"TRANSMITTING {s['signal']['kind']} at {s['freq'] / 1e6:.4f} MHz, "
                   f"txvga {s['txvga']} amplitude {s['amplitude']} amp {int(s['amp'])}, "
                   f"at most {s['duration']:g} s", "warn")

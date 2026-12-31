@@ -133,7 +133,7 @@ function onEvent(name, data) {
     } else {
       if (data.state !== was && data.state !== 'tx') clearTrace();
       if (data.state !== 'tx' && !state.busy && !running()) joinSession();     // started from another tab
-      if (data.state === 'tx' && was !== 'tx') txBegan(state.session.settings);
+      if (data.state === 'tx') txBegan(state.session.settings, was !== 'tx');
       clearFault();
     }
     refreshSessionUi(); buildLegend(); chart.dirty = true;

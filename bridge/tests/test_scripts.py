@@ -122,9 +122,10 @@ SEND = {"kind": "transmit", "name": "Test", "freq": 433.92e6, "duration": 1, "tx
 
 
 @pytest.mark.parametrize("what", [
-    {"what": "tone"}, {"what": "fm", "signal": {"kind": "fm", "tone": 1000, "deviation": 5000}},
-    {"what": "digital", "once": True, "signal": {"kind": "digital", "pattern": "0xA5"}},
-    {"what": "file", "file": "rec.iq", "from": 0, "seconds": 0.1, "remove_dc": True}],
+    {"what": "tone"},
+    {"what": "fm", "params": {"signal": {"kind": "fm", "tone": 1000}, "impair": {"snr": 10}}},
+    {"what": "once", "params": {"signal": {"kind": "digital", "pattern": "0xA5"}, "once": True}},
+    {"what": "file", "params": {"file": "rec.iq", "from": 0, "seconds": 0.1, "remove_dc": True}}],
     ids=lambda w: w["what"])
 def test_transmit(what: dict[str, Any], tmp_path: Path, stub_tools: str, radio_log: Any) -> None:
     np.full(800_000, 9, np.int8).tofile(tmp_path / "rec.iq")
@@ -134,15 +135,15 @@ def test_transmit(what: dict[str, Any], tmp_path: Path, stub_tools: str, radio_l
     assert "done" in run({**SEND, **what}, tmp_path, stub_tools, "yes\n")
     (got,) = radio_log("hackrf_transfer")
     assert (got["-f"], got["-x"], got["-a"]) == (433_920_000, 3, 0)
-    if what["what"] == "file":
-        assert not np.fromfile(tmp_path / "send.iq", np.int8).any()     # it was only DC
+    assert sorted(p.name for p in tmp_path.glob("send-*")) == []        # it tidies up
 
 
 def test_transmit_not_where_lives_depend_on_it(tmp_path: Path, stub_tools: str,
                                                radio_log: Any) -> None:
     run({**SEND, "what": "tone", "freq": 121.5e6}, tmp_path, stub_tools, "yes\n", 1)
     beside = {"kind": "am", "sample_rate": 20e6, "offset": 7e6}     # 1604 MHz is not free
-    run({**SEND, "what": "am", "freq": 1604e6, "signal": beside}, tmp_path, stub_tools, "yes\n", 1)
+    run({**SEND, "what": "am", "freq": 1604e6, "params": {"signal": beside}}, tmp_path,
+        stub_tools, "yes\n", 1)
     assert radio_log("hackrf_transfer") == []
 
 

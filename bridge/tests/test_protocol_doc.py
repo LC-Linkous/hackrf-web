@@ -37,4 +37,5 @@ def test_hello_is_as_documented(client: Client) -> None:
     listed = re.search(r'"features": \[(.*?)\]', example, re.S)
     assert listed
     # with transmitting, as with --allow-tx or a box to tick
-    assert set(re.findall(r'"(\w+)"', listed[1])) == {*client.hello["features"], "tx", "tx_send"}
+    send = {"tx", "tx_send", "tx_identify", "tx_sequence", "tx_sound", "tx_impair"}
+    assert set(re.findall(r'"(\w+)"', listed[1])) == {*client.hello["features"], *send}

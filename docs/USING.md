@@ -318,9 +318,16 @@ untick it, disconnect or close the page.
         antenna. Type both ends, or drag them. The receiver needs *Max hold*.
     - *Two tones*: whether an amplifier is linear.
     - *Morse*: station identification.
-    - *Recording*: any from the recordings folder, or a part of it, with everything that was in the
-        span. *Remove the centre spike* is on, because the receiver's own would be sent, too.
-    - *Custom*: OOK, FSK, GFSK, MSK, BPSK, QPSK, 16-QAM, noise, FM and AM with all parameters.
+    - *FM station*: stereo with a tone on each side, a station name and a text (RDS).
+    - *APRS packet*, *LoRa packet* and *Bluetooth name*: packets that the *Monitor* of another
+        HackRF can read again. The APRS packet needs a call sign, and a licence on the amateur bands.
+    - *Sound*: a WAV file from the recordings folder as narrow FM, FM radio, AM or single sideband,
+        with a CTCSS tone if the receiver needs one.
+    - *Recording*: see [below](#send-a-recording).
+    - *Custom*: 17 kinds of digital modulation from OOK to 256-QAM, OFDM, noise with or without a
+        notch, combs of carriers, pulses, FM and AM, with all parameters.
+- **Bad conditions** — adds noise, a frequency error, fading or an interfering carrier to any signal,
+    to see when a receiver gives up. Signal to noise counts in the band the signal is in.
 - **More settings** — the sample rate is chosen to fit. *Offset* moves the signal away from the
     carrier that every HackRF leaks at the frequency it is tuned to. *Pause* is silence between
     repeats.
@@ -335,8 +342,36 @@ untick it, disconnect or close the page.
     page can go beyond those: useful for a lab that several people use. Frequencies of aircraft,
     distress calls and satellite navigation are always refused, also if only the leaked carrier would
     be there.
+- **Sequence** — several signals, one after another, each with its own frequency, level and time.
+    *Add this signal* takes what the fields say. *Add it in steps* adds it many times with one thing
+    changed: the frequency, a level or the noise. That also makes a sweep wider than 16 MHz. A
+    call sign under *Morse identification* is sent at the end. All of it is checked against the limits
+    before the first one goes out; the longest time counts for all of them together.
 - **The log** — `transmit-log.csv` in the recordings folder has every transmission: when, where,
     what, how strong, how long and how it ended.
+
+### Send a recording
+
+*Transmit this*, beside a recording on the *Recording* tab, opens it here.
+
+- **The part** — the small waterfall shows all of the file. Drag a box over what you want, or type
+    *From* and *Length*.
+- **One channel** — tick *Send only one channel of it*, and the box chooses the frequencies, too.
+    Everything beside it is filtered out. Without it a recording goes out with everything that was
+    in the span.
+- **Another frequency** — type it. Until you do, it is the one it was recorded at.
+- **Level and ends** — *Set its peak* brings a weak recording up. *Fade the ends* and *Pause between*
+    are under *More settings*. *Remove the centre spike* is on, because the receiver's own would be
+    sent, too.
+- **In this recording** — what the decoders recognise. It is there to tell you what you are about to
+    send, and decides nothing: they know only some kinds of signal, so there can be more in it.
+
+Files of other programs work after *Bring in a file from another program* on the *Recording* tab:
+RTL-SDR (`.cu8`), HackRF (`.cs8`), 16 bit (`.cs16`), GNU Radio (`.cf32`, `.cfile`) and WAV with I and
+Q. Put them into the recordings folder first.
+
+There are no generators for the messages of aircraft, ships, emergency or weather services, for
+satellite navigation, pagers or key fobs, nor for jamming.
 
 HackRF One has not been tested for compliance with transmission rules. On an antenna, operating it
 legally is up to you: the band, the power and the licence.

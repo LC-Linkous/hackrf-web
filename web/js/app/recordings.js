@@ -4,7 +4,7 @@ import { fmtHz, fmtHzExact } from '../sa.js';
 import { canvasPng, csvBlob, download, stamp } from '../ui/export.js';
 import { describeHealth } from '../ui/health.js';
 import { sigmfArchive } from '../ui/sigmf.js';
-import { fillTxFiles } from './transmit.js';
+import { fillTxFiles, transmitThis } from './transmit.js';
 import { detailsNow, detailsOf, save, withDetails } from './experiment.js';
 import { con, panes, recorder } from './parts.js';
 import { renderAll } from './plots.js';
@@ -42,7 +42,7 @@ export async function loadRecordings() {
   const rf = state.rf, ok = !!rf?.has('play'); $('recRefresh').disabled = !ok; if (!rf) { $('recList').replaceChildren(); $('recListNote').textContent = 'Connect to see them.'; return; }
   if (!ok) { $('recListNote').textContent = state.demo ? 'The demo has none.' : OLD_BRIDGE; return; }
   try {
-    const { folder, recordings } = await rf.recordings(); fillTxFiles(recordings);
+    const { folder, recordings, others = [] } = await rf.recordings(); fillTxFiles(recordings, others); fillImports(others);
     $('recListNote').textContent = recordings.length ? `In ${folder}. Playing one needs no board: every tab but Scan works on it.` : `None yet in ${folder}. Press Record while IQ runs.`;
     $('recList').replaceChildren(...recordings.map(r => {
       const li = document.createElement('li'), text = document.createElement('div'), name = document.createElement('b'), what = document.createElement('span'), b = document.createElement('button');
@@ -50,9 +50,19 @@ export async function loadRecordings() {
       b.type = 'button'; b.className = 'btn small'; b.textContent = 'Play'; b.disabled = !!r.problem; b.addEventListener('click', () => playRecording(r.name));
       if (r.title) { name.textContent = r.title; what.textContent = `${r.name} · ${what.textContent}`; }
       const how = document.createElement('button'); how.type = 'button'; how.className = 'btn small'; how.textContent = 'Settings'; how.title = 'What it was made with'; how.hidden = !r.details; how.addEventListener('click', () => detailsOf(r.name));
-      text.append(name, what); li.append(text, how, b); return li;
+      const send = document.createElement('button'); send.type = 'button'; send.className = 'btn small'; send.textContent = 'Transmit this'; send.title = 'Opens the Transmit tab with it. Nothing is sent yet'; send.disabled = !!r.problem; send.hidden = !rf.canTx || !rf.has('tx_identify'); send.addEventListener('click', () => transmitThis(r.name));
+      text.append(name, what); li.append(text, how, send, b); return li;
     }));
   } catch (e) { $('recListNote').textContent = e.message; }
+}
+const FORMATS = [['', 'as its name says'], ['cu8', '8 bit unsigned (RTL-SDR)'], ['cs8', '8 bit signed (HackRF)'], ['cs16', '16 bit signed'], ['cf32', '32 bit float (GNU Radio)'], ['wav', 'WAV with I and Q']];
+function fillImports(others) {
+  const el = $('impFile'), had = el.value; $('impBox').hidden = !state.rf?.has('import'); el.replaceChildren(new Option(others.length ? 'choose one' : 'none in the folder', ''), ...others.map(o => new Option(`${o.name} · ${mb(o.bytes)}`, o.name))); el.value = others.some(o => o.name === had) ? had : ''; $('impGo').disabled = !el.value;
+}
+async function bringIn() {
+  const rf = state.rf, rate = parseFloat($('impRate').value) * 1e6, center = parseFloat($('impFreq').value) * 1e6; if (!rf || !$('impFile').value) return; if (!(center >= 1e6)) { $('impNote').textContent = 'Enter the frequency it was recorded at.'; return; }
+  $('impGo').disabled = true; $('impNote').textContent = 'Reading it…';
+  try { const { name } = await rf.recordImport({ name: $('impFile').value, center, ...(rate > 0 && { sample_rate: rate }), ...($('impFormat').value && { format: $('impFormat').value }) }); $('impNote').textContent = `Done: ${name}`; await loadRecordings(); } catch (e) { $('impNote').textContent = e.message; } $('impGo').disabled = !$('impFile').value;
 }
 async function playRecording(file, from = 0) {
   if (!state.rf || state.busy) return;
@@ -117,6 +127,7 @@ export function wire() {
   $('recStart').addEventListener('click', startRec);
   $('recStop').addEventListener('click', stopRec);
   $('recDownload').addEventListener('click', downloadRec);
+  $('impFormat').replaceChildren(...FORMATS.map(([v, t]) => new Option(t, v))); $('impFile').addEventListener('change', () => { $('impGo').disabled = !$('impFile').value; $('impNote').textContent = ''; }); $('impGo').addEventListener('click', bringIn);
   $('recRefresh').addEventListener('click', loadRecordings);
   $('playStop').addEventListener('click', () => state.rf?.stop().catch(e => con.err(e.message)));
   $('playPos').addEventListener('input', () => { state.seeking = true; $('playAt').textContent = `${(+$('playPos').value).toFixed(1)} s`; });

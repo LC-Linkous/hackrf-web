@@ -264,7 +264,9 @@ in their details.
 | `record.start` | `max_seconds` (required, up to 3600), [`details`](#details) | Interleaved int8 in `<dir>/hackrf-<stamp>.iq` with a `.sigmf-meta` sidecar. Refused if the disk can't hold it |
 | `record.stop` | none | `{ active: false, path, bytes, seconds }`, or only `{ active: false }` when there is none |
 | `record.status` | none | `{ active: true, path, bytes, seconds, max_seconds }`, or `{ active: false }` when there is none |
-| `record.list` | none | `{ folder, recordings: [{ name, t, bytes, center, sample_rate, seconds, details, title }] }`, newest first. `details`: does it say what it was made with? `title` is the experiment's name. One that can't be played has a `problem` instead |
+| `record.list` | none | `{ folder, recordings: [{ name, t, bytes, center, sample_rate, seconds, details, title }], others }`, newest first. `details`: does it say what it was made with? `title` is the experiment's name. One that can't be played has a `problem` instead. `others`: `[{ name, bytes, t, format }]`, files that `record.import` or `sound` in `tx.prepare` may be able to use |
+| `record.overview` | `name` (one of `record.list`), `from` (s; 0), `seconds` (to the end), `rows` (1 to 600; 300), `bins` (128, 256, 512; 256) | A small waterfall of all of it: a `file` frame with `rows`, `bins`, `from`, `seconds`, `center`, `sample_rate` and `every`, then the reply `{ "binary": true }`. One byte for each level, the first row first and the lowest frequency first: 0 is -127.5 dBFS, 255 is 0 dBFS. `every` is false if only samples of each row were looked at, up to 32 spectra |
+| `record.import` | `name` (one of `others`), `center` (Hz, required), `sample_rate` (8000 to 20 MHz; required but for WAV), `format` (`cu8`, `cs8`, `cs16`, `cf32`, `wav`; by its name) | Makes a copy that can be played and sent, `<name>-imported.iq`, at 2 MHz or more: `{ name }`. The original stays as it is |
 | `record.details` | `name` (one of `record.list`) | `{ details }`: what that recording was made with, or `{}` |
 | `record.meta` | none | The last finished recording: `{ name, path, bytes, meta }`. `meta` is its SigMF sidecar |
 | `record.read` | `offset`, `length` (up to 4 MiB) | A `file` frame with that part of the same recording, then the reply `{ "binary": true }`. No other file can be read |
@@ -380,8 +382,10 @@ Transmitting needs all four: transmit enabled for this page, the call with
 | Method | Params | Notes |
 |---|---|---|
 | `tx.tone` | `freq` (Hz, required), `duration` (s, required, up to `--tx-max-seconds`), `confirm: true`, `sample_rate` (2 MHz), `txvga` (0 to 47; 0), `amplitude` (0 to 127; 64), `amp` (switch, off), `ppm`, [`details`](#details) | From `idle` only. The reply comes once the tone has run for 0.3 s; until then a failure is an error reply |
-| `tx.prepare` | `signal` or `file`, see below; `amplitude` (1 to 127), `once` (switch, off), `pause` (s of silence before it repeats, 0 to 60; 0) | Makes the samples and says what they are. Nothing is sent. `{ id, sample_rate, seconds, once, pause, made, occupied, from, to, reach, peak, clipped, mean_dbfs, spectrum, iq, center }`. A page has one at a time; the next call replaces it |
-| `tx.send` | `id` (of this page's last `tx.prepare`), `freq` (Hz, required), `duration` (as above; not with `once`), `confirm: true`, `txvga`, `amp`, `ppm`, [`details`](#details) | Sends exactly what was prepared, over and over, or once. Replies like `tx.tone` |
+| `tx.prepare` | `signal`, `file` or `sound`, see below; `amplitude` (1 to 127; 64), `once` (switch, off), `pause` (s of silence before it repeats, 0 to 60; 0), `fade` (s at each end, 0 to 10; 0), `impair` | Makes the samples and says what they are. Nothing is sent. `{ id, sample_rate, seconds, once, pause, made, occupied, from, to, reach, peak, clipped, mean_dbfs, crest, spectrum, iq, center }`. A page has one at a time; the next call replaces it |
+| `tx.identify` | `id` (of this page's last `tx.prepare`, of a `file`) | What the decoders recognise in it: `{ found: [{ decode, at, type, who, name, info, freq }], total, looked, skipped: [{ decode, why }], seconds }`. `found` has 20 at most, `looked` the decoders that fit the frequency it was recorded at, `seconds` how much of it was looked through in the 20 s this may take. Pager messages are not told. It only informs: `tx.send` does not depend on it, and what is not found may still be there |
+| `tx.sequence` | `items` (1 to 100 of `{ prepare, freq, seconds, txvga, amp }`; `prepare` as for `tx.prepare`, no `seconds` with `once`), `times` (1 to 100; 1), `gap` (s between them, 0 to 60; 0) | Makes several signals that go out one after another, about a second apart. Nothing is sent. `{ id, times, gap, seconds, items }`. Takes the place of what was prepared |
+| `tx.send` | `id` (of this page's last `tx.prepare` or `tx.sequence`), `freq` (Hz, required), `duration` (as above; not with `once`), `confirm: true`, `txvga`, `amp`, `ppm`, [`details`](#details) | Sends exactly what was prepared, over and over, or once. Replies like `tx.tone`. A sequence brings `freq`, `duration`, `txvga` and `amp` itself. All of its signals are checked before the first goes out, and the time limit counts for them together. `settings` then has `place`: `[number, of how many]` |
 | `tx.limits` | none, or all of `ranges` (list of `[from, to]` in Hz, empty for anywhere), `max_txvga`, `amp` (switch), `max_seconds` | Without parameters: the limits. With them: sets them for every page, and keeps them. Not while transmitting |
 | `tx.log` | none | `{ path, sent }`: the file that has every transmission, and the last 20 since the bridge started |
 | `tx.stop` | none | Ends the transmission. Does nothing to other sessions |
@@ -392,22 +396,42 @@ centre; 0) and:
 
 | `kind` | Params |
 |---|---|
+| `carrier` | none |
 | `two_tone` | `spacing` (Hz; 10 kHz) |
+| `comb` | `carriers` (2 to 200; 11), `spacing` (Hz; 10 kHz) |
+| `pulse` | `length` (s; 0.0001), `period` (s; 0.01) |
 | `chirp` | `width` (Hz; 100 kHz), `period` (s, 0.0001 to 2; 0.01) |
-| `noise` | `width` (Hz; 100 kHz) |
+| `noise` | `width` (Hz; 100 kHz), `notch` (Hz with nothing in it, in the middle; 0) |
 | `am` | `tone` (Hz; 1 kHz), `depth` (0.01 to 1; 0.5) |
 | `fm` | `tone` (Hz; 1 kHz), `deviation` (Hz; 5 kHz) |
-| `digital` | `modulation` (`ook`, `fsk`, `gfsk`, `msk`, `bpsk`, `qpsk`, `qam16`; `gfsk`), `symbol_rate` (a second; 10,000), `deviation` (Hz, for `fsk` and `gfsk`; half the symbol rate), `pattern` (`prbs9`, `prbs15`, bits like `"1011"`, bytes like `"0xA53C"`; `prbs9`) |
+| `digital` | `modulation` (`ook`, `ask4`, `fsk`, `fsk4`, `gfsk`, `gmsk`, `msk`, `bpsk`, `dbpsk`, `qpsk`, `oqpsk`, `dqpsk`, `pi4dqpsk`, `psk8`, `qam16`, `qam64`, `qam256`; `gfsk`), `symbol_rate` (a second; 10,000), `deviation` (Hz, for `fsk`, `fsk4` and `gfsk`; half the symbol rate), `rolloff` (0.05 to 1, for phase and QAM; 0.35), `pattern` (`prbs9`, `prbs15`, bits like `"1011"`, bytes like `"0xA53C"`; `prbs9`) |
+| `ofdm` | `width` (Hz; 1 MHz), `carriers` (4 to 256; 52), `modulation` (`qpsk`, `qam16`, `qam64`; `qpsk`) |
 | `morse` | `text` (up to 60 characters), `wpm` (5 to 40; 15) |
+| `stereo` | `left`, `right` (Hz; 1000, 400), `name` (up to 8 characters), `text` (up to 48): FM radio in stereo, with RDS |
+| `aprs` | `call`, `text` (up to 60), `every` (s; 1): a status, without a path |
+| `lora` | `text` (up to 60), `sf` (7 to 12; 9), `width` (125, 250 or 500 kHz), `every` (s; 1) |
+| `ble` | `text` (a name, up to 20), `channel` (37 to 39; 37), `every` (s; 0.1): an advertisement nothing can connect to |
+
+The last four choose their own `sample_rate`.
 
 `file` is a name from `record.list`, with `from` and `seconds` for a part of it, `remove_dc`
 (switch, off), and `amplitude` to bring its highest value to that; without, it stays as it is.
+`channel` sends only one channel of it: `{ offset, width, to }` in Hz, where `offset` is its middle
+beside the recording's centre, and `to` where it goes beside the frequency it is sent at (0).
+
+`sound` is a WAV file in the recordings folder, one of `others`, with `from`, `seconds` (up to 60),
+`mode` (`nfm`, `fm`, `am`, `usb`, `lsb`; `nfm`) and `ctcss` (Hz, 60 to 260, only for `nfm`).
+
+`impair` adds bad conditions, for trying out receivers: `snr` (dB, -30 to 60, in the band the signal
+is in), `cfo` (Hz the frequency is wrong by), `fading` (Hz, 0.1 to 500: how fast the level comes and
+goes), `interferer` (dB against the signal, -60 to 20) with `interferer_offset` (Hz beside the
+frequency).
 
 In the reply `made` has the values that were really used, because a signal is one loop and has to
 fit. `occupied` is the width in Hz that has 99% of the power, `from` and `to` are its edges beside
 the frequency, and `reach` is what the limits look at: the same with the centre in it, where every
-HackRF leaks a carrier, or the whole sample rate for a recording. `spectrum` is 1024 levels in dBFS, the highest seen in each bin, and `iq` the first
-2048 samples. `center` is a recording's own frequency.
+HackRF leaks a carrier, or the whole sample rate for a recording without `channel`. `crest` is the peak against the mean while it is on, in dB. `spectrum` is 1024 levels in dBFS, the highest seen in each bin, and `iq` the first
+2048 samples. `center` is the frequency where the middle of it was recorded.
 
 #### Limits
 
@@ -450,7 +474,7 @@ were killed.
 | `packets` | `{ packets, total, bad, lost, decode }`, with `log` if there is one | the same, for decoded packets. At most 200 in one event |
 | `board` | `{ serial }` | another board was chosen |
 | `log` | `{ level, text }` | a line for the page's console |
-| `tx` | `{ on, freq, seconds_left }`, then `{ on: false }` | every second while transmitting |
+| `tx` | `{ on, freq, seconds_left, place? }`, then `{ on: false }` | every second while transmitting |
 | `run` | as `run.status` | each part of a run begins, and at its end |
 | `tx_log` | as `tx.log` | after each transmission |
 | `tx_limits` | as `tx.limits` | a page changed them |
@@ -462,10 +486,10 @@ were killed.
   "replay": null,          // with --replay: { name, center, sample_rate, seconds }
   "features": ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
                "details", "ppm", "filter", "window", "peak",
-               "stereo", "sideband", "zoom",
+               "stereo", "sideband", "zoom", "overview", "import",
                "ble", "adsb", "ais", "acars", "aprs", "same", "sonde", "lora", "zigbee", "wifi", "pager", "fobs", "meteor",
                "sweep", "record", "auto_gain", "select", "runs", "antenna_power",
-               "tx", "tx_send"],
+               "tx", "tx_send", "tx_identify", "tx_sequence", "tx_sound", "tx_impair"],
   "fake": false, "tx_max_seconds": 30,
   "allow_tx": false,       // transmit is on for this page from the start
   "tx_unlock": true }      // tx.enable may switch it on

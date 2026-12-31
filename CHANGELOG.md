@@ -34,6 +34,13 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
   opens again in the same tab.
 - **Signals and baselines:** what stands out in a scan or IQ, and what is new since you took
   a baseline.
+- **Send a recording:** choose the part on a small waterfall, cut out one channel, move it to
+  another frequency, set its peak, fade the ends and loop it with a pause. The page says what the
+  decoders recognise in it. Files from RTL-SDR, GNU Radio and WAV with I and Q can be brought in.
+- **More to send:** an FM station in stereo with RDS, APRS and LoRa packets, a Bluetooth name, WAV
+  files as sound, 17 digital modulations, OFDM, combs, pulses and noise with a notch. Noise,
+  frequency error, fading and an interferer can be added to any of them. Sequences and steps, with
+  Morse identification.
 - **Recordings:** record, stop and download at the top of the page. Play a recording in every
   view, without a board, from the page or with `--replay`.
 - **Doing it again:** what an experiment is about, what is connected and every setting go into

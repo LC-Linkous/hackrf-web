@@ -224,12 +224,21 @@ uv run hackrf-web</pre>
             <dl class="nums" id="limNow"></dl>
           </section>
         </div>
+        <div class="txmid">
         <form class="card" id="txForm" novalidate>
           <h3>Signal</h3>
           <div class="kinds" id="txKinds" role="group" aria-label="Signal"></div>
           <div class="about-it"><b id="txName"></b><p id="txUse"></p></div>
           <div class="fields">
             <div class="field wide" id="txFileField" hidden><label for="txFile">File</label><select id="txFile"></select></div>
+            <div class="field wide" id="txSoundField" hidden><label for="txSound">WAV file</label><select id="txSound"></select></div>
+            <div class="fall" id="txFall" hidden></div>
+            <p class="hint wide" id="txFallNote" hidden></p>
+            <div class="fields wide" id="txCutRow" hidden>
+              <label class="row check"><input type="checkbox" id="txCut"> <span>Send only one channel of it</span></label>
+              <div class="field" id="txChField" hidden><label for="txCh">Channel (MHz)</label><input type="number" id="txCh" min="1" max="6000" step="any"></div>
+              <div class="field" id="txChWField" hidden><label for="txChW">Its width (kHz)</label><input type="number" id="txChW" value="25" min="1" max="18000" step="any"></div>
+            </div>
             <div class="field" id="txFreqField"><label for="txFreq">Frequency (MHz)</label><input type="number" id="txFreq" value="433.92" min="1" max="6000" step="any"></div>
             <div class="fields" id="txFields"></div>
             <div class="field" id="txDurField"><label for="txDur">Duration (s)</label><input type="number" id="txDur" value="5" min="0.1" max="600" step="any"></div>
@@ -250,9 +259,45 @@ uv run hackrf-web</pre>
               <div class="field" id="txRateField"><label for="txRate">Sample rate</label><select id="txRate"></select></div>
               <div class="field" id="txOffsetField"><label for="txOffset" title="Moves the signal away from the carrier that the board leaks at its centre">Offset (kHz)</label><input type="number" id="txOffset" value="0" step="any"></div>
               <div class="field" id="txPauseField"><label for="txPause">Pause between (s)</label><input type="number" id="txPause" value="0" min="0" max="60" step="any"></div>
+              <div class="field" id="txFadeField" hidden><label for="txFade">Fade the ends (s)</label><input type="number" id="txFade" value="0" min="0" max="10" step="any"></div>
+            </div>
+          </details>
+          <details id="txHarm"><summary>Bad conditions <span id="txHarmNow"></span></summary>
+            <p class="hint">Added to the signal on purpose, to see what a receiver makes of it. Leave a field empty for none.</p>
+            <div class="fields">
+              <div class="field"><label for="imp-snr">Signal to noise (dB)</label><input type="number" id="imp-snr" data-imp="snr" min="-30" max="60" step="any" title="The noise covers the band the signal is in"></div>
+              <div class="field"><label for="imp-cfo">Frequency error (Hz)</label><input type="number" id="imp-cfo" data-imp="cfo" step="any"></div>
+              <div class="field"><label for="imp-fading">Fading (Hz)</label><input type="number" id="imp-fading" data-imp="fading" min="0.1" max="500" step="any" title="How fast the level comes and goes, as it does for a receiver that moves"></div>
+              <div class="field"><label for="imp-interferer">Interfering carrier (dB)</label><input type="number" id="imp-interferer" data-imp="interferer" min="-60" max="20" step="any" title="Against the signal: 0 is as strong"></div>
+              <div class="field"><label for="imp-interferer_offset">Its distance (kHz)</label><input type="number" id="imp-interferer_offset" data-imp="interferer_offset" step="any"></div>
             </div>
           </details>
         </form>
+        <form class="card" id="seqForm" novalidate>
+          <h3>Sequence <button type="button" class="btn small" id="seqAdd">Add this signal</button></h3>
+          <p class="hint" id="seqHint">Several signals, one after another, each with its own frequency, level and time. There is about a second between them.</p>
+          <ol class="seq" id="seqList"></ol>
+          <details id="seqStepBox"><summary>Add it in steps</summary>
+            <div class="fields">
+              <div class="field"><label for="seqWhat">Change</label><select id="seqWhat"><option value="freq">Frequency (MHz)</option><option value="txvga">TX VGA (dB)</option><option value="amplitude">DAC amplitude</option><option value="snr">Signal to noise (dB)</option></select></div>
+              <div class="field"><label for="seqFrom">From</label><input type="number" id="seqFrom" step="any"></div>
+              <div class="field"><label for="seqTo">To</label><input type="number" id="seqTo" step="any"></div>
+              <div class="field"><label for="seqBy">By</label><input type="number" id="seqBy" step="any"></div>
+              <button type="button" class="btn" id="seqStepAdd">Add steps</button>
+            </div>
+          </details>
+          <div id="seqMore" hidden>
+            <div class="fields">
+              <div class="field"><label for="seqTimes">Times</label><input type="number" id="seqTimes" value="1" min="1" max="100" step="1"></div>
+              <div class="field"><label for="seqGap">Extra pause between (s)</label><input type="number" id="seqGap" value="0" min="0" max="60" step="any"></div>
+              <div class="field"><label for="seqCall">Morse identification</label><input type="text" id="seqCall" maxlength="20" spellcheck="false" placeholder="call sign, or empty"></div>
+            </div>
+            <p class="hint" id="seqTotal"></p>
+            <div class="btnrow"><button type="button" class="btn primary" id="seqGo" disabled>Transmit the sequence</button><button type="button" class="btn" id="seqClear">Clear</button></div>
+          </div>
+          <p class="hint" id="seqStatus" role="status"></p>
+        </form>
+        </div>
         <div class="txout">
           <section class="card" id="txOut">
             <div id="txAir" hidden><div class="airhead"><span class="badge onair">On air</span><b id="txLeft"></b></div><progress id="txBar" value="0" max="1" aria-label="Time on air"></progress><button type="button" class="btn" id="txStop">Stop</button></div>
@@ -262,6 +307,7 @@ uv run hackrf-web</pre>
             <p class="hint err" id="txNo" role="status" hidden></p>
             <div id="txGo"><button type="button" class="btn primary" id="txBtn" disabled>Transmit</button><p class="hint" id="txNeeds"></p></div>
             <p class="hint" id="txStatus" role="status"></p>
+            <div class="seen" id="txIn" hidden><b>In this recording</b><ul id="txInList"></ul><p id="txInNote"></p></div>
             <div class="seen" id="txSeen" hidden><b>On the receiver</b><p id="txSeenText"></p></div>
             <details id="txWave" hidden><summary>Waveform</summary><div class="chart-wrap" hidden><canvas id="txTime" role="img" aria-label="Its first samples, I and Q over time"></canvas></div></details>
             <button type="button" class="btn small" id="txPy" title="This as a Python script for hackrfpy">Python</button>
@@ -648,6 +694,17 @@ uv run hackrf-web</pre>
               <p class="hint" id="recListNote">Connect to see them.</p>
               <ul class="reclist" id="recList"></ul>
               <div class="tools"><button class="btn small" id="recRefresh" type="button" disabled>Look again</button><button type="button" class="btn small" id="detailsOpen2" title="Any file from this page or its recordings folder">Settings from a file…</button></div>
+              <details class="impbox" id="impBox" hidden><summary>Bring in a file from another program</summary>
+                <p class="hint">Put it into the recordings folder and press Look again. The file stays as it is; a copy that can be played and sent is made beside it.</p>
+                <div class="field"><label for="impFile">File</label><select id="impFile"></select></div>
+                <div class="impgrid">
+                  <div class="field"><label for="impFreq">Frequency (MHz)</label><input type="number" id="impFreq" min="1" max="6000" step="any"></div>
+                  <div class="field"><label for="impRate">Sample rate (MHz)</label><input type="number" id="impRate" min="0.008" max="20" step="any" title="Empty for a WAV file, which says it itself"></div>
+                  <div class="field"><label for="impFormat">Format</label><select id="impFormat"></select></div>
+                </div>
+                <button type="button" class="btn small" id="impGo" disabled>Bring it in</button>
+                <p class="hint" id="impNote" role="status"></p>
+              </details>
             </section>
             <section>
               <span class="label group">Recorded in IQ mode</span>
