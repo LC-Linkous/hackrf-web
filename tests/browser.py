@@ -361,6 +361,51 @@ def sends_one_channel_of_a_recording_and_a_sequence(a: Page) -> None:
 
 
 @step
+def waits_for_a_signal_and_labels_it(a: Page) -> None:
+    a.click("plotsTab")
+    a.click("modeIq")
+    a.fill("center", 434.3)
+    a.choose("sampleRate", "2000000")
+    a.click("runBtn")
+    a.button("Stop IQ")
+    a.click("tabRecord")
+    for name, value in (("trigFreq", 433.92), ("trigWidth", 100), ("trigMost", 0.5),
+                        ("trigCount", 1)):
+        a.fill(name, value)
+    a.click("trigGo")
+    a.until("waiting", lambda: a.text("trigGo") == "Stop waiting")
+    a.until("a recording", lambda: "1 recorded" in a.text("trigText"))
+    one = a.p.locator("#recList li", has_text="-trigger").first
+    one.get_by_text("Labels (1)").click()
+    a.until("its label", lambda: "signal" in a.text("labList") and a.seen("labFall"))
+    a.fill("labName", "mine")
+    a.click("labAdd")
+    a.until("a second one", lambda: a.p.locator("#labList li").count() == 2)
+    a.p.locator("#labels [data-close]").click()
+    a.until("the new count", lambda: "Labels (2)" in a.text("recList"))
+    one.get_by_text("Transmit this").click()
+    a.until("the labels there", lambda: a.seen("txLabelField"))
+    a.choose("txLabel", a.p.locator("#txLabel option", has_text="signal").get_attribute(
+        "value") or "")
+    a.until("its channel", lambda: a.p.locator("#txCh").input_value() == "433.92")
+    a.click("plotsTab")
+
+
+@step
+def measures_a_modulation(a: Page) -> None:
+    for view, word in (("symbols", "Modulation"), ("adjacent", "Channels every")):
+        a.p.locator(f"[data-view={view}]:visible").first.click()
+        a.until(f"the {view} fields", lambda word=word: word in a.text("zoomBar"))
+    a.fill("zoomFreq", 433.92)
+    a.choose("zoomWidth", "50000")
+    a.until("the channels beside it", lambda: "dBc" in a.text("zoomAbout"))
+    a.p.locator("[data-view=spectrum]:visible").first.click()
+    a.click("modeIq")
+    a.click("runBtn")
+    a.button("Start IQ")
+
+
+@step
 def makes_room_for_transmitting(a: Page) -> None:
     a.click("plotsTab")
     a.click("modeSweep")

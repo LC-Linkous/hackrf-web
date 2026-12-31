@@ -242,9 +242,10 @@ class Bridge:
         have = ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
                 "details", "ppm", "filter", "window", "peak",
                 "stereo", "sideband", "zoom", "overview", "import",
+                "constellation", "adjacent", "labels",
                 *DECODERS]
         if not self.replay:
-            have += ["sweep", "record", "auto_gain", "select", "runs", "antenna_power"]
+            have += ["sweep", "record", "trigger", "auto_gain", "select", "runs", "antenna_power"]
         if self.tx_unlock:
             have += ["tx", "tx_send", "tx_identify", "tx_sequence", "tx_sound", "tx_impair"]
         return have
@@ -435,6 +436,19 @@ class Bridge:
             if not isinstance(which, str):
                 raise BridgeError("bad_request", "name must be one of record.list")
             return lambda: {"details": sm.recording_details(which)}
+        if method == "record.labels":
+            return lambda: sm.recording_labels(p.get("name"))
+        if method == "record.label":
+            return lambda: sm.recording_labels(p.get("name"), p)
+        if method == "trigger.start":
+            if sm.run is not None and sm.run.on:
+                raise BridgeError("busy", "trigger.start: a run is going on")
+            its = details.given(p)
+            return lambda: sm.trigger_start(p, its)
+        if method == "trigger.stop":
+            return sm.trigger_stop
+        if method == "trigger.status":
+            return sm.trigger_status
         if method == "record.import":
             return lambda: sm.recording_import(p)
         if method == "record.overview":

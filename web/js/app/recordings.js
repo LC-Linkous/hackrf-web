@@ -4,6 +4,7 @@ import { fmtHz, fmtHzExact } from '../sa.js';
 import { canvasPng, csvBlob, download, stamp } from '../ui/export.js';
 import { describeHealth } from '../ui/health.js';
 import { sigmfArchive } from '../ui/sigmf.js';
+import { openLabels } from './labels.js';
 import { fillTxFiles, transmitThis } from './transmit.js';
 import { detailsNow, detailsOf, save, withDetails } from './experiment.js';
 import { con, panes, recorder } from './parts.js';
@@ -51,7 +52,8 @@ export async function loadRecordings() {
       if (r.title) { name.textContent = r.title; what.textContent = `${r.name} · ${what.textContent}`; }
       const how = document.createElement('button'); how.type = 'button'; how.className = 'btn small'; how.textContent = 'Settings'; how.title = 'What it was made with'; how.hidden = !r.details; how.addEventListener('click', () => detailsOf(r.name));
       const send = document.createElement('button'); send.type = 'button'; send.className = 'btn small'; send.textContent = 'Transmit this'; send.title = 'Opens the Transmit tab with it. Nothing is sent yet'; send.disabled = !!r.problem; send.hidden = !rf.canTx || !rf.has('tx_identify'); send.addEventListener('click', () => transmitThis(r.name));
-      text.append(name, what); li.append(text, how, send, b); return li;
+      const lab = document.createElement('button'); lab.type = 'button'; lab.className = 'btn small'; lab.textContent = r.labels ? `Labels (${r.labels})` : 'Labels'; lab.title = 'Name parts of it'; lab.disabled = !!r.problem; lab.hidden = !rf.has('labels'); lab.addEventListener('click', () => openLabels(r.name));
+      text.append(name, what); li.append(text, how, lab, send, b); return li;
     }));
   } catch (e) { $('recListNote').textContent = e.message; }
 }

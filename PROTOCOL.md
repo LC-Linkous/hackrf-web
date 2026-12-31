@@ -117,8 +117,21 @@ bin, and then `Float32Array[eye.count]`, a piece of the demodulated wave: Hz bes
   // null if no symbol clock is found. Sample i is at i / per_symbol + first symbols;
   // levels change at whole numbers, and are steady halfway between
   "eye": { "symbol_rate": 20000, "found": true, "per_symbol": 20, "first": 0.36,
-           "symbols": 93, "clear": 24.1, "count": 1860 } }
+           "symbols": 93, "clear": 24.1, "count": 1860 },
+  // only for "iq", null without a clock; the wave is then min(1500, count) symbols, I and Q
+  "points_iq": { "modulation": "qpsk", "evm": 0.043, "peak": 0.19, "mer": 27.3, "offset": 12.1,
+                 "symbol_rate": 20000, "found": true, "count": 3990, "used": 4, "points": 4,
+                 "locked": true },
+  // only with `spacing`; the spectrum then holds the neighbours, too
+  "beside": { "main": -14.3, "beside": [-71.2, -58.4, -57.9, -70.8], "spacing": 50000 } }
 ```
+
+`evm` is the root mean square of the errors against that of the ideal points (0.043 is 4.3%), after
+a filter with the transmitter's roll-off and with the phase followed; `peak` the largest error, `mer`
+the same as `evm` in dB. `locked` is false if the symbols don't sit on that modulation's points: then
+`evm` says nothing. `offset` is in Hz beside `freq`. `main` is the power in the channel in dBFS and
+`beside` that of the second and first channel below and the first and second above, each as wide as
+the channel, in dB against it; `null` for one that is not received.
 
 **Part of a recording or a log**, payload: the bytes as they are in the file:
 
@@ -264,8 +277,10 @@ in their details.
 | `record.start` | `max_seconds` (required, up to 3600), [`details`](#details) | Interleaved int8 in `<dir>/hackrf-<stamp>.iq` with a `.sigmf-meta` sidecar. Refused if the disk can't hold it |
 | `record.stop` | none | `{ active: false, path, bytes, seconds }`, or only `{ active: false }` when there is none |
 | `record.status` | none | `{ active: true, path, bytes, seconds, max_seconds }`, or `{ active: false }` when there is none |
-| `record.list` | none | `{ folder, recordings: [{ name, t, bytes, center, sample_rate, seconds, details, title }], others }`, newest first. `details`: does it say what it was made with? `title` is the experiment's name. One that can't be played has a `problem` instead. `others`: `[{ name, bytes, t, format }]`, files that `record.import` or `sound` in `tx.prepare` may be able to use |
+| `record.list` | none | `{ folder, recordings: [{ name, t, bytes, center, sample_rate, seconds, details, title, labels }], others }`, newest first. `details`: does it say what it was made with? `title` is the experiment's name, `labels` how many it has. One that can't be played has a `problem` instead. `others`: `[{ name, bytes, t, format }]`, files that `record.import` or `sound` in `tx.prepare` may be able to use |
 | `record.overview` | `name` (one of `record.list`), `from` (s; 0), `seconds` (to the end), `rows` (1 to 600; 300), `bins` (128, 256, 512; 256) | A small waterfall of all of it: a `file` frame with `rows`, `bins`, `from`, `seconds`, `center`, `sample_rate` and `every`, then the reply `{ "binary": true }`. One byte for each level, the first row first and the lowest frequency first: 0 is -127.5 dBFS, 255 is 0 dBFS. `every` is false if only samples of each row were looked at, up to 32 spectra |
+| `record.labels` | `name` (one of `record.list`) | `{ labels: [{ id, from, seconds, f_min, f_max, label, comment }] }`: the SigMF annotations in its sidecar, in seconds and Hz. `f_min` and `f_max` are `null` for all frequencies |
+| `record.label` | `name`, and `from`, `seconds`, `label` (up to 60 characters), `comment`, `f_min`, `f_max` to add one, or `remove` (its `id`) and `label` to take it away | As `record.labels`, afterwards. What other programs wrote is kept |
 | `record.import` | `name` (one of `others`), `center` (Hz, required), `sample_rate` (8000 to 20 MHz; required but for WAV), `format` (`cu8`, `cs8`, `cs16`, `cf32`, `wav`; by its name) | Makes a copy that can be played and sent, `<name>-imported.iq`, at 2 MHz or more: `{ name }`. The original stays as it is |
 | `record.details` | `name` (one of `record.list`) | `{ details }`: what that recording was made with, or `{}` |
 | `record.meta` | none | The last finished recording: `{ name, path, bytes, meta }`. `meta` is its SigMF sidecar |
@@ -306,6 +321,22 @@ ends with the session, or when that page disconnects. The sample rate has to be 
 multiple of 250 kHz (`unsupported` otherwise). If the computer is too slow, sound
 is lost, not recorded samples: `lost` in the frames counts the blocks.
 
+### trigger
+
+Records only while something is sent on one channel. It needs a running IQ session, ends with it, and
+goes on without a page. Not together with `record.start`.
+
+| Method | Params | Result |
+|---|---|---|
+| `trigger.start` | `freq` (Hz, required), `width` (Hz, 1 kHz to half the sample rate; 25 kHz), `above` (dB above the noise, 3 to 60; 10), `before` (s, 0 to 2; 0.2), `after` (s, 0 to 30; 0.5), `max_seconds` (of each file, 0.1 to 600; 30), `count` (files, 1 to 1000; 20), `within` (s, 1 to 86400; 3600), [`details`](#details) | As `trigger.status` |
+| `trigger.status` | none | `{ on: true, recording, recorded, noise, level, learning, lost, seconds_left, … }` with what was asked for, or `{ on: false }`. `noise` and `level` are in dBFS in the channel |
+| `trigger.stop` | none | `{ on: false, recorded, why }`; what is being written is kept |
+
+Each file has a label where the signal is. The strength is that of a thousandth of a second, or more
+in a narrow channel. The noise is measured for half a second first, and followed while it is quiet.
+A signal that goes on for longer than `max_seconds` gives one file; the next waits until it has
+ended. A pause shorter than `before` and `after` together does not end a file.
+
 ### zoom
 
 One channel from close by, for the page that asks: up to four pages at a time. It needs a running
@@ -313,7 +344,7 @@ IQ session and ends with it. Nothing restarts.
 
 | Method | Params | Result |
 |---|---|---|
-| `zoom.start` | `freq` (Hz, required), `width` (Hz, 1 kHz to half the sample rate; 200 kHz), `kind` (`"fm"` if the bits are in the frequency, `"am"` if in the strength; `"fm"`), `symbol_rate` (a second, or `null` to find it) | `{ on: true, freq, width, kind, symbol_rate }`, then `zoom` frames, about six a second. Again: another channel |
+| `zoom.start` | `freq` (Hz, required), `width` (Hz, 1 kHz to half the sample rate; 200 kHz), `kind` (`"fm"` if the bits are in the frequency, `"am"` if in the strength, `"iq"` for a constellation; `"fm"`), `symbol_rate` (a second, or `null` to find it), for `"iq"` `modulation` (`bpsk`, `qpsk`, `pi4dqpsk`, `psk8`, `qam16`, `qam64`, `qam256`; `qpsk`) and `rolloff` (0.05 to 1; 0.35), or `spacing` (Hz between channels) for the power beside it | `{ on: true, … }` with all of these, then `zoom` frames, about six a second, or two with a constellation. Again: another channel |
 | `zoom.stop` | none | `{ on: false }` |
 
 ### monitor
@@ -475,6 +506,7 @@ were killed.
 | `board` | `{ serial }` | another board was chosen |
 | `log` | `{ level, text }` | a line for the page's console |
 | `tx` | `{ on, freq, seconds_left, place? }`, then `{ on: false }` | every second while transmitting |
+| `trigger` | as `trigger.status`, or `{ on: false, recorded, why }` | every second while it waits, when a file begins or ends, and at the end |
 | `run` | as `run.status` | each part of a run begins, and at its end |
 | `tx_log` | as `tx.log` | after each transmission |
 | `tx_limits` | as `tx.limits` | a page changed them |
@@ -486,9 +518,9 @@ were killed.
   "replay": null,          // with --replay: { name, center, sample_rate, seconds }
   "features": ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",
                "details", "ppm", "filter", "window", "peak",
-               "stereo", "sideband", "zoom", "overview", "import",
+               "stereo", "sideband", "zoom", "overview", "import", "constellation", "adjacent", "labels",
                "ble", "adsb", "ais", "acars", "aprs", "same", "sonde", "lora", "zigbee", "wifi", "pager", "fobs", "meteor",
-               "sweep", "record", "auto_gain", "select", "runs", "antenna_power",
+               "sweep", "record", "trigger", "auto_gain", "select", "runs", "antenna_power",
                "tx", "tx_send", "tx_identify", "tx_sequence", "tx_sound", "tx_impair"],
   "fake": false, "tx_max_seconds": 30,
   "allow_tx": false,       // transmit is on for this page from the start

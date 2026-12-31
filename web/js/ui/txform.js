@@ -116,7 +116,7 @@ export function onReceiver({ freq, params }) {
   if (s.kind === 'morse') return `A keyed carrier at ${f}. To hear it, listen with Upper sideband 700 Hz below.`;
   if (s.kind === 'noise') return `A flat level, ${fmtHz(s.width)} wide${s.notch ? `, with nothing in the middle ${fmtHz(s.notch)}. What fills that gap was made by whatever is not linear` : ''}.`;
   const eye = { fsk: 'frequency', gfsk: 'frequency', msk: 'frequency', gmsk: 'frequency', fsk4: 'frequency', ook: 'strength', ask4: 'strength' }[s.modulation], rate = `${+(s.symbol_rate / 1e3).toFixed(3)} kBd`;
-  return eye ? `The Eye view at ${f}, by ${eye}: an open eye at ${rate}. Compare the bits with the pattern.` : `${rate} at ${f}. This page has no demodulator for it.`;
+  return eye ? `The Eye view at ${f}, by ${eye}: an open eye at ${rate}. Compare the bits with the pattern.` : s.modulation === 'oqpsk' ? `${rate} at ${f}. This page has no demodulator for it.` : `The Modulation view at ${f}, as ${{ dbpsk: 'BPSK', dqpsk: 'QPSK' }[s.modulation] || MODS.find(([k]) => k === s.modulation)[1]}, roll-off ${s.rolloff ?? 0.35}, ${rate}: the points and their error (EVM).`;
 }
 /** The names under which the bridge logs what was sent. */
 export const sentName = s => ({ tone: 'Carrier', recording: 'Recording', chirp: 'Sweep', two_tone: 'Two tones', noise: 'Noise', fm: 'FM', am: 'AM', morse: 'Morse', carrier: 'Carrier', comb: 'Comb', pulse: 'Pulses', ofdm: 'OFDM', stereo: 'FM station', aprs: 'APRS packet', lora: 'LoRa packet', ble: 'Bluetooth name', sound: 'Sound' }[s.kind] || MODS.find(([k]) => k === s.modulation)?.[1].replace(/ \(.*/, '') || s.kind);

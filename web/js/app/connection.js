@@ -7,6 +7,7 @@ import { fmtHz } from '../sa.js';
 import { download, stamp } from '../ui/export.js';
 import { save as saveSettings, settings } from '../ui/settings.js';
 import { inDbm } from '../ui/level.js';
+import { loadTrigger, triggerEvent } from './labels.js';
 import { limitsChanged, loadTransmit, showSent, txBegan, txEnded, txLeft } from './transmit.js';
 import { refreshFlow, refreshHealth } from './cards.js';
 import { soundFrame, zoomFrame } from './closer.js';
@@ -74,7 +75,7 @@ export async function connect(demo) {
     if (state.session.state === 'iq') state.lastIq = { settings: state.session.settings, health: state.health };
     if (!demo) { settings.bridgeAddr = addr; saveSettings(); }
     state.run = null; runChanged(id.status.run || { on: false }); if (!running() && (state.session.state === 'sweep' || state.session.state === 'iq')) joinSession();
-    setEnabled(true); buildLegend(); chart.dirty = true; loadRecordings(); loadTransmit();
+    setEnabled(true); buildLegend(); chart.dirty = true; loadRecordings(); loadTransmit(); loadTrigger();
     if (bad) fault(`Preflight: ${probs.join(' ') || id.problem} See Settings, Bridge and diagnostics.`);
     if (demo || (state.hello.replay && state.session.state === 'idle')) { setForm('iq'); await run(); }       // something to look at straight away
   } catch (e) {
@@ -97,7 +98,7 @@ export async function disconnect(lost) {
   state.session = { state: 'idle', mode: null, settings: {} }; if (running()) state.run = { ...state.run, on: false, ended: 'this page is not connected any more. If the bridge is still there it goes on: connect again to see' }; runChanged(state.run || { on: false });
   stopFrames(); refreshIqRec({ active: false }); if (state.saved?.kind === 'iq') state.saved = null; txEnded('');
   if (wasDemo) { clearTrace(); state.markers = []; renderMarkers(); }
-  state.live = null; loadRecordings(); loadTransmit();
+  state.live = null; loadRecordings(); loadTransmit(); loadTrigger();
   state.welcome = !state.sweep;                              // keep the last trace: it may not be exported yet
   setEnabled(false); buildLegend(); chart.dirty = true;
   if (lost) fault(lost); else clearFault();
@@ -152,6 +153,7 @@ function onEvent(name, data) {
   else if (name === 'monitor') { state.monitor = data; if (!data.on && state.round && !state.round.moving) stopRound(); if (data.on && !state.round && data.decode && data.decode !== $('decodeSel').value) { $('decodeSel').value = data.decode; fillChannels(); if (data.freq) setMonitorFreq(data.freq); bursts.show(data.decode); showPacketTools(); } refreshSessionUi(); }
   else if (name === 'bursts' || name === 'packets') { if (data.packets?.some(p => p.picture)) { picture.add(data.packets); for (const p of data.packets) delete p.picture; } const kind = data.decode || 'bursts', fresh = data.packets || data.bursts; db.add(kind, fresh, data); bursts.added(kind, fresh.length); explorer.later(); refreshDock(); }
   else if (name === 'run') runChanged(data);
+  else if (name === 'trigger') triggerEvent(data);
   else if (name === 'tx_log') showSent(data);
   else if (name === 'tx_limits') limitsChanged(data);
   else if (name === 'tx' && data.on) txLeft(data);

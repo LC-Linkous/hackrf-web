@@ -1,5 +1,6 @@
 // view.js — what is on the screen: tabs, buttons, status, faults, theme.
 // SPDX-License-Identifier: GPL-2.0-only
+import { refreshTrigger } from './labels.js';
 import { MONITORS } from '../ui/monitors.js';
 import { stretchable } from '../ui/panes.js';
 import { applyTheme, flipTheme, onComputerTheme, settings, theme } from '../ui/settings.js';
@@ -90,7 +91,7 @@ export function refreshSessionUi() {
   $('dcBox').disabled = on && !state.rf.has('dc'); $('dcBox').title = $('dcBox').disabled ? (state.demo ? 'The demo shows frames as they were made.' : OLD_BRIDGE) : '';
   const peak = !on || state.rf.has('peak'); $('detSel').disabled = $('overlapSel').disabled = !peak; $('avgN').disabled = $('detSel').value === 'peak'; $('detSel').title = peak ? '' : state.demo ? 'Not in the demo.' : OLD_BRIDGE;
   const boards = on ? state.rf.boards : []; $('boardField').hidden = !(on && state.rf.has('select') && boards.length > 1); $('boardSel').disabled = run;
-  refreshRecBar();
+  refreshRecBar(); refreshTrigger();
   const auto = iqRun && settings.autoSnapshot && state.view === 'plots' && panes.panes.some(p => ['iqtime', 'constellation'].includes(p.view));      // only if somebody looks
   if (auto && !state.snapTimer) state.snapTimer = setInterval(() => takeSnapshot(true), 1000);
   if (!auto && state.snapTimer) { clearInterval(state.snapTimer); state.snapTimer = null; }

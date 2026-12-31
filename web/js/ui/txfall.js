@@ -15,10 +15,12 @@ export function drag(box, what, a, c, tall, least = 0.004) {
   else { if (what.includes('l')) l = clamp(l + dx, 0, r - least); if (what.includes('r')) r = clamp(r + dx, l + least, 1); if (what.includes('t')) t = clamp(t + dy, 0, b - least); if (what.includes('b')) b = clamp(b + dy, t + least, 1); }
   if (r - l < least) r = Math.min(1, l + least); if (b - t < least) b = Math.min(1, t + least); return tall ? { l, r, t: 0, b: 1 } : { l, r, t, b };
 }
+/** A label of the recording as a box over it: { l, r, t, b, name }. */
+export function boxOf(a, o) { const y = f => clamp(0.5 - (f - o.center) / o.sample_rate, 0, 1), x = s => clamp(s / o.seconds, 0, 1); return { l: x(a.from), r: x(a.from + a.seconds), t: a.f_max == null ? 0 : y(a.f_max), b: a.f_min == null ? 1 : y(a.f_min), name: a.label }; }
 /** get(): { box, tall } or null; set(box) when it was dragged. Time runs to the right, frequency upwards. */
 export function createFall(root, { get, set, pixels }) {
-  const pic = h('canvas', { role: 'img' }), frame = h('div.frame'), low = h('span'), high = h('span'), end = h('span'); let seen = null, active = null;
-  root.replaceChildren(pic, frame, h('div.sides', {}, high, low), h('div.under', {}, h('span', {}, '0 s'), end));
+  const pic = h('canvas', { role: 'img' }), frame = h('div.frame'), marks = h('div.marks'), low = h('span'), high = h('span'), end = h('span'); let seen = null, active = null;
+  root.replaceChildren(pic, marks, frame, h('div.sides', {}, high, low), h('div.under', {}, h('span', {}, '0 s'), end));
   const place = e => { const r = pic.getBoundingClientRect(); return { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1) }; };
   const hold = (p, { box, tall }) => {
     const r = pic.getBoundingClientRect(), on = (v, w, size) => Math.abs(v - w) * size <= NEAR, inX = p.x >= box.l - NEAR / r.width && p.x <= box.r + NEAR / r.width, inY = p.y >= box.t - NEAR / r.height && p.y <= box.b + NEAR / r.height;
@@ -30,6 +32,8 @@ export function createFall(root, { get, set, pixels }) {
   pic.addEventListener('pointermove', e => { const g = get(); if (!g) return; const p = place(e); if (!active) { pic.style.cursor = CURSOR[hold(p, g)]; return; } if (Math.abs(p.x - active.a.x) + Math.abs(p.y - active.a.y) > 0.004) set(drag(active.box, active.what, active.a, p, active.tall)); });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pic.addEventListener(t, () => { active = null; });
   return {
+    /** The labels, as boxes from boxOf(). */
+    mark(list) { marks.replaceChildren(...list.map(m => { const el = h('div.mark', { title: m.name }, h('span', {}, m.name)); Object.assign(el.style, { left: `${100 * m.l}%`, width: `${100 * (m.r - m.l)}%`, top: `${100 * m.t}%`, height: `${100 * (m.b - m.t)}%` }); return el; })); },
     /** What recordOverview gave, or null for none. */
     show(o) {
       seen = o; root.hidden = !o; if (!o) return; const { rows, bins } = o, v = new Uint8Array(o.payload), img = new ImageData(rows, bins), out = new Uint32Array(img.data.buffer), all = Uint8Array.from(v).sort(), lo = all[Math.floor(all.length * 0.3)] - 6, hi = Math.max(lo + 60, all.at(-1)), map = pixels();

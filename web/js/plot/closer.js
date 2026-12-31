@@ -44,3 +44,29 @@ export function renderEye(ctx, W, H, z, old) {
   ctx.stroke(); ctx.restore(); ctx.fillStyle = cssVar('--ink-2'); ctx.font = '12px ' + cssVar('--font'); ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('symbols', g.pad.l + g.pw / 2, H - 17);
   note(ctx, g, W, `${+(e.symbol_rate / 1e3).toFixed(e.symbol_rate < 1e4 ? 4 : 3)} thousand symbols/s${e.found ? ', found' : ''} · ${e.symbols} of them${old > 2 ? ` · ${old < 100 ? Math.round(old) : 'over 99'} s ago` : ''}`); return g;
 }
+
+/** Where the points should be, with a mean power of 1; as `ideal` in bridge/…/quality.py. */
+export function idealPoints(modulation) {
+  const n = { bpsk: 2, qpsk: 4, pi4dqpsk: 4, psk8: 8, qam16: 16, qam64: 64, qam256: 256 }[modulation];
+  if (n <= 8) return Array.from({ length: n }, (_, i) => { const a = 2 * Math.PI * i / n + (n === 4 ? Math.PI / 4 : 0); return [Math.cos(a), Math.sin(a)]; });
+  const side = Math.sqrt(n), k = Math.sqrt(2 * (n - 1) / 3); return Array.from({ length: n }, (_, i) => [(2 * (i % side) - side + 1) / k, (2 * Math.floor(i / side) - side + 1) / k]);
+}
+/** The received symbols over where they should be, and the numbers beside it. z: a zoom frame with points_iq. */
+export function renderSymbols(ctx, W, H, z, old) {
+  const q = z.points_iq, w = z.wavePoints, ideal = idealPoints(q.modulation), reach = 1.25 * Math.max(...ideal.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])))), wide = W > H + 210, size = Math.max(60, wide ? H - 24 : Math.min(W - 24, H - 118)), ox = wide ? 12 : (W - size) / 2, oy = 12;
+  const x = v => ox + (v / reach + 1) / 2 * size, y = v => oy + (1 - v / reach) / 2 * size; ctx.lineWidth = 1; ctx.strokeStyle = cssVar('--grid'); ctx.beginPath(); ctx.moveTo(x(0), oy); ctx.lineTo(x(0), oy + size); ctx.moveTo(ox, y(0)); ctx.lineTo(ox + size, y(0)); ctx.stroke(); ctx.strokeStyle = cssVar('--axis'); ctx.strokeRect(ox, oy, size, size);
+  ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, size, size); ctx.clip(); ctx.fillStyle = cssVar('--trace'); ctx.globalAlpha = 0.55; const d = size > 260 ? 2.4 : 1.8; for (let i = 0; i + 1 < w.length; i += 2) ctx.fillRect(x(w[i]) - d / 2, y(w[i + 1]) - d / 2, d, d); ctx.globalAlpha = 1;
+  ctx.strokeStyle = cssVar('--ink'); const r = Math.min(6, size / reach / 2 * Math.abs(ideal[1][0] - ideal[0][0] || 1) / 4); for (const [a, b] of ideal) { ctx.beginPath(); ctx.moveTo(x(a) - r, y(b)); ctx.lineTo(x(a) + r, y(b)); ctx.moveTo(x(a), y(b) - r); ctx.lineTo(x(a), y(b) + r); ctx.stroke(); } ctx.restore();
+  const pc = v => `${(100 * v).toFixed(v < 0.1 ? 2 : 1)}%`, rows = [['EVM, rms', q.locked ? pc(q.evm) : '–'], ['EVM, peak', q.locked ? pc(q.peak) : '–'], ['MER', q.locked ? `${q.mer.toFixed(1)} dB` : '–'], ['Frequency error', `${q.offset.toFixed(Math.abs(q.offset) < 100 ? 1 : 0)} Hz`], ['Symbol rate', `${+(q.symbol_rate / 1e3).toFixed(4)} kBd${q.found && wide ? ', found' : ''}`], ['Symbols', `${q.count}${old > 2.5 ? `, ${old < 100 ? Math.round(old) : 'over 99'} s ago` : ''}`]];
+  ctx.textBaseline = 'top'; rows.forEach(([a, b], i) => { const cols = wide ? 1 : 2, cw = wide ? Math.min(260, W - size - 40) : (W - 24) / 2, left = wide ? ox + size + 20 : 12 + (i % cols) * cw, top = wide ? oy + 6 + i * 26 : oy + size + 12 + Math.floor(i / cols) * 26, big = i === 0; ctx.textAlign = 'left'; ctx.font = '12px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-2'); ctx.fillText(a, left, top + 2); ctx.textAlign = 'right'; ctx.font = `${big ? 'bold 15px' : '13px'} ${cssVar('--font')}`; ctx.fillStyle = cssVar('--ink'); ctx.fillText(b, left + cw - (wide ? 0 : 14), top); });
+}
+/** The channel, its neighbours, and how strong they are against it. z: a zoom frame with beside. */
+export function renderAdjacent(ctx, W, H, z) {
+  const n = z.level.length, bw = (z.stop - z.start) / n, k = Math.max(Math.abs(z.start - z.freq), z.stop - z.freq) >= 2e6 ? 1e6 : 1e3, sorted = Float32Array.from(z.level).sort(), top = Math.ceil((sorted[n - 1] + 14) / 10) * 10, low = Math.floor(Math.max(sorted[Math.floor(n * 0.02)], top - 130) / 10) * 10 - 5;
+  const g = frame(ctx, W, H, { x0: (z.start - z.freq) / k, x1: (z.stop - z.freq) / k, y0: low, y1: top, xText: v => `${v > 0 ? '+' : ''}${+v.toFixed(3)}`, yText: v => `${v}`, yTitle: 'Level (dBFS)' }), { spacing, beside, main } = z.beside;
+  const places = [[0, main, true], ...[-2, -1, 1, 2].map((s, i) => [s, beside[i], false])].filter(p => p[1] !== null), x = f => g.sx(f / k), half = z.width / 2, narrow = x(spacing) - x(0) < 74;
+  for (const [s, v, own] of places) { const a = Math.max(g.pad.l, x(s * spacing - half)), b = Math.min(g.pad.l + g.pw, x(s * spacing + half)); ctx.globalAlpha = own ? 0.3 : 0.16; ctx.fillStyle = cssVar(own ? '--accent' : '--ink-3'); ctx.fillRect(a, g.pad.t, b - a, g.ph); ctx.globalAlpha = 1; }
+  ctx.strokeStyle = cssVar('--trace'); ctx.lineWidth = 1.3; ctx.beginPath(); for (let i = 0; i < n; i++) { const px = x(z.start + (i + 0.5) * bw - z.freq), py = Math.min(g.pad.t + g.ph, g.sy(z.level[i])); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top'; for (const [s, v, own] of places) { ctx.font = `bold ${narrow ? 11 : 14}px ${cssVar('--font')}`; const text = narrow ? v.toFixed(own ? 1 : 0) : `${v.toFixed(1)} ${own ? 'dBFS' : 'dBc'}`, w = ctx.measureText(text).width, px = Math.min(W - g.pad.r - w / 2 - 4, Math.max(g.pad.l + w / 2 + 4, x(s * spacing))); ctx.fillStyle = cssVar('--screen'); ctx.fillRect(px - w / 2 - 4, g.pad.t + 4, w + 8, 20); ctx.fillStyle = cssVar('--ink'); ctx.fillText(text, px, g.pad.t + 6); }
+  ctx.font = '12px ' + cssVar('--font'); ctx.fillStyle = cssVar('--ink-2'); ctx.fillText(`${k === 1e6 ? 'MHz' : 'kHz'} beside ${+(z.freq / 1e6).toFixed(6)} MHz`, g.pad.l + g.pw / 2, H - 17); return g;
+}

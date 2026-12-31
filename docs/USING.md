@@ -204,6 +204,17 @@ The log at the bottom stays, and makes room while this tab is open.
         neighbour closes it. The symbol rate is found by itself, down to about 14 dB of signal
         over noise, or you type it. For FSK, GFSK and MSK (*frequency*) and on-off keying
         (*strength*). Not for PSK and QAM.
+    - *Modulation*: the constellation of BPSK, QPSK, π/4-DQPSK, 8-PSK and 16 to 256-QAM, with crosses
+        where the points should be. Choose the modulation and the transmitter's roll-off; the symbol
+        rate is found if you leave it empty. The channel must be a third wider than the symbol rate.
+        *EVM* is how far the symbols are off: the noise alone gives 3% at 30 dB of signal to noise
+        and 10% at 20 dB. *MER* is the same in dB. Without a clear constellation it gives no number.
+        For what differs only in the frequency, such as FSK and GFSK, use *Eye*.
+    - *Adjacent*: the power in the channel and in two channels to each side, in dB against it (dBc).
+        The receiver has noise and mixing products of its own, which put a limit on what can be seen:
+        repeat it with 10 dB less gain, and what comes from the transmitter stays the same.
+        *Channel*, *Eye*, *Modulation* and *Adjacent* look at the same channel. Of the last three
+        one at a time can be open.
     - *Sound*: what you hear, over the last 5 ms to 10 s, with left and right if it is stereo.
 - **Trace math on the page** — max hold, min hold, power average, Hold.
 - **Hide the DC spike** — in the plots, without a restart. Recordings keep it.
@@ -260,6 +271,24 @@ are two corrections:
     it, as in the recordings folder.
 - **Export** — frame CSV, a picture of every window (PNG), snapshot CSV (int8
     I,Q rows).
+
+### Label parts of a recording
+
+*Labels*, beside a recording, opens its small waterfall. Drag a box over a part, type a name and press
+*Add label*. *All frequencies* labels the time only. The labels are SigMF annotations in the
+recording's own `.sigmf-meta` file: other SigMF programs show them, and this page shows theirs. On the
+*Transmit* tab *Labelled part* chooses the time and the channel of one.
+
+### Record when something is sent
+
+On the *Recording* tab, while IQ runs: type a channel and press *Wait for a signal*. It measures the
+noise for half a second. Then each signal that is stronger than that by *Above the noise* gives a file,
+from a moment before it began until it has been quiet for a while, with a label where the signal is.
+
+- Set the channel as wide as the signal. A wider one has more noise in it.
+- If noise starts it, raise *Above the noise*; if it misses weak signals, lower it.
+- What is there all the time when you start counts as noise. It is noticed when it ends.
+- *Files, at most*, *Each at most* and *Wait at most* end it. The page may be closed meanwhile.
 
 ## Doing it again
 
@@ -355,7 +384,7 @@ untick it, disconnect or close the page.
 *Transmit this*, beside a recording on the *Recording* tab, opens it here.
 
 - **The part** — the small waterfall shows all of the file. Drag a box over what you want, or type
-    *From* and *Length*.
+    *From* and *Length*. *Labelled part* takes one that has a [label](#label-parts-of-a-recording).
 - **One channel** — tick *Send only one channel of it*, and the box chooses the frequencies, too.
     Everything beside it is filtered out. Without it a recording goes out with everything that was
     in the span.

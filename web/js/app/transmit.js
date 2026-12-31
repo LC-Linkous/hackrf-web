@@ -8,7 +8,7 @@ import { renderSpectrum } from '../plot/spectrum.js';
 import { h } from '../ui/dom.js';
 import { settings } from '../ui/settings.js';
 import { INPUT_RATING, SIGNALS, WIDEST, contents, fieldsOf, forbidden, impairOf, mostOut, numbers, onReceiver, plan, rangesText, sentName, span, tooMuch } from '../ui/txform.js';
-import { createFall } from '../ui/txfall.js';
+import { boxOf, createFall } from '../ui/txfall.js';
 import { createStrip } from '../ui/txstrip.js';
 import { showScript, withDetails } from './experiment.js';
 import { listen } from './listening.js';
@@ -23,7 +23,7 @@ import { fault, refreshSessionUi } from './view.js';
 
 let kind = 'tone', ready = null, readyFor = '', making = '', timer = null, limits = null, busy = false, strip = null;
 let air = null, clock = null, own = true;      // while something is on air: { until, total }; did this page send it?
-let fall = null, inside = null;        // the small waterfall; what was recognised: { id, … } once it is known
+let parts = [], fall = null, inside = null;        // the small waterfall; what was recognised: { id, … } once it is known
 let usualFreq = '';
 let before = null;                     // what was received before Stop receiving: { form, listening, monitor }
 const say = t => { $('txStatus').textContent = t; }, can = () => !!state.rf?.has('tx_send'), onAir = () => state.session.state === 'tx';
@@ -66,7 +66,7 @@ export function refreshTransmit() {
   for (const b of $('txKinds').children) { b.setAttribute('aria-pressed', String(b.dataset.kind === kind)); b.disabled = onAir() || (on && !can() && b.dataset.kind !== 'tone') || (on && FRESH.includes(b.dataset.kind) && !state.rf.has('tx_sound')); }
   $('txForm').classList.toggle('off', onAir()); for (const el of $('txForm').querySelectorAll('input, select, summary')) el.disabled = onAir(); $('txStrip').classList.toggle('off', onAir());
   for (const [id, show] of [['txFreqField', kind !== 'chirp' && kind !== 'ble'], ['txSoundField', kind === 'sound'], ['txCutRow', file && !!fall?.seen], ['txChField', $('txCut').checked], ['txChWField', $('txCut').checked], ['txFadeField', file || kind === 'sound'], ['txHarm', !tone && (!on || state.rf.has('tx_impair'))], ['txStrip', kind === 'chirp'], ['txFileField', file], ['txDcField', file], ['txScaleField', file], ['txOnceField', !tone], ['txMore', !tone], ['txRateField', !file && !FRESH.includes(kind)], ['txOffsetField', file ? $('txCut').checked : kind !== 'chirp' && kind !== 'sound'], ['txPauseField', !once()], ['txDurField', !once()], ['txAmplField', !file || $('txScale').checked]]) $(id).hidden = !show;
-  if (!file) { $('txFall').hidden = $('txFallNote').hidden = true; } else if (fall?.seen) { $('txFall').hidden = $('txFallNote').hidden = false; fall.draw(); }
+  if (!file) { $('txFall').hidden = $('txFallNote').hidden = $('txLabelField').hidden = true; } else if (fall?.seen) { $('txFall').hidden = $('txFallNote').hidden = false; $('txLabelField').hidden = !parts.length; fall.draw(); }
   const n = [...$('txHarm').querySelectorAll('[data-imp]')].filter(el => el.value.trim() && el.dataset.imp !== 'interferer_offset').length; $('txHarmNow').textContent = n ? `(${n} on)` : '';
   drawPort(); drawOutput(); refreshSequence();
 }
@@ -133,11 +133,16 @@ async function lookInside(rf, id) {
 }
 /** The small waterfall of the chosen recording. */
 async function showFall() {
-  const rf = state.rf, name = $('txFile').value; fall.show(null); $('txFallNote').hidden = true; $('txCut').checked = false; if (!name || !rf?.has('overview')) return refreshTransmit();
+  const rf = state.rf, name = $('txFile').value; fall.show(null); $('txFallNote').hidden = true; $('txCut').checked = false; parts = []; $('txLabelField').hidden = true; if (!name || !rf?.has('overview')) return refreshTransmit();
   try {
     const o = await rf.recordOverview(name); if (state.rf !== rf || $('txFile').value !== name) return; fall.show(o); setField('from', 0); setField('seconds', +Math.min(o.seconds, limits?.max_seconds ?? 30, state.hello?.tx_max_seconds ?? 30, 600).toFixed(2));
     $('txCh').value = +(o.center / 1e6).toFixed(6); $('txFallNote').textContent = `Drag over the part to send.${o.every ? '' : ' The picture is made from samples of the file, so a very short burst may not show.'}`;
+    if (rf.has('labels')) { const { labels } = await rf.recordLabels(name); if (state.rf !== rf || $('txFile').value !== name) return; parts = labels; fall.mark(labels.map(a => boxOf(a, o))); $('txLabelField').hidden = !labels.length; $('txLabel').replaceChildren(new Option('choose one', ''), ...labels.map((a, i) => new Option(`${a.label} · ${+a.from.toFixed(3)} s, ${+a.seconds.toFixed(3)} s long`, i))); }
   } catch (e) { say(e.message); } changed();
+}
+/** The part with that label: its time, and its channel if it has one. */
+function toLabel() {
+  const a = parts[$('txLabel').value], o = fall.seen; if (!a || !o) return; $('txCut').checked = a.f_min != null && (a.f_max - a.f_min) < 0.88 * o.sample_rate; boxTo(boxOf(a, o));
 }
 const setField = (name, value) => { const el = $('txFields').querySelector(`[data-tx=${name}]`); if (el) el.value = value; };
 /** The box over it, from the fields. */
@@ -246,6 +251,7 @@ export function wire() {
   $('txForm').addEventListener('submit', e => e.preventDefault());             // Enter in a field never transmits
   $('txEnable').addEventListener('change', enableTx); $('txRxBtn').addEventListener('click', receiver); $('txBtn').addEventListener('click', transmit); $('txStop').addEventListener('click', stopTx); $('txBadge').addEventListener('click', stopTx);
   $('txPy').addEventListener('click', script); $('limEdit').addEventListener('click', () => openLimits(limits, limitsChanged));
+  $('txLabel').addEventListener('change', e => { e.stopPropagation(); toLabel(); }); $('txLabel').addEventListener('input', e => e.stopPropagation());
   fall = createFall($('txFall'), { get: () => onAir() ? null : boxed(), set: boxTo, pixels: () => buildPixels(PALETTES[settings.palette] ? settings.palette : DEFAULT_PALETTE) });
   new ResizeObserver(() => { if (!$('transmit').hidden) refreshTransmit(); }).observe($('txOut')); $('txWave').addEventListener('toggle', refreshTransmit); choose('tone');
 }

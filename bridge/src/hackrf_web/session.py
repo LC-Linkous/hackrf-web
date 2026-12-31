@@ -27,7 +27,7 @@ from sdr_dsp.core import power_dbfs
 from sdr_dsp.stream import Pipeline
 
 from . import details as about
-from . import packetlog
+from . import labels, packetlog, trigger
 from .decode import DECODERS
 from .device import Board, DeviceThread, Job
 from .frames import clean, pack_frame, spectrum_frame
@@ -104,6 +104,9 @@ class SessionManager:
         self._dc = DcRemoval()
         self._latest: np.ndarray | None = None
         self._rec: Recorder | None = None
+        self._trigger: trigger.Trigger | None = None
+        self._trigger_over = ""
+        self._triggered: list[Recorder] = []        # opened since the last block
         self._last_rec: Recorder | None = None      # finished, and there to be downloaded
         self._rec_lock = threading.Lock()
         self._recordable = False
@@ -340,7 +343,7 @@ class SessionManager:
         if self.run is not None and self.run.on:    # it was meant to go on by itself
             return False
         job = self._job
-        if job is not None and self._rec is None:
+        if job is not None and self._rec is None and self._trigger is None:
             job.stop.set()
         return job is None or job.stop.is_set()
 
@@ -597,6 +600,21 @@ class SessionManager:
                            "from": start, "seconds": covers, "every": every,
                            "center": a["center"], "sample_rate": a["sample_rate"]}, packed(level))
 
+    def recording_labels(self, name: Any, p: dict[str, Any] | None = None) -> dict[str, Any]:
+        """The labels of one; first add or take away what p says."""
+        try:
+            path, a = find(self.record_dir, name)
+            for rec in (self._rec, *([] if self._trigger is None else [self._trigger.writing])):
+                if rec is not None and os.path.basename(rec.path) == name:
+                    raise BridgeError("busy", "it is still being recorded")
+            if p is not None:
+                labels.change(path, a, p)
+            return {"labels": labels.of(path, a["sample_rate"], os.path.getsize(path) // 2)}
+        except ValueError as e:
+            raise BridgeError("bad_request", str(e)) from e
+        except OSError as e:
+            raise BridgeError("environment", f"can't change its sidecar: {e}") from e
+
     def recording_import(self, p: dict[str, Any]) -> dict[str, Any]:
         try:
             return {"name": bring_in(self.record_dir, p)}
@@ -699,8 +717,9 @@ class SessionManager:
             # never slip past its end and into the next one.
             if not self._recordable:
                 raise BridgeError("busy", "the IQ session just ended")
-            if self._rec is not None:
-                raise BridgeError("busy", "already recording")
+            if self._rec is not None or self._trigger is not None:
+                raise BridgeError("busy", "already recording" if self._rec is not None else
+                                  "it is waiting for a signal to record; stop that first")
             try:
                 self._rec = rec = Recorder(
                     self.record_dir, self.settings, max_seconds,
@@ -713,7 +732,88 @@ class SessionManager:
                   f"~{est['total_bytes'] / 1e6:.0f} MB)")
         return rec.status(True)
 
+    # ---------------------------------------------------------------- only while something is sent
+    def trigger_start(self, p: dict[str, Any], details: dict[str, Any] | None = None
+                      ) -> dict[str, Any]:
+        self._require_iq("trigger.start")
+        if self._playing:
+            raise BridgeError("unsupported", "this is a recording already")
+        rate, center = self.settings["sample_rate"], self.settings["center"]
+        want = trigger.wanted(p, rate, center)
+
+        def begin() -> Recorder:
+            self.room_for(rate, want["max_seconds"])
+            rec = Recorder(self.record_dir, self.settings, want["max_seconds"],
+                           about.for_sigmf(self._completed(details)), "-trigger")
+            self._triggered.append(rec)
+            return rec
+
+        def end(rec: Recorder, start: int, stop: int) -> None:
+            rec.close()
+            half = want["width"] / 2
+            labels.add(rec.path, start, stop - start, "signal", "found by the level trigger",
+                       want["freq"] - half, want["freq"] + half)
+            self._log(f"recorded {rec.samples / rate:.1f} s of a signal → {rec.path}")
+
+        def failed(e: Exception) -> None:
+            self._log(f"the trigger stopped: {type(e).__name__}: {e}", "error")
+            self._trigger_over = "it failed"
+        with self._rec_lock:
+            if not self._recordable:
+                raise BridgeError("busy", "the IQ session just ended")
+            if self._rec is not None or self._trigger is not None:
+                raise BridgeError("busy", "already recording")
+            self._trigger_over = ""
+            self._trigger = it = trigger.Trigger(rate, center, want, begin=begin, end=end,
+                                                 fail=failed)
+        self._log(f"waiting for a signal at {want['freq'] / 1e6:g} MHz, "
+                  f"{want['above']:g} dB above the noise")
+        self.emit("trigger", it.status())
+        return it.status()
+
+    def trigger_status(self) -> dict[str, Any]:
+        it = self._trigger
+        return {"on": False} if it is None else it.status()
+
+    def trigger_stop(self, why: str = "stopped") -> dict[str, Any]:
+        with self._rec_lock:                        # _feed holds it while a block is worked on
+            it, self._trigger = self._trigger, None
+            if it is None:
+                return {"on": False}
+            try:
+                it.finish()
+            except (OSError, ValueError) as e:
+                self._log(f"the last recording may not be complete: {e}", "error")
+        d = {"on": False, "recorded": it.recorded, "why": why}
+        self.emit("trigger", d)
+        self._log(f"the trigger ended ({why}): {it.recorded} recorded")
+        return d
+
+    def _feed(self, block: np.ndarray, recorded: list[Recorder]) -> None:
+        """Device thread: a block for the trigger."""
+        why = ""
+        with self._rec_lock:
+            it = self._trigger
+            if it is None:
+                return
+            before = (it.recorded, it.status()["recording"])
+            try:
+                it.push(block)
+            except (OSError, ValueError, BridgeError) as e:     # a full disk: not the view
+                self._log(f"the trigger stopped: {e}", "error")
+                why = "it failed"
+            why = why or self._trigger_over or it.over
+            recorded += self._triggered
+            self._triggered.clear()
+        now = time.monotonic()
+        if why:
+            self.trigger_stop(why)
+        elif now - self._rec_told >= 1.0 or before != (it.recorded, it.status()["recording"]):
+            self._rec_told = now
+            self.emit("trigger", it.status())
+
     def _record(self, block: np.ndarray, recorded: list[Recorder]) -> None:
+        self._feed(block, recorded)
         rec = self._rec
         if rec is None:
             return
@@ -735,6 +835,7 @@ class SessionManager:
         with self._rec_lock, self._listen_lock:
             self._recordable = False
         self.record_stop()
+        self.trigger_stop("the session ended")
 
     def record_stop(self) -> dict[str, Any]:
         with self._rec_lock:

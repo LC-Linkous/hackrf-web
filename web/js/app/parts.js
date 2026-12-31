@@ -48,5 +48,5 @@ export const dock = initDock($('dock'), $('dockHandle'), tab => { if (tab === 'c
 export function refreshDock() { $('conErrors').hidden = !state.conErrors; for (const [id, n] of [['conErrors', state.conErrors], ['markerCount', state.markers.length], ['burstCount', bursts.count], ['signalCount', signals.list.length], ['stationCount', stations.list.length], ['packetsCount', db.total]]) say(id, n ? n.toLocaleString('en-US') : ''); }
 export const recorder = createRecorder(), player = createPlayer();
 export const about = initAbout($('about'), $('aboutLink'), { version: APP_VERSION, onToggle: () => refreshScreens(), onDemo: async () => { if (state.demo) return; if (state.rf) await disconnect(); await connect(true); } });
-const VIEWS = { spectrum: 'Spectrum', waterfall: 'Waterfall', iqtime: 'IQ time', constellation: 'Constellation', channel: 'Channel', eye: 'Eye', sound: 'Sound' };
+const VIEWS = { spectrum: 'Spectrum', waterfall: 'Waterfall', iqtime: 'IQ time', constellation: 'Constellation', channel: 'Channel', eye: 'Eye', symbols: 'Modulation', adjacent: 'Adjacent', sound: 'Sound' };
 export const panes = createPanes($('panes'), $('plotHandle'), $('viewSlot'), VIEWS, () => { wirePanes(); buildLegend(); refreshSessionUi(); chart.dirty = true; });

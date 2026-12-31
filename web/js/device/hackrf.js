@@ -77,6 +77,14 @@ export class HackRF {
   recordOverview(name) { return this.piece('record.overview', { name, offset: 0 }); }
   /** Bring in a file of another program: { name, center, sample_rate, format } → { name }. */
   recordImport(p) { return this.link.call('record.import', p); }
+  /** The labels on parts of a recording: { labels: [{ id, from, seconds, f_min, f_max, label, comment }] }. */
+  recordLabels(name) { return this.link.call('record.labels', { name }, { quiet: true }); }
+  /** Add one { from, seconds, label, … } or take one away { remove: id, label }. → all of them. */
+  recordLabel(name, p) { return this.link.call('record.label', { name, ...p }); }
+  /** Record only while something is sent: { freq, width, above, before, after, max_seconds, count, within }. */
+  triggerStart(p) { return this.link.call('trigger.start', p); }
+  triggerStop() { return this.link.call('trigger.stop'); }
+  triggerStatus() { return this.link.call('trigger.status', {}, { quiet: true }); }
   /** What the monitor wrote to files: { folder, logs }. */
   logs() { return this.link.call('log.list', {}, { quiet: true }); }
   async logRead(name, offset, length) {

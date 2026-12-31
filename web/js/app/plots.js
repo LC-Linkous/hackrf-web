@@ -108,7 +108,7 @@ export function wirePanes() {
       e.preventDefault(); const f = state.sweep.f[i], { freq, mode } = listenAt(f), kind = $('listenMode').querySelector(`[value=${mode}]`).textContent, rf = state.rf, off = !rf || !!state.busy || state.session.state === 'tx';
       showMenu(e.clientX, e.clientY, [
         { text: `Listen here: ${+(freq / 1e6).toFixed(4)} MHz, ${kind}`, disabled: off || !rf.has('audio') || (state.audio.on && !state.listening), run: () => listenHere(f) },
-        { text: 'Look at this channel closely', disabled: off || state.session.state !== 'iq' || !rf.has('zoom'), run: () => { if (!panes.panes.some(p => ['channel', 'eye'].includes(p.view))) panes.show('channel'); lookCloser(f); } },
+        { text: 'Look at this channel closely', disabled: off || state.session.state !== 'iq' || !rf.has('zoom'), run: () => { if (!panes.panes.some(p => ['channel', 'eye', 'symbols', 'adjacent'].includes(p.view))) panes.show('channel'); lookCloser(f); } },
         ...(state.tab === 'monitor' && MONITORS[$('decodeSel').value].free ? [{ text: `Decode here: ${+(f / 1e6).toFixed(3)} MHz`, disabled: off, run: () => { $('monChannel').value = ''; setMonitorFreq(Math.round(f / 1e3) * 1e3); moveMonitor().then(() => { if (!state.monitor.on) startMonitor(); }); } }] : []),
         { text: 'Centre IQ here', disabled: off || !!state.iqRec || recorder.on || !!replaying(), run: () => tuneTo(f) },
         { text: 'Place a marker here', run: () => addMarker(f) },

@@ -12,6 +12,7 @@ from typing import Any, Iterator
 
 from sdr_dsp.sources import FileSource
 
+from . import labels
 from .details import of_recording
 
 
@@ -44,7 +45,8 @@ def recordings(folder: str) -> list[dict[str, Any]]:
             about |= about_recording(entry.path)
             made = of_recording(entry.path)
             title = made.get("experiment", {}).get("name") if made else None
-            about |= {"details": bool(made), "title": title if isinstance(title, str) else ""}
+            about |= {"details": bool(made), "title": title if isinstance(title, str) else "",
+                      "labels": len(labels.raw(entry.path))}
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             about["problem"] = str(e)
         out.append(about)

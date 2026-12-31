@@ -74,7 +74,9 @@ def frames(want: dict[str, Any], x: np.ndarray, rate: float) -> list[Frame]:
     def send(data: bytes) -> None:
         (n,) = struct.unpack("<I", data[:4])
         got.append(Frame(json.loads(data[4:4 + n]), data[4 + n:]))
-    z = Zoom(rate, 100e6, {"kind": "fm", "symbol_rate": None, **want}, send=send, fail=print)
+    z = Zoom(rate, 100e6, {
+        "kind": "fm", "symbol_rate": None, "spacing": None, "modulation": "qpsk",
+        "rolloff": 0.35, **want}, send=send, fail=print)
     for i, b in enumerate(x[:len(x) // BLOCK * BLOCK].reshape(-1, BLOCK)):
         z._block(i, b)
     z.stop()
@@ -102,7 +104,8 @@ def test_through_the_bridge(client: Client) -> None:
                 {**PACKETS, "kind": "pm"}, {**PACKETS, "symbol_rate": 2e5}):
         assert client.error("zoom.start", bad)["code"] == "bad_request"
     assert client.result("zoom.start", PACKETS) == {
-        "on": True, "freq": 915.2e6, "width": 100e3, "kind": "fm", "symbol_rate": None}
+        "on": True, "freq": 915.2e6, "width": 100e3, "kind": "fm", "symbol_rate": None,
+        "spacing": None, "modulation": "qpsk", "rolloff": 0.35}
     end, eye = time.monotonic() + 15, None
     while eye is None:
         assert time.monotonic() < end

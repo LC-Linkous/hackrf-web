@@ -1,4 +1,5 @@
-"""One channel seen from close by: its own fine spectrum, and an eye diagram of its bits.
+"""One channel seen from close by: its own fine spectrum, an eye diagram of its bits, its
+constellation, and what is in the channels beside it.
 
 For each page that looks at one. Like listening it works on a thread of its own, on
 samples of the channel only.
@@ -18,9 +19,12 @@ from .channel import Channel
 from .frames import clean, pack_frame
 from .params import BridgeError, choice, number
 from .pipeline import BLOCK, spectrum
+from .quality import MODULATIONS, adjacent, constellation
 from .worker import BlockWorker
 
-KINDS = ("fm", "am")            # what carries the bits: the frequency, or the strength
+KINDS = ("fm", "am", "iq")      # what carries the bits: the frequency, the strength, or both
+SLOWER = 0.6                    # seconds between two constellations: they take a while
+SIDES = 2                       # channels to each side, as far as they are received
 EVERY, LOOK = 0.15, 0.3         # seconds: between two frames, and looked at for each
 BINS = 1024
 SYMBOLS = 200                   # drawn over each other
@@ -38,15 +42,26 @@ def wanted(p: dict[str, Any], rate: float, center: float) -> dict[str, Any]:
     symbols = None if p.get("symbol_rate") is None else number(p, "symbol_rate", 50, 1e7)
     if symbols is not None and symbols > width:
         raise BridgeError("bad_request", "symbol_rate must not be above the width")
+    spacing = None if p.get("spacing") is None else number(p, "spacing", width, 2e7)
+    if spacing is not None and abs(freq - center) + spacing + width / 2 > rate / 2:
+        raise BridgeError("bad_request", "the channels beside it are not inside what is being "
+                                         "received: tune closer to it, or raise the sample rate")
     return {"freq": freq, "width": width, "kind": choice(p, "kind", KINDS, "fm"),
-            "symbol_rate": symbols}
+            "symbol_rate": symbols, "spacing": spacing,
+            "modulation": choice(p, "modulation", tuple(MODULATIONS), "qpsk"),
+            "rolloff": number(p, "rolloff", 0.05, 1, 0.35)}
 
 
 class Zoom:
     def __init__(self, rate: float, center: float, want: dict[str, Any], *,
                  send: Callable[[bytes], None], fail: Callable[[Exception], None]) -> None:
         self.want, self.send = want, send
-        width = want["width"]
+        width, self._around = want["width"], 0
+        if want["spacing"]:                         # as many neighbours as there are on both sides
+            room = rate / 2 - abs(want["freq"] - center)
+            self._around = 2 if 2 * want["spacing"] + width / 2 <= room else 1
+            width = min(rate / 2, 2 * self._around * want["spacing"] + width)
+        self._shown = width
         factor = max(k for k in range(1, int(rate / (2 * width)) + 1) if rate % k == 0)
         self.rate = rate / factor
         self._channel = Channel(rate, want["freq"] - center, factor, width / 2, 0.75 * width)
@@ -69,36 +84,51 @@ class Zoom:
         x = self._channel(block)
         self._have = np.concatenate([self._have, x])[-self._keep:]
         self._new += len(x)
-        if self._new < EVERY * self.rate or len(self._have) < BINS or self.worker.ended.is_set():
+        every = SLOWER if self.want["kind"] == "iq" else EVERY
+        if self._new < every * self.rate or len(self._have) < BINS or self.worker.ended.is_set():
             return
         self._new, self._seq = 0, self._seq + 1
         self.send(self._frame(self._have))
 
     def _frame(self, x: np.ndarray) -> bytes:
         level = spectrum(x, self.rate, BINS, "hann", 50)
-        bw, half = self.rate / BINS, self.want["width"] / 2
+        bw, half = self.rate / BINS, self._shown / 2
         at = (np.arange(BINS) - BINS // 2) * bw
         inside = np.flatnonzero(np.abs(at) <= half)
-        level = level[inside].astype("<f4")
-        eye = eye_of(x, self.rate, self.want["kind"], self.want["symbol_rate"])
-        wave = np.empty(0, "<f4") if eye is None else eye.pop("wave").astype("<f4")
+        level, at = level[inside].astype("<f4"), at[inside]
+        eye = points = beside = None
+        wave = np.empty(0, "<f4")
+        if self.want["spacing"]:
+            beside = clean(adjacent(level, at, self.want["width"], self.want["spacing"]))
+        elif self.want["kind"] == "iq":
+            # QAM goes up and down by itself: look at the strength of about ten symbols at a time
+            part = _strongest(x, self.rate, 0.25, 14 / self.want["width"])
+            points = constellation(part, self.rate, self.want["modulation"],
+                                   self.want["symbol_rate"], self.want["rolloff"])
+            if points is not None:
+                points["offset"] += self.freq - self.want["freq"]
+                wave = points.pop("symbols").astype("<c8").view("<f4")
+        else:
+            eye = eye_of(x, self.rate, self.want["kind"], self.want["symbol_rate"])
+            wave = wave if eye is None else eye.pop("wave").astype("<f4")
         return pack_frame({
             "kind": "zoom", "seq": self._seq, "t": time.time(), "freq": self.want["freq"],
             "width": self.want["width"], "wave": self.want["kind"], "sample_rate": self.rate,
-            "start": self.freq + at[inside[0]] - bw / 2,
-            "stop": self.freq + at[inside[-1]] + bw / 2,
+            "start": self.freq + at[0] - bw / 2, "stop": self.freq + at[-1] + bw / 2,
             "points": len(level), "rbw": 1.5 * bw, "power": clean(power_dbfs(x)),
-            "lost": self.worker.lost, "eye": eye}, level.tobytes() + wave.tobytes())
+            "lost": self.worker.lost, "eye": eye, "points_iq": clean(points),
+            "beside": beside}, level.tobytes() + wave.tobytes())
 
 
-def _strongest(x: np.ndarray, rate: float) -> np.ndarray:
+def _strongest(x: np.ndarray, rate: float, share: float = 0.5, over: float = 2e-4
+               ) -> np.ndarray:
     """The longest stretch in which something is sent."""
     size = np.abs(x)
-    n = max(3, int(rate * 2e-4)) | 1
+    n = max(3, int(rate * over)) | 1
     if len(size) > 4 * n:
         size = np.convolve(size, np.ones(n) / n, "same")
     on = np.flatnonzero(np.diff(np.concatenate(
-        [[0], (size > 0.5 * np.percentile(size, 98)).astype(np.int8), [0]])))
+        [[0], (size > share * np.percentile(size, 98)).astype(np.int8), [0]])))
     if not len(on):
         return x
     starts, ends = on[0::2], on[1::2]

@@ -37,6 +37,13 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 - **Send a recording:** choose the part on a small waterfall, cut out one channel, move it to
   another frequency, set its peak, fade the ends and loop it with a pause. The page says what the
   decoders recognise in it. Files from RTL-SDR, GNU Radio and WAV with I and Q can be brought in.
+- **Modulation quality:** the *Modulation* view shows the constellation of BPSK to 256-QAM with its
+  error (EVM, MER), frequency error and symbol rate. *Adjacent* shows the power that lands in the
+  channels beside it.
+- **Labels:** name parts of a recording. They are SigMF annotations, so other programs read them,
+  and a labelled part can be sent with one choice.
+- **Record when something is sent:** waits on a channel and makes a file for each signal, from a
+  moment before it began.
 - **More to send:** an FM station in stereo with RDS, APRS and LoRa packets, a Bluetooth name, WAV
   files as sound, 17 digital modulations, OFDM, combs, pulses and noise with a notch. Noise,
   frequency error, fading and an interferer can be added to any of them. Sequences and steps, with

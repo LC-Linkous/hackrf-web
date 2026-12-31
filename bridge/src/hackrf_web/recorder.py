@@ -13,6 +13,7 @@ import numpy as np
 from hackrfpy import encode_iq
 from hackrfpy.sigmf import write_sigmf_meta
 
+from . import labels
 from .files import create
 
 
@@ -31,17 +32,23 @@ class Recorder:
         self.path: str = self._fh.name
 
     def write(self, block: np.ndarray) -> None:
+        self.write_codes(encode_iq(block[:max(0, self._limit - self.samples)]), time.time(),
+                         len(block))
+
+    def write_codes(self, codes: Any, when: float, whole: int | None = None) -> None:
+        """int8 as it goes into the file. when: the time its last sample came in."""
+        data = memoryview(codes).cast("B")
         with self._lock:
             if self._fh.closed:
                 return
             if self.start_time is None:             # when this block's first sample came in
-                self.start_time = (datetime.now(timezone.utc)
-                                   - timedelta(seconds=len(block) / self.sample_rate))
-            block = block[:self._limit - self.samples]
-            self._fh.write(encode_iq(block))
+                self.start_time = datetime.fromtimestamp(when, timezone.utc) - timedelta(
+                    seconds=(whole or len(data) // 2) / self.sample_rate)
+            data = data[:2 * max(0, self._limit - self.samples)]
+            self._fh.write(data)
             if not self.samples:                    # now, in case we never get to close it
                 self.write_sidecar()
-            self.samples += len(block)
+            self.samples += len(data) // 2
 
     @property
     def full(self) -> bool:
@@ -58,13 +65,14 @@ class Recorder:
         self.write_sidecar()
 
     def write_sidecar(self, **extra: Any) -> None:
-        s = self.settings
+        s, kept = self.settings, labels.raw(self.path)
         write_sigmf_meta(self.path, s["center"], self.sample_rate, lna=s["lna"], vga=s["vga"],
                          amp=s["amp"], start_time=self.start_time,
                          extra={"hackrf-web:bridge": True,
                                 **({"hackrf:bias_tee": True} if s.get("antenna_power") else {}),
                                 **self.extra,
                                 **{f"hackrf-web:{k}": v for k, v in extra.items()}})
+        labels.put_back(self.path, kept)
 
     def read_sidecar(self) -> Any:
         with open(os.path.splitext(self.path)[0] + ".sigmf-meta", encoding="utf-8") as fh:

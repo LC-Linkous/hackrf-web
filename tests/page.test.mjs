@@ -527,3 +527,10 @@ test('the box over a recording is dragged by its edges, its middle, or drawn ane
   near(drag(box, 'new', at(0.9, 0.8), at(0.6, 0.1)), { l: 0.6, r: 0.9, t: 0.1, b: 0.8 }); near(drag(box, 'move', at(0.3, 0.6), at(1, 0)), { l: 0.8, r: 1, t: 0, b: 0.2 }); near(drag(box, 'lb', at(0.2, 0.7), at(0.1, 0.9)), { l: 0.1, r: 0.4, t: 0.5, b: 0.9 });
   near(drag(box, 'l', at(0.2, 0), at(0.9, 0)), { l: 0.396, r: 0.4, t: 0.5, b: 0.7 }); near(drag(box, 'new', at(0.1, 0.5), at(0.5, 0.6), true), { l: 0.1, r: 0.5, t: 0, b: 1 });
 });
+
+test('ideal points, the parts that labels name, and the box over them', async () => {
+  const { idealPoints } = await js('plot/closer.js'), { boxOf } = await js('ui/txfall.js'), { onReceiver } = await js('ui/txform.js');
+  for (const [m, n] of [['bpsk', 2], ['qpsk', 4], ['pi4dqpsk', 4], ['psk8', 8], ['qam16', 16], ['qam64', 64], ['qam256', 256]]) { const p = idealPoints(m); assert.equal(p.length, n); assert.ok(Math.abs(p.reduce((s, [a, b]) => s + a * a + b * b, 0) / n - 1) < 1e-9, m); assert.equal(new Set(p.map(q => q.map(v => v.toFixed(6)).join())).size, n); }
+  const o = { center: 100e6, sample_rate: 2e6, seconds: 4 }; assert.deepEqual(boxOf({ from: 1, seconds: 2, f_min: 99.5e6, f_max: 100.5e6, label: 'x' }, o), { l: 0.25, r: 0.75, t: 0.25, b: 0.75, name: 'x' }); assert.deepEqual(boxOf({ from: 3, seconds: 9, f_min: null, f_max: null, label: '' }, o), { l: 0.75, r: 1, t: 0, b: 1, name: '' });
+  const says = modulation => onReceiver({ freq: 1e8, params: { signal: { kind: 'digital', modulation, symbol_rate: 1e4, rolloff: 0.2 } } }); assert.match(says('dqpsk'), /as QPSK, roll-off 0\.2/); assert.match(says('qam64'), /as 64-QAM/); assert.match(says('oqpsk'), /no demodulator/);
+});

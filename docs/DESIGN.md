@@ -67,6 +67,9 @@ bridge/                    the Python package (uv sync; not on PyPI)
     details.py             what a file was made with, kept in the file
     runs.py                timed recordings, and one setting in steps
     signals.py             test signals to send, as loops without a seam
+    quality.py             constellation, error vector, and the power beside a channel
+    trigger.py             records only while something is sent
+    labels.py              SigMF annotations in a recording's sidecar
     content.py             signals that say something: an FM station, APRS, LoRa, a Bluetooth name
     sound.py               a WAV file as FM, AM or SSB
     excerpt.py             one channel of a recording, cut out and moved

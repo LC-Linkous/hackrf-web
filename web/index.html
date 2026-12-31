@@ -232,6 +232,7 @@ uv run hackrf-web</pre>
           <div class="fields">
             <div class="field wide" id="txFileField" hidden><label for="txFile">File</label><select id="txFile"></select></div>
             <div class="field wide" id="txSoundField" hidden><label for="txSound">WAV file</label><select id="txSound"></select></div>
+            <div class="field wide" id="txLabelField" hidden><label for="txLabel">Labelled part</label><select id="txLabel"></select></div>
             <div class="fall" id="txFall" hidden></div>
             <p class="hint wide" id="txFallNote" hidden></p>
             <div class="fields wide" id="txCutRow" hidden>
@@ -552,13 +553,16 @@ uv run hackrf-web</pre>
         </div>
       </div>
       <div class="chart-head zoombar" id="zoomBar" hidden>
-        <label data-zoom="channel eye">Channel at <input type="number" id="zoomFreq" min="1" max="6000" step="any" aria-label="Middle of the channel in MHz"> MHz</label>
-        <label data-zoom="channel eye"><select id="zoomWidth" aria-label="Width of the channel"><option value="2500">2.5 kHz</option><option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option><option value="50000">50 kHz</option><option value="100000">100 kHz</option><option value="200000" selected>200 kHz</option><option value="500000">500 kHz</option><option value="1000000">1 MHz</option><option value="2000000">2 MHz</option></select> wide</label>
-        <button type="button" class="btn small" data-zoom="channel eye" id="zoomFollow" title="Goes along with the channel you listen to">The one I hear</button>
+        <label data-zoom="channel eye symbols adjacent">Channel at <input type="number" id="zoomFreq" min="1" max="6000" step="any" aria-label="Middle of the channel in MHz"> MHz</label>
+        <label data-zoom="channel eye symbols adjacent"><select id="zoomWidth" aria-label="Width of the channel"><option value="2500">2.5 kHz</option><option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option><option value="50000">50 kHz</option><option value="100000">100 kHz</option><option value="200000" selected>200 kHz</option><option value="500000">500 kHz</option><option value="1000000">1 MHz</option><option value="2000000">2 MHz</option></select> wide</label>
+        <button type="button" class="btn small" data-zoom="channel eye symbols adjacent" id="zoomFollow" title="Goes along with the channel you listen to">The one I hear</button>
         <label data-zoom="eye">Bits as <select id="zoomKind"><option value="fm">frequency (FSK, GFSK, MSK)</option><option value="am">strength (on and off)</option></select></label>
-        <label data-zoom="eye" title="Empty: found by itself">Symbol rate <input type="number" id="zoomRate" min="0.05" max="10000" step="any" placeholder="auto" aria-label="Symbol rate in thousands a second"> thousand/s</label>
+        <label data-zoom="symbols">Modulation <select id="zoomMod"><option value="bpsk">BPSK, DBPSK</option><option value="qpsk" selected>QPSK, DQPSK</option><option value="pi4dqpsk">π/4-DQPSK</option><option value="psk8">8-PSK</option><option value="qam16">16-QAM</option><option value="qam64">64-QAM</option><option value="qam256">256-QAM</option></select></label>
+        <label data-zoom="symbols" title="Of the transmitter's pulse filter (root raised cosine). It has to be the same here">Roll-off <input type="number" id="zoomRoll" value="0.35" min="0.05" max="1" step="any"></label>
+        <label data-zoom="adjacent" title="From the middle of one channel to the middle of the next">Channels every <input type="number" id="zoomSpacing" min="1" max="20000" step="any"> kHz</label>
+        <label data-zoom="eye symbols" title="Empty: found by itself">Symbol rate <input type="number" id="zoomRate" min="0.05" max="10000" step="any" placeholder="auto" aria-label="Symbol rate in thousands a second"> thousand/s</label>
         <label data-zoom="sound">Sound of the last <select id="soundSecs"><option value="0.005">5 ms</option><option value="0.02" selected>20 ms</option><option value="0.1">100 ms</option><option value="1">1 s</option><option value="10">10 s</option></select></label>
-        <span class="suffix" id="zoomAbout" data-zoom="channel"></span>
+        <span class="suffix" id="zoomAbout" data-zoom="channel symbols adjacent"></span>
       </div>
       <div class="panes" id="panes"></div>
       <!-- the Packets tab: ui/explorer.js -->
@@ -711,6 +715,22 @@ uv run hackrf-web</pre>
               <p class="hint">Every sample, as SigMF. The bridge writes the file on this computer while it records, so it is safe even if you never press Download.</p>
               <dl class="kv"><dt>File</dt><dd id="recPath">—</dd><dt>Written</dt><dd id="recBytes">—</dd></dl>
             </section>
+            <section id="trigBox" hidden>
+              <span class="label group">Record when something is sent</span>
+              <p class="hint">Waits on one channel while IQ runs, and records only while it is stronger than the noise, from a moment before it began. A file for each time.</p>
+              <div class="impgrid" id="trigFields">
+                <div class="field"><label for="trigFreq">Channel (MHz)</label><input type="number" id="trigFreq" min="1" max="6000" step="any"></div>
+                <div class="field"><label for="trigWidth">Its width (kHz)</label><input type="number" id="trigWidth" value="25" min="1" max="10000" step="any"></div>
+                <div class="field"><label for="trigAbove">Above the noise (dB)</label><input type="number" id="trigAbove" value="10" min="3" max="60" step="any"></div>
+                <div class="field"><label for="trigCount">Files, at most</label><input type="number" id="trigCount" value="20" min="1" max="1000" step="1"></div>
+                <div class="field"><label for="trigBefore">Before it (s)</label><input type="number" id="trigBefore" value="0.2" min="0" max="2" step="any"></div>
+                <div class="field"><label for="trigAfter">After it (s)</label><input type="number" id="trigAfter" value="0.5" min="0" max="30" step="any" title="A pause shorter than this does not end the file"></div>
+                <div class="field"><label for="trigMost">Each at most (s)</label><input type="number" id="trigMost" value="30" min="0.1" max="600" step="any"></div>
+                <div class="field"><label for="trigWithin">Wait at most (min)</label><input type="number" id="trigWithin" value="60" min="0.1" max="1440" step="any"></div>
+              </div>
+              <button type="button" class="btn small" id="trigGo">Wait for a signal</button>
+              <p class="hint" id="trigText" role="status"></p>
+            </section>
             <section>
               <span class="label group">Recorded while scanning</span>
               <p class="hint">The frames shown on this page, kept in this tab until you download them. <span id="recSweeps">0</span> frames, <span id="recSize">0 kB</span>.</p>
@@ -860,6 +880,21 @@ uv run hackrf-web</pre>
   </div>
   <p class="hint err" id="limSaid" role="status"></p>
   <div class="tools"><button type="button" class="btn primary" id="limSave">Save limits</button><button type="button" class="btn" data-close>Cancel</button></div>
+</dialog>
+<dialog id="labels" aria-labelledby="labTitle">
+  <h3 id="labTitle"></h3>
+  <p class="hint">Written into the recording's own SigMF file, where other programs find them, too. Drag over the part you mean.</p>
+  <div class="fall" id="labFall" hidden></div>
+  <form class="fields" id="labForm">
+    <div class="field"><label for="labName">Label</label><input type="text" id="labName" maxlength="60" autocomplete="off"></div>
+    <div class="field"><label for="labNote">Note</label><input type="text" id="labNote" maxlength="1000" autocomplete="off"></div>
+    <label class="row check"><input type="checkbox" id="labWhole"> <span>All frequencies</span></label>
+    <button type="submit" class="btn" id="labAdd">Add label</button>
+  </form>
+  <p class="hint" id="labPart"></p>
+  <ul class="seq" id="labList"></ul>
+  <p class="hint err" id="labSaid" role="status"></p>
+  <div class="tools"><button type="button" class="btn" data-close>Close</button></div>
 </dialog>
 <dialog id="script" aria-labelledby="scriptName">
   <h3 id="scriptName"></h3>
