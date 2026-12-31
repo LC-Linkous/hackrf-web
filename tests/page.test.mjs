@@ -93,6 +93,10 @@ test('nothing from outside goes in as HTML', () => {
 test('page and bridge carry the same version', () => {
   const page = /APP_VERSION = '([^']+)'/.exec(root('web/js/app/state.js'))[1], bridge = /^version = "([^"]+)"/m.exec(root('bridge/pyproject.toml'))[1];
   assert.equal(page, bridge);
+  // Every other place that names it, or a release goes out with an old number
+  const v = page.replaceAll('.', '\\.'); assert.match(root('bridge/uv.lock'), new RegExp(`name = "hackrf-web"\r?\nversion = "${v}"`));
+  assert.match(root('README.md'), new RegExp(`hackrf-web bridge ${v} `)); assert.match(root('PROTOCOL.md'), new RegExp(`hackrf-web ${v}\\. `)); assert.match(root('PROTOCOL.md'), new RegExp(`"version": "${v}"`));
+  if (!page.includes('dev')) assert.match(root('CHANGELOG.md'), new RegExp(`^## v${v} — \\d{4}-\\d\\d-\\d\\d\r?$`, 'm'));
 });
 
 test('a downloaded recording is a tar any SigMF reader can open', async () => {
@@ -556,8 +560,8 @@ test('a fact is found under its own name, also where the page has a name like it
 
 test('a script asks for the release it was made with', async () => {
   const { script } = await js('ui/pyscript.js'), job = { kind: 'monitor', decode: 'ble', center: 2426e6, sample_rate: 4e6, lna: 0, vga: 0, amp: false, seconds: 5 };
-  assert.match(script(job, { made: '0.3.0 on 2026-01-01' }).text, /hackrf-web @ git\+https:\/\/github.com\/LC-Linkous\/hackrf-web@v0\.3\.0#subdirectory=bridge/);
-  assert.match(script(job, { made: '0.3.0.dev0 on 2026-01-01' }).text, /hackrf-web#subdirectory=bridge/);
+  assert.match(script(job, { made: '1.0.0 on 2026-01-01' }).text, /hackrf-web @ git\+https:\/\/github.com\/LC-Linkous\/hackrf-web@v1\.0\.0#subdirectory=bridge/);
+  assert.match(script(job, { made: '1.1.0.dev0 on 2026-01-01' }).text, /hackrf-web#subdirectory=bridge/);
 });
 
 test('the symbol rate that is asked for is the one that is sent', async () => {

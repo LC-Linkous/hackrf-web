@@ -3,7 +3,7 @@
 import { buildLut, buildPixels } from '../plot/palettes.js';
 import { settings } from '../ui/settings.js';
 
-export const APP_VERSION = '0.3.0.dev0';      // the same as bridge/pyproject.toml
+export const APP_VERSION = '1.0.0';      // the same as bridge/pyproject.toml
 export const $ = id => document.getElementById(id);
 export const state = {
   rf: null, demo: false, connecting: null,

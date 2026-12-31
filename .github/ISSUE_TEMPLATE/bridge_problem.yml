@@ -21,7 +21,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      placeholder: "hackrf-web 0.3.0 · hackrfpy 1.4.0 · hackrf-tools 2024.02.1 · Windows 11 · Chrome 130"
+      placeholder: "hackrf-web 1.0.0 · hackrfpy 1.4.0 · hackrf-tools 2024.02.1 · Windows 11 · Chrome 130"
     validations:
       required: true
   - type: dropdown

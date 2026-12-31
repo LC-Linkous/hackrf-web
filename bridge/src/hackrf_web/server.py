@@ -260,7 +260,7 @@ class Bridge:
         c = Client(ws)
         c.send(_dumps({"event": "hello", "data": {
             **self._about(), "tx_max_seconds": self.limits.max_seconds,
-            "page_version_expected": "0.3"}}))
+            "page_version_expected": ".".join(__version__.split(".")[:2])}}))
         c.send(_dumps({"event": "session", "data": {
             "state": self.sm.state, "mode": self.sm.mode, "settings": self.sm.settings}}))
         self.clients.add(c)

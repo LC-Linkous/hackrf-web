@@ -2,7 +2,7 @@
 
 The contract between the page (`web/js/device/`) and the bridge (`bridge/`).
 Everything down to [Planned](#planned) exists and works as written in
-hackrf-web 0.3.0.dev0. `hello.protocol` is 1; `hello.features` says what the
+hackrf-web 1.0.0. `hello.protocol` is 1; `hello.features` says what the
 bridge at the other end can do.
 
 The bridge is a small Python program on the computer the HackRF is plugged
@@ -524,7 +524,7 @@ were killed.
 
 ```jsonc
 // hello
-{ "version": "0.3.0.dev0", "protocol": 1, "page_version_expected": "0.3",
+{ "version": "1.0.0", "protocol": 1, "page_version_expected": "1.0",
   "source": "hackrf",      // "stub" for the simulated board of --fake, "replay" for --replay
   "replay": null,          // with --replay: { name, center, sample_rate, seconds }
   "features": ["iq", "dc", "health", "audio", "scan", "scan_list", "monitor", "resume", "play",

@@ -1,8 +1,12 @@
 # hackrf-web
 
-A bench page for the HackRF One, in your browser: live spectrum and waterfall up to 6 GHz,
-FM, AM and sideband sound, decoders from Bluetooth to weather balloons, IQ recording, and
-test signals to send, which stay locked until you enable them.
+**Everyday SDR tools for a HackRF One, collected in one place and ready to go (yes, on Windows too).**
+
+A small Python program on your computer, the **bridge**, runs the board, and you use it from a
+page in your browser: live spectrum and waterfall up to 6 GHz, FM, AM and sideband sound,
+decoders from Bluetooth to weather balloons, IQ recording, and test signals to send, which stay
+locked until you enable them.
+
 
 <p align="center"><img src="web/media/screenshot.png" alt="hackrf-web playing a real HackRF recording of the FM band: spectrum above waterfall, the card with the Scan, IQ, Listen and Monitor tabs below them, and the list of signals that stand out at the bottom" width="900"></p>
 
@@ -233,7 +237,7 @@ the right end of those tabs. Frequency, gains and signal level are on the left. 
 **No browser opened, or you closed the tab?** The terminal shows how to get back:
 
 ```
-hackrf-web bridge 0.3.0.dev0  ws://127.0.0.1:8765/  token kT3…
+hackrf-web bridge 1.0.0  ws://127.0.0.1:8765/  token kT3…
   device: HackRF, through hackrf-tools   transmit: locked (enable it on the page)   recordings: …
   page:   http://127.0.0.1:8765/#bridge=127.0.0.1:8765&token=kT3…
 ```
@@ -315,7 +319,7 @@ there on purpose: the token, which is new at each start, and `--allow-tx`.
 
 ## Status
 
-This is version 0.3 in progress. Scanning, IQ mode, listening (FM stereo and station
+This is version 1.0. Scanning, IQ mode, listening (FM stereo and station
 names, too), auto gain, a short test tone and unplugging the board have been tried on a real HackRF
 One (firmware 2024.02.1, Windows). So far tested only with simulated hardware and other people's
 recordings: the monitor with its decoders, recording and replay, single sideband, runs, antenna

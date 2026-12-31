@@ -308,7 +308,7 @@ with `--replay` and `--fake`. Run it again when the frames change.
 
 ## What comes next
 
-**Before 0.3.0 is tagged,** on a real board: the README says what has been tried. Of the rest, two
+**Before a release is tagged,** on a real board: the README says what has been tried. Of the rest, two
 matter most. With a meter and nothing connected, that antenna power is there while the board
 receives and gone after each way of stopping. And on a second receiver, into a dummy load at low
 power, that each way of stopping a transmission ends it.

@@ -1,8 +1,8 @@
 [project]
 name = "hackrf-web"
-# 0.3.0 is the rebuild on hackrfpy + sdr_dsp (docs/DESIGN.md). The .dev0
-# suffix stays until the tag so a dev bridge is never mistaken for a release.
-version = "0.3.0.dev0"
+# Between releases it is the next one with .dev0, so that a dev bridge is never mistaken
+# for a release. The page has the same (web/js/app/state.js); CONTRIBUTING.md has the steps.
+version = "1.0.0"
 description = "Local bridge for hackrf-web: drives a HackRF One through hackrfpy and serves spectrum frames to the browser page over a loopback WebSocket."
 readme = "README.md"
 requires-python = ">=3.11"

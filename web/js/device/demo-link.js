@@ -12,7 +12,7 @@ const FILES = { iq: 'demo/iq_fm98.bin', sweepFm: 'demo/sweep_fm.bin', sweepWide:
 export class DemoLink {
   constructor() {
     this.onEvent = null; this.onFrame = null; this.onTx = null; this.onRx = null; this.onClose = null;
-    this.hello = { version: 'demo', allow_tx: false, tx_unlock: false, fake: true, tx_max_seconds: 0, features: ['iq', 'sweep', 'health'], page_version_expected: '0.3' };
+    this.hello = { version: 'demo', allow_tx: false, tx_unlock: false, fake: true, tx_max_seconds: 0, features: ['iq', 'sweep', 'health'] };
     this.state = 'idle'; this.mode = null; this.settings = {}; this.timer = null; this.seq = 0; this.rec = null; this.cache = {};
     this.addr = 'demo';
   }

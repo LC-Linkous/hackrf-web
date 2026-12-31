@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.3.0, not released yet
+## v1.0.0 — 2026-12-31
+
+It was called 0.3.0 while it was being made, so files from that time say 0.3.0.dev0.
 
 Rebuilt on two libraries: [hackrfpy](https://github.com/LC-Linkous/hackRF_python) runs the
 board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of the signal math.

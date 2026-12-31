@@ -82,7 +82,7 @@ wheels = [
 
 [[package]]
 name = "hackrf-web"
-version = "0.3.0.dev0"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "hackrfpy" },

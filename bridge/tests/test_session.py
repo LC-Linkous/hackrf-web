@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -33,6 +34,7 @@ def test_hello_reports_versions(bridge: RunningBridge) -> None:
     assert hello["event"] == "hello"
     d = hello["data"]
     assert d["version"] == hackrf_web.__version__
+    assert d["version"].startswith(d["page_version_expected"] + ".")
     assert d["protocol"] == hackrf_web.PROTOCOL_VERSION
     assert d["fake"] is True and d["source"] == "stub" and d["allow_tx"] is False
     assert session == {"event": "session",
@@ -41,7 +43,7 @@ def test_hello_reports_versions(bridge: RunningBridge) -> None:
 
 def test_version_comes_from_package_metadata() -> None:
     # Not the "0.0.0+unknown" fallback: the bridge is installed (uv sync).
-    assert hackrf_web.__version__.startswith("0.3.0")
+    assert re.fullmatch(r"\d+\.\d+\.\d+(\.dev\d+)?", hackrf_web.__version__)
 
 
 def test_bad_token_is_refused(bridge: RunningBridge) -> None:
