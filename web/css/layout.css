@@ -187,8 +187,6 @@ pre.code { margin: 0 0 12px; padding: 10px 14px; font-family: var(--mono); font-
 
 .prefs input[type=range] { accent-color: var(--accent); } .prefs code { white-space: nowrap; }
 .prefs .card .two-col .field { margin: 0; } .prefs ul.reclist { padding: 0; }
-.tx .side { display: grid; gap: 16px; }
-@media (max-width: 1080px) { .tx .side { display: contents; } .tx > * , .tx .side > * { order: 3; } .tx #txGate { order: 0; } .tx #txForm { order: 1; } .tx #txPreview { order: 2; } }
 #runs .cards { max-width: none; } #runs .card.wide { grid-column: 1 / -1; } #runs progress { width: 100%; accent-color: var(--accent); } .prefs .card .tools { margin-top: 14px; } .prefs .card .tools + .hint { margin-top: 10px; } #stepTable th { white-space: normal; vertical-align: bottom; } .scroll-table { max-height: 300px; overflow: auto; } #runs td.bad { color: var(--err); }
 .pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; } .pair span { min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); }
 :is(#transmit, #runs) .chart-wrap { height: 210px; margin-top: 10px; } :is(#transmit, #runs) canvas { width: 100%; height: 100%; display: block; }

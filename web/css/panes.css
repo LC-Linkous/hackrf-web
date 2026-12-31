@@ -29,7 +29,6 @@
 .chart-wrap[data-view="iqtime"] canvas, .chart-wrap[data-view="constellation"] canvas { cursor: default; }
 .zoombar { gap: 6px 14px; font-size: .88rem; color: var(--ink-2); } .zoombar label { display: inline-flex; align-items: center; gap: 6px; } .zoombar :is(input, select) { padding: 3px 6px; font-size: .88rem; } #zoomFreq { width: 104px; } #zoomRate { width: 74px; } .zoombar [hidden] { display: none; }
 .maintabs .btn.on::after { background: var(--err); } .maintabs #runsTab.on::after { background: var(--ok); }
-.tx-warning { border: 1px solid var(--warn); border-radius: var(--radius); padding: 8px 10px; color: var(--warn); font-size: .85rem; margin: 8px 0; }
 /* recording, in the top bar */
 .recbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .recstatus { font-family: var(--mono); font-size: .82rem; color: var(--ink-2); max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

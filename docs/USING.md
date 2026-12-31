@@ -301,27 +301,45 @@ To repeat a run, choose one of its files under *Settings from a file…* on the 
 
 ## Transmit
 
-Everything about it is on the *Transmit* tab. It is locked until you tick *Enable transmit*. That
-counts for the one page you tick it on, and ends when you untick it, disconnect or close the page.
+Off until you tick *Enable transmit*. That counts for the one page you tick it on, and ends when you
+untick it, disconnect or close the page.
 
-- **Signals** — a steady tone, two tones, a sweep, noise, AM and FM with a tone, digital
-    signals with known bits (OOK, FSK, GFSK, MSK, BPSK, QPSK, 16-QAM), Morse, or a recording.
-    With the patterns prbs9 and prbs15 a receiver can count its bit errors. *Beside the centre*
-    moves the signal away from the spike that every HackRF sends in the middle.
-- **A recording** — any from the recordings folder, or a part of it. *Take out the spike in its
-    centre* is on, because the receiver's own would be sent, too. It is sent as it was recorded:
-    with all that was in the span, and any clipping.
-- **Preview** — shows the spectrum, the first samples, how wide it is and how much of the
-    range it uses. Nothing goes on air. What you see is exactly what is sent afterwards.
-- **Sending** — *Transmit…* asks once more, with frequency, width, time and gain. It goes over
-    and over until the time is up, or *Only once*. While it is on, *ON AIR · Stop* is in the top
-    bar, whatever you look at. It also ends when you untick the box, close the page or end the bridge.
-- **Limits** — which frequencies, how much gain, whether the amplifier, and how long. The bridge
-    checks them, for every page. Lines in `bridge/.env` do the same, and no page can go beyond
-    those: useful for a lab that several people use. Frequencies of aircraft, distress calls and
-    satellite navigation are always refused.
+- **Receiving** — the board does one or the other. *Stop receiving* is under the tick, and *Resume*
+    starts the same scan, IQ, listening or monitoring again afterwards.
+- **Antenna port** — a load, a cable or an antenna. For a cable, type the attenuation and compare what
+    arrives with what the receiver stands: a HackRF One sends up to 15 dBm, depending on the
+    frequency, and its input is rated for -5 dBm. So 20 dB of attenuation is the least between two of
+    them, and 30 dB leaves some margin. The page can't measure any of this.
+- **Signals** — each has a line on what it measures, and *On the receiver* says what to expect there:
+    - *Carrier*: frequency offset, level, the loss of a cable.
+    - *Narrow FM* and *AM*, with a steady tone: a receiver's audio, squelch and gain control.
+    - *GFSK, PRBS9*: a known bit sequence, to count bit errors.
+    - *Sweep*: from start to stop, up to 16 MHz, for the response of a filter, cable, amplifier or
+        antenna. Type both ends, or drag them. The receiver needs *Max hold*.
+    - *Two tones*: whether an amplifier is linear.
+    - *Morse*: station identification.
+    - *Recording*: any from the recordings folder, or a part of it, with everything that was in the
+        span. *Remove the centre spike* is on, because the receiver's own would be sent, too.
+    - *Custom*: OOK, FSK, GFSK, MSK, BPSK, QPSK, 16-QAM, noise, FM and AM with all parameters.
+- **More settings** — the sample rate is chosen to fit. *Offset* moves the signal away from the
+    carrier that every HackRF leaks at the frequency it is tuned to. *Pause* is silence between
+    repeats.
+- **Output** — what would go out: its spectrum, range, width, band and level, and whether the limits
+    allow it. It is made anew each time you change something, and nothing goes on air for that. What
+    it shows is exactly what is sent.
+- **Transmit** — starts at once, for the time on the button, or once. *Stop* takes the button's place,
+    and *ON AIR · Stop* is in the top bar whatever you look at. It also ends when you untick the
+    box, close the page or end the bridge.
+- **Limits** — *Edit* chooses the bands, the highest gain, whether the amplifier may be used, and the
+    longest time. The bridge checks them, for every page. Lines in `bridge/.env` do the same, and no
+    page can go beyond those: useful for a lab that several people use. Frequencies of aircraft,
+    distress calls and satellite navigation are always refused, also if only the leaked carrier would
+    be there.
 - **The log** — `transmit-log.csv` in the recordings folder has every transmission: when, where,
     what, how strong, how long and how it ended.
+
+HackRF One has not been tested for compliance with transmission rules. On an antenna, operating it
+legally is up to you: the band, the power and the licence.
 
 `--allow-tx` starts the bridge with transmit enabled; `--no-tx` makes it impossible. It is not
 available on macOS, where nothing would end a transmission if the bridge were killed.

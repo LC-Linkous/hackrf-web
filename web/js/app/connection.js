@@ -3,11 +3,11 @@
 import { BridgeLink, isLoopback } from '../device/bridge-link.js';
 import { DemoLink } from '../device/demo-link.js';
 import { HackRF, frameToSweep } from '../device/hackrf.js';
-import { fmtHz, fmtHzExact } from '../sa.js';
+import { fmtHz } from '../sa.js';
 import { download, stamp } from '../ui/export.js';
 import { save as saveSettings, settings } from '../ui/settings.js';
 import { inDbm } from '../ui/level.js';
-import { limitsChanged, loadTransmit, showSent } from './transmit.js';
+import { limitsChanged, loadTransmit, showSent, txBegan, txEnded, txLeft } from './transmit.js';
 import { refreshFlow, refreshHealth } from './cards.js';
 import { soundFrame, zoomFrame } from './closer.js';
 import { lossOf, refreshListen, scanMoved } from './listening.js';
@@ -95,7 +95,7 @@ export async function disconnect(lost) {
   rf.link.close(); state.leaving = false; $('connectBtn').disabled = false; state.demo = false; state.hello = null; state.connected = null; state.mine = false; state.health = state.gainTry = null; state.gainNote = '';
   stopRound(); player.stop(); state.scan = null; state.monitor = { on: false }; state.audio = { on: false }; state.listening = state.heard = false; state.hearing = null;
   state.session = { state: 'idle', mode: null, settings: {} }; if (running()) state.run = { ...state.run, on: false, ended: 'this page is not connected any more. If the bridge is still there it goes on: connect again to see' }; runChanged(state.run || { on: false });
-  stopFrames(); refreshIqRec({ active: false }); if (state.saved?.kind === 'iq') state.saved = null; $('txStatus').textContent = lost && $('txStatus').textContent ? 'connection lost: the bridge stops a tone when its page goes' : '';
+  stopFrames(); refreshIqRec({ active: false }); if (state.saved?.kind === 'iq') state.saved = null; txEnded('');
   if (wasDemo) { clearTrace(); state.markers = []; renderMarkers(); }
   state.live = null; loadRecordings(); loadTransmit();
   state.welcome = !state.sweep;                              // keep the last trace: it may not be exported yet
@@ -129,10 +129,11 @@ function onEvent(name, data) {
       state.mine = false; stopFrames();
       if (data.reason) con.dim(`session idle (${data.reason})`);
       if (state.live && !state.busy) backToLive();
-      if (was === 'tx') $('txStatus').textContent = data.reason && data.reason !== 'stopped' ? `Transmit failed: ${data.reason}` : 'transmit ended';
+      if (was === 'tx') txEnded(data.reason);
     } else {
       if (data.state !== was && data.state !== 'tx') clearTrace();
       if (data.state !== 'tx' && !state.busy && !running()) joinSession();     // started from another tab
+      if (data.state === 'tx' && was !== 'tx') txBegan(state.session.settings);
       clearFault();
     }
     refreshSessionUi(); buildLegend(); chart.dirty = true;
@@ -153,7 +154,7 @@ function onEvent(name, data) {
   else if (name === 'run') runChanged(data);
   else if (name === 'tx_log') showSent(data);
   else if (name === 'tx_limits') limitsChanged(data);
-  else if (name === 'tx' && data.on) { $('txStatus').textContent = `ON AIR — ${fmtHzExact(data.freq)} · ${data.seconds_left} s left`; }
+  else if (name === 'tx' && data.on) txLeft(data);
 }
 function onFrame(fr) {
   if (settings.rawFrames) con.dim(`frame ${fr.kind} #${fr.seq} ${fr.kind === 'spectrum' ? `${fr.points} pts ${fmtHz(fr.start)}–${fmtHz(fr.stop)}` : `${fr.count} samples`}`);

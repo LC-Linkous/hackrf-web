@@ -314,15 +314,23 @@ test('what a file was made with can be read back from it', async () => {
 });
 
 test('what is typed on the Transmit tab becomes what the bridge asks for', async () => {
-  const { SIGNALS, toParams, parseRanges, rangesText, forbidden, describe } = await js('ui/txform.js'), usual = k => Object.fromEntries(SIGNALS[k].fields.map(f => [f[0], String(f[3])])), common = { once: false, pause: 0, amplitude: 64, sample_rate: 2e6, offset: 0 };
-  assert.deepEqual(toParams('fm', usual('fm'), common), { signal: { kind: 'fm', tone: 1000, deviation: 5000, sample_rate: 2e6 }, amplitude: 64, once: false });
-  assert.equal(toParams('chirp', usual('chirp'), common).signal.period, 0.01); assert.ok(!('deviation' in toParams('digital', { ...usual('digital'), modulation: 'bpsk' }, common).signal));
-  assert.deepEqual(toParams('file', { from: '1.5', seconds: '2' }, { ...common, file: 'a.iq', remove_dc: true, once: true, pause: 3 }), { file: 'a.iq', from: 1.5, seconds: 2, remove_dc: true, once: true });
-  assert.throws(() => toParams('fm', { tone: 'x', deviation: '5' }, common), /Tone/); assert.throws(() => toParams('file', usual('file'), common), /recording/); assert.throws(() => toParams('morse', { text: ' ', wpm: '15' }, common), /Text/);
-  assert.deepEqual(parseRanges('433.05-434.79, 902 to 928 MHz,'), [[433050000, 434790000], [902e6, 928e6]]); assert.equal(rangesText(parseRanges('433.05-434.79,902-928')), '433.05-434.79, 902-928'); assert.throws(() => parseRanges('928-902'));
-  const l = { ranges: [[902e6, 928e6]], bridge: { ranges: [] }, protected: [[1559e6, 1610e6, 'GPS']] };
+  const { SIGNALS, fieldsOf, plan, numbers, span, onReceiver, rangesText, forbidden, tooMuch, mostOut } = await js('ui/txform.js'), usual = k => Object.fromEntries(SIGNALS[k].fields.map(f => [f[0], String(f[3])])), common = { freq: 433.92e6, once: false, pause: 0, amplitude: 64, sample_rate: 0, offset: 0 };
+  assert.deepEqual(plan('fm', usual('fm'), common), { freq: 433.92e6, params: { signal: { kind: 'fm', tone: 1000, deviation: 2500, sample_rate: 2e6 }, amplitude: 64, once: false } }); assert.deepEqual(plan('tone', {}, common), { freq: 433.92e6, params: null });
+  // a sweep: from here to there, and the lowest sample rate that holds it
+  const sweep = (start, stop, more) => plan('chirp', { start, stop, period: '10' }, { ...common, ...more }), s = sweep('430', '440'); assert.equal(s.freq, 435e6); assert.deepEqual(s.params.signal, { kind: 'chirp', period: 0.01, width: 10e6, sample_rate: 20e6 });
+  assert.equal(sweep('430', '431').params.signal.sample_rate, 2e6); assert.equal(sweep('430', '431', { offset: 5e5 }).params.signal.offset, undefined); assert.deepEqual(span(s, null), [430e6, 440e6]);
+  assert.throws(() => sweep('440', '430'), /below/); assert.throws(() => sweep('430', '447'), /16 MHz/); assert.throws(() => sweep('430', '440', { sample_rate: 8e6 }), /too wide/); assert.throws(() => sweep('0', '5'), /Start/);
+  // every tile gives something the bridge knows, and only the fields that count
+  for (const k of Object.keys(SIGNALS)) { const p = plan(k, usual(k), { ...common, file: 'a.iq' }); assert.ok(onReceiver(p).length > 20 && !/NaN|undefined/.test(onReceiver(p)), k); assert.ok(!numbers(p, null, { txvga: 0, amp: false, amplitude: 64 }).flat().join().includes('NaN'), k); }
+  assert.equal(plan('digital', usual('digital'), common).params.signal.modulation, 'gfsk');
+  for (const m of ['ook', 'fsk', 'gfsk', 'msk', 'bpsk', 'qpsk', 'qam16', 'noise', 'fm', 'am']) { const { signal } = plan('custom', { ...usual('custom'), modulation: m }, common).params; assert.equal(signal.kind, ['noise', 'fm', 'am'].includes(m) ? m : 'digital'); assert.equal('deviation' in signal, ['fsk', 'gfsk', 'fm'].includes(m), m); assert.equal('pattern' in signal, signal.kind === 'digital'); assert.equal('modulation' in signal, signal.kind === 'digital'); }
+  assert.deepEqual(fieldsOf('custom', 'noise').map(f => f[0]), ['modulation', 'width']); assert.throws(() => plan('custom', { ...usual('custom'), symbol_rate: '5000', modulation: 'fsk', deviation: '7000' }, common), /too wide/); assert.throws(() => plan('fm', usual('fm'), { ...common, offset: 9e5, sample_rate: 2e6 }), /offset/);
+  assert.deepEqual(plan('file', { from: '1.5', seconds: '2' }, { ...common, file: 'a.iq', remove_dc: true, once: true, pause: 3 }).params, { file: 'a.iq', from: 1.5, seconds: 2, remove_dc: true, once: true });
+  assert.throws(() => plan('fm', { tone: 'x', deviation: '5' }, common), /Tone/); assert.throws(() => plan('file', usual('file'), common), /recording/); assert.throws(() => plan('morse', { text: ' ', wpm: '15' }, common), /Text/); assert.throws(() => plan('tone', {}, { ...common, freq: NaN }), /Frequency/);
+  assert.match(onReceiver(plan('am', usual('am'), common)), /12 dB lower/); assert.equal(mostOut(433e6) - 30, -15); assert.equal(rangesText([[433.05e6, 434.79e6], [902e6, 928e6]]), '433.05-434.79, 902-928');
+  const l = { ranges: [[902e6, 928e6]], max_txvga: 20, amp: false, max_seconds: 30, bridge: { ranges: [], max_txvga: 47, amp: true, max_seconds: 10 }, protected: [[1559e6, 1610e6, 'GPS']] };
   assert.equal(forbidden(l, 914e6, 915e6), ''); assert.match(forbidden(l, 927.9e6, 928.1e6), /902-928/); assert.match(forbidden({ ...l, ranges: [] }, 1575e6, 1576e6), /GPS/); assert.equal(forbidden(null, 1, 2), '');
-  assert.match(describe({ occupied: 15e3, from: -7500, to: 7500, seconds: 0.1, once: false, pause: 0, peak: 64, mean_dbfs: -9, clipped: 0, made: {} }, 433.92e6), /433.9125 MHz to 433.9275 MHz/);
+  assert.equal(tooMuch(l, { txvga: 20, amp: false, seconds: 10 }), ''); assert.match(tooMuch(l, { txvga: 21, amp: false, seconds: 1 }), /20 dB/); assert.match(tooMuch(l, { txvga: 0, amp: true, seconds: 1 }), /amplifier/); assert.match(tooMuch(l, { txvga: 0, amp: false, seconds: 11 }), /10 s/);
 });
 
 test('levels in dBm follow the gain', async () => {

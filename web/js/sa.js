@@ -101,3 +101,7 @@ export function bandwidth3dB(f, dbm, i) {
   const edge = (j, k) => f[j] + (target - dbm[j]) / (dbm[k] - dbm[j]) * (f[k] - f[j]);
   return edge(hi - 1, hi) - edge(lo + 1, lo);
 }
+/** A ratio of voltages in dB. */
+export const ratioDb = r => 20 * Math.log10(r);
+/** Where f is between lo and hi on a logarithmic scale, 0 to 1. */
+export const logPlace = (f, lo, hi) => Math.log10(f / lo) / Math.log10(hi / lo);

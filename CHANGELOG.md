@@ -48,9 +48,10 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 - **Runs:** the same recording several times on a schedule; or one setting (frequency, gain,
   sample rate, filter) in steps, with signal, noise and their distance at each. The bridge does
   them without a page. Two files can be compared: their traces, and which settings differ.
-- **Transmit:** besides the tone, test signals (two tones, sweep, noise, AM, FM, digital with
-  known bits, Morse) and recordings, with a preview of exactly what will be sent. Limits for
-  frequency, gain and time that the bridge checks, protected frequencies, and a log.
+- **Transmit:** besides the tone, test signals (two tones, sweeps from start to stop, noise, AM,
+  FM, digital with known bits, Morse) and recordings. Each says what it measures and what a
+  receiver should show, and the page shows exactly what will go out. The level at the end of a
+  cable, limits for bands, gain and time that the bridge checks, protected frequencies, and a log.
 - **The page:** one card with a tab for each job and a named row for each group of
   settings, small cards for frequency, gain, level and reception that are always in view (or
   hidden), 21 band presets, names of bands over the spectrum, plots as large as you like, a waterfall that goes back up to an hour, light and
