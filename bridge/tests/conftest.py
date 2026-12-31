@@ -135,7 +135,10 @@ class RunningBridge:
         return f"ws://127.0.0.1:{self.bridge.port}/?token={TOKEN}"
 
     def connect(self) -> Client:
-        ws = self._stack.enter_context(connect(self.url, max_size=2 ** 24, open_timeout=5))
+        # A long queue: a client that is full stops reading, and then closing it takes 10 s, or
+        # with websockets 14.0 never ends
+        ws = self._stack.enter_context(connect(self.url, max_size=2 ** 24, max_queue=2 ** 20,
+                                               open_timeout=5))
         c = Client(ws)
         # The bridge greets with hello then the current session state.
         c.hello = c.wait_event(lambda e: e["event"] == "hello")["data"]
