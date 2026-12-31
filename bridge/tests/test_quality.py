@@ -323,3 +323,57 @@ def test_the_session_ends_and_what_was_recorded_is_kept(bridge: RunningBridge) -
     assert "problem" not in r and r["labels"] == 1
     c.result("session.start", IQ)
     assert c.result("trigger.status") == {"on": False}
+
+
+@pytest.mark.parametrize("sent, looked", [
+    ("qpsk", "pi4dqpsk"), ("pi4dqpsk", "qpsk"), ("bpsk", "pi4dqpsk"), ("pi4dqpsk", "bpsk"),
+    ("qpsk", "qam64"), ("qpsk", "qam256")])
+def test_another_modulation_does_not_pass(sent: str, looked: str) -> None:
+    x, rate, symbols = received(sent, 30, cfo=300)
+    for many in (400, 1000, 6000):
+        q = constellation(x[:int(many * rate / symbols)], rate, looked, symbols, 0.35)
+        assert q is not None and not q["locked"], (many, q["offset"], q["evm"])
+        q = constellation(x[:int(many * rate / symbols)], rate, sent, symbols, 0.35)
+        assert q is not None and q["locked"], (many, q["offset"], q["evm"])
+
+
+@pytest.mark.parametrize("modulation", MODULATIONS)
+def test_a_carrier_has_no_symbols(modulation: str) -> None:
+    n = np.arange(60000)
+    x = np.exp(2j * np.pi * 0.01 * n) * (1 + 0.5 * np.sin(n / 200)) + noise(len(n), 1e-5)
+    q = constellation(x.astype(np.complex64), 8e5, modulation, 2e4, 0.35)
+    assert q is None or not q["locked"]
+
+
+def test_eight_phases_in_few_symbols_do_not_slip() -> None:
+    x, rate, symbols = received("psk8", 25, cfo=2000)
+    size = int(150 * rate / symbols)
+    for k in range(40):
+        q = constellation(x[k * size:(k + 1) * size], rate, "psk8", symbols, 0.35)
+        assert q is None or not q["locked"] or abs(q["offset"] - 2000) < 1000, (k, q["offset"])
+
+
+def test_channel_power_leaves_the_neighbour_out() -> None:
+    from hackrf_web.quality import within
+    from hackrf_web.pipeline import spectrum
+    rate, k = 1e6, np.arange(200_000)
+    x = 0.01 * np.exp(2j * np.pi * 1000 / rate * k) + 0.3 * np.exp(2j * np.pi * 20e3 / rate * k)
+    level = spectrum(x.astype(np.complex64), rate, 1024, "hann", 50)
+    at = (np.arange(1024) - 512) * rate / 1024
+    assert within(level, at, 25e3) == pytest.approx(-40, abs=0.3)
+    assert within(level, at, 60e3) == pytest.approx(20 * np.log10(0.3), abs=0.3)
+    assert within(level, at, 25e3, 495e3) is None
+
+
+@pytest.mark.parametrize("width, spacing, rate, both", [
+    (12.5e3, 200e3, 8e6, True), (5e6, 5e6, 20e6, False), (200e3, 3.5e6, 20e6, True)])
+def test_neighbours_near_and_far(width: float, spacing: float, rate: float, both: bool) -> None:
+    n = np.arange(int(0.4 * rate) // BLOCK * BLOCK)
+    x = sum(a * np.exp(2j * np.pi * (k * spacing + 100) / rate * n)
+            for k, a in ((0, 0.5), (1, 0.05), (-1, 0.005)))
+    f = frames({"freq": 1e8, "width": width, "spacing": spacing}, np.asarray(x, np.complex64),
+               rate)
+    b = f[-1].header["beside"]
+    assert b["main"] == pytest.approx(-6, abs=0.3)
+    assert b["beside"][1:3] == pytest.approx([-40, -20], abs=0.5)
+    assert (b["beside"][0] is not None) == both

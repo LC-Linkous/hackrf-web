@@ -70,13 +70,15 @@ def read(to: str, info: bytes) -> tuple[str, dict[str, Any]]:
         if plain:
             lat, _, lon, symbol, rest = plain.groups()
             facts["position"] = f"{_degrees(lat, 2):.4f}, {_degrees(lon, 3):.4f}"
-        elif len(body) >= 13:
+        elif len(body) >= 13 and re.match(r"[/\\A-Za-j][!-|]{8}[!-~][ -|]{2}[!-|]", body):
             y, x = (sum((ord(c) - 33) * 91 ** (3 - i) for i, c in enumerate(body[a:a + 4]))
                     for a in (1, 5))
             facts["position"] = f"{90 - y / 380926:.4f}, {-180 + x / 190463:.4f}"
             symbol, rest = body[9], body[13:]
             c, s = ord(body[10]) - 33, ord(body[11]) - 33
-            if 0 <= c <= 89 and 0 <= s <= 93 and symbol != "_":
+            if c >= 0 and (ord(body[12]) - 33) & 0x18 == 0x10:      # from a GGA sentence
+                facts["altitude"] = f"{1.002 ** (c * 91 + s):.0f} ft"
+            elif 0 <= c <= 89 and 0 <= s <= 93 and symbol != "_":
                 facts |= {"speed": f"{1.08 ** s - 1:.0f} kt", "course": f"{4 * c}°"}
         else:
             return "position", {"says": text}
@@ -89,8 +91,9 @@ def read(to: str, info: bytes) -> tuple[str, dict[str, Any]]:
             for k, label, unit, scale in (("t", "temperature", "°F", 1), ("h", "humidity", "%", 1),
                                           ("b", "pressure", "hPa", 0.1), ("g", "gusts", "mph", 1)):
                 got = re.search(k + r"(-?\d{2,5})", rest)
-                if got:
-                    facts[label] = f"{int(got[1]) * scale:g} {unit}"
+                if got:                             # two digits for the humidity: 00 is 100
+                    value = int(got[1]) * scale or (100 if k == "h" else 0)
+                    facts[label] = f"{value:g} {unit}"
             return "weather", facts
         moving = re.match(r"(\d{3})/(\d{3})", rest)
         if moving:

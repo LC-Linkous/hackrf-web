@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 from sdr_dsp.stream import StreamingResampler
 
-from .channel import down, oscillator
+from .channel import down, on_grid, oscillator
 from .params import BridgeError, number
 from .pipeline import BLOCK
 
@@ -37,7 +37,10 @@ class Cut:
         self.rate = rate / max(fits)
         soft = min(max(0.25 * self.width, 2e3), self.rate / 2 - half, 0.1 * self.rate)
         self._in, self._out = oscillator(rate, self.offset), oscillator(self.rate, -self.to)
-        self._late = 0
+        self._late, self._at = 0, 0
+        # What the two leave over, because they go round once in a block
+        self._rest = (self.to - on_grid(self.rate, self.to)) - (
+            self.offset - on_grid(rate, self.offset))
         # Narrow filters are long. At a lower rate they are short, so go there and back
         self.factor = max(fits) * max((f for f in (1, 2, 4, 5, 8, 10, 16, 20, 25)
                                        if self.rate / f > 5 * (half + soft)), default=1)
@@ -57,6 +60,10 @@ class Cut:
             x = np.asarray(self._up(x))
         turn = self._out.take(np.arange(self._late, self._late + len(x)), mode="wrap")
         self._late = (self._late + len(x)) % BLOCK
+        if self._rest:
+            k = np.arange(self._at, self._at + len(x), dtype=np.float64)
+            turn = turn * np.exp(2j * np.pi * self._rest / self.rate * k)
+            self._at += len(x)
         out: np.ndarray = (x * turn).astype(np.complex64)
         return out
 

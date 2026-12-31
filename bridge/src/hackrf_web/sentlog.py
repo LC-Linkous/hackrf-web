@@ -9,6 +9,8 @@ from collections import deque
 from datetime import datetime, timezone
 from typing import Any
 
+from .packetlog import guarded
+
 HEAD = ["time_utc", "seconds", "freq_hz", "signal", "sample_rate", "txvga_db", "amp", "amplitude",
         "ppm", "ended", "experiment", "signal_json", "details_json"]
 
@@ -25,15 +27,14 @@ class SentLog:
                                "ended": ended})
         e = (details or {}).get("experiment")
         name = str(e.get("name") or "") if isinstance(e, dict) else ""
-        name = "'" + name if name[:1] in ("=", "+", "-", "@") else name     # not a formula
         when = datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="milliseconds")
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        with open(self.path, "a", newline="", encoding="utf-8") as f:
+        with open(self.path, "a", newline="", encoding="utf-8", errors="backslashreplace") as f:
             out = csv.writer(f)
             if not f.tell():
                 out.writerow(HEAD)
             out.writerow([when, f"{seconds:.1f}", s["freq"], s["signal"]["kind"], s["sample_rate"],
-                          s["txvga"], s["amp"], s["amplitude"], s["ppm"], ended, name,
+                          s["txvga"], s["amp"], s["amplitude"], s["ppm"], ended, guarded(name),
                           json.dumps(s["signal"], ensure_ascii=False),
                           json.dumps(details, ensure_ascii=False) if details else ""])
 

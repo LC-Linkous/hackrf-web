@@ -39,7 +39,7 @@
   --overlay: #b58cf5;   /* reserved */
   --marker:  #ffffff;
   --band:    #2c3a4d;   /* names over the spectrum */
-  --ok: #43b05c; --warn: #e0a634; --err: #e45a50;
+  --ok: #43b05c; --warn: #e0a634; --err: #e45a50; --warn-fill: #e0a634; --air: #c2342a;
 }
 /* ---- light ---- */
 :root[data-theme="light"] {
@@ -61,7 +61,7 @@
   --overlay: #7c3fd6;
   --marker:  #1a2028;
   --band:    #d5dfec;
-  --ok: #2f8a3f; --warn: #b8700a; --err: #c2342a;
+  --ok: #22702f; --warn: #8a5206; --err: #b92d23; --warn-fill: #e0a634;
 }
 
 /* ---- trace colour schemes (data only; nothing else may use these) ---- */

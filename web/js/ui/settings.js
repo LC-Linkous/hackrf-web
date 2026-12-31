@@ -27,7 +27,7 @@ const DEFAULTS = {
   packetLog: true,               // the bridge writes them to a file
   remember: false,               // start with the fields as they were last time
   rawFrames: false,              // log every frame header in the console
-  bridgeAddr: '127.0.0.1:8765',  // remembered bridge address (token is never stored)
+  bridgeAddr: '127.0.0.1:8765',  // remembered bridge address (the token stays in the tab)
 };
 
 export const TOPS = [20, 10, 0, -10, -20, -30, -40, -50, -60], FLOORS = [-30, -40, -50, -60, -70, -80, -90, -100, -110, -120, -140];

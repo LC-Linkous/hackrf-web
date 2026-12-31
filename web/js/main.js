@@ -43,4 +43,4 @@ showTheme();
 refreshRec();
 setEnabled(false);
 tick();
-if (readHash()) connect(false); else openHash();
+const known = readHash(true); openHash(); if (known) connect(false);

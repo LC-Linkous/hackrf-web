@@ -43,11 +43,18 @@ def read(frame: bytes) -> tuple[str, str, dict[str, Any]]:
     control = int.from_bytes(frame[:2], "little")
     kind = FRAMES[control & 7] if control & 7 < 4 else f"type {control & 7}"
     facts: dict[str, Any] = {}
-    at, who, network = 3, "", ""
-    for name, mode in (("to", control >> 10 & 3), ("from", control >> 14 & 3)):
+    to, sender, short = control >> 10 & 3, control >> 14 & 3, control >> 6 & 1
+    new = control >> 12 & 3 == 2                    # the frames of 2015 have other rules
+    numbered = not (new and control >> 8 & 1)
+    at, who, network = 3 if numbered else 2, "", ""
+    own = {"to": to and not (new and short and (to == 3 and sender == 3 or not sender)),
+           "from": not (to and short) and not (new and (short or to == 3 and sender == 3))}
+    if new and short and not to and not sender:     # only the network
+        network, at = f"{int.from_bytes(frame[at:at + 2], 'little'):04X}", at + 2
+    for name, mode in (("to", to), ("from", sender)):
         if not mode:
             continue
-        if name == "to" or not (control >> 6 & 1 and network):
+        if own[name]:
             network = f"{int.from_bytes(frame[at:at + 2], 'little'):04X}"
             at += 2
         size = 2 if mode == 2 else 8
@@ -60,7 +67,8 @@ def read(frame: bytes) -> tuple[str, str, dict[str, Any]]:
     if network:
         facts["network"] = network
     if kind != "acknowledgement":
-        facts["number"] = frame[2]
+        if numbered:
+            facts["number"] = frame[2]
         if control >> 3 & 1:
             facts["security"] = "on"
         if len(frame) > at:

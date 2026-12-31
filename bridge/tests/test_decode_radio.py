@@ -243,6 +243,31 @@ def test_flex(mode: int) -> None:
     assert {p["facts"]["frame"] for p in got} == {"3.77"}
 
 
+def test_a_lost_part_of_a_page_shows() -> None:
+    said = "Bring the blue folder to room twelve please, and the red one to room nine as well"
+    audio = pocsag(1234567, 3, said, 1200)
+    bit = RATE / 1200
+    begin = 600 + 32 * 24                           # bits, to a word in the middle
+    for k in (3, 4, 9, 15, 22):
+        audio[int((begin + k) * bit):int((begin + k + 1) * bit)] *= -1
+    page, = paged(audio, text=True)
+    assert "?" in page["facts"]["says"] and "damaged" in page["facts"]
+    assert page["facts"]["says"].startswith("Bring") and page["facts"]["says"].endswith("well")
+
+
+def test_two_messages_to_one_pager_in_a_frame() -> None:
+    got = paged(flex([(1000, "First"), (1000, "Second")], 0x870C), text=True)
+    assert [p["facts"]["says"] for p in got] == ["First", "Second"]
+
+
+def test_a_group_has_an_address_of_one_word() -> None:
+    who = pager.GROUPS[3]
+    got = paged(flex([(who, "To all of you"), (1000, "Yes")], 0x870C), text=True)
+    assert [(p["who"], p["facts"]["says"]) for p in got] == [
+        (str(who), "To all of you"), ("1000", "Yes")]
+    assert got[0]["facts"]["to"] == "several pagers"
+
+
 def test_what_a_page_says_is_only_told_on_request() -> None:
     for audio in (pocsag(99, 3, "Private matter", 1200), flex([(77, "Private matter")], 0x870C)):
         got = paged(audio)

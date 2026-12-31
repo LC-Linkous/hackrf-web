@@ -372,9 +372,11 @@ row, is in there, too.
     box, close the page or end the bridge.
 - **Limits** — *Edit* chooses the bands, the highest gain, whether the amplifier may be used, and the
     longest time. The bridge checks them, for every page. Lines in `bridge/.env` do the same, and no
-    page can go beyond those: useful for a lab that several people use. Frequencies of aircraft,
-    distress calls and satellite navigation are always refused, also if only the leaked carrier would
-    be there.
+    page can go beyond those: useful for a lab that several people use. The longest time is 30 s until
+    you start the bridge with another one, up to 600 s: `--tx-max-seconds 120`, or
+    `HACKRF_WEB_TX_MAX_SECONDS` in `bridge/.env`. Frequencies of aircraft, distress calls, ship
+    positions (AIS) and satellite navigation are refused, also if only the leaked carrier would be
+    there. Only `HACKRF_WEB_TX_ANYWHERE=yes` in `bridge/.env` changes that, for a shielded room.
 - **Sequence** — several signals, one after another, each with its own frequency, level and time.
     *Add to sequence*, under *Transmit*, adds the signal you have just checked. *or add it in steps*
     adds it many times with one thing changed: the frequency, a level or the noise. That also makes a

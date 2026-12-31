@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import time
 import wave
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,7 @@ from hackrf_web.impair import Impairments
 from hackrf_web.overview import overview, packed
 from hackrf_web.params import BridgeError
 from hackrf_web.pipeline import BLOCK
-from hackrf_web.prepare import Prepared
+from hackrf_web.prepare import LAUNCH, Prepared, Shelf
 from hackrf_web.signals import MODULATIONS, look, make, qam, to_int8
 
 RATE = 2e6
@@ -420,7 +421,7 @@ def test_sequence(b: RunningBridge) -> None:
                   "freq": 440e6, "txvga": 0})
     plan = c.result("tx.sequence", {"items": items})
     assert [i["made"]["kind"] for i in plan["items"]] == ["fm", "fm", "morse"]
-    assert plan["seconds"] == pytest.approx(2.6 + plan["items"][2]["seconds"], abs=0.01)
+    assert plan["seconds"] == pytest.approx(2.6 + plan["items"][2]["seconds"] + LAUNCH, abs=0.01)
     with pytest.raises(BridgeError, match="only one signal"):
         b.bridge.sm.tx_identify({"id": plan["id"]}, next(iter(b.bridge.clients)))
     r = c.result("tx.send", {"id": plan["id"], "confirm": True})
@@ -429,6 +430,85 @@ def test_sequence(b: RunningBridge) -> None:
     with open(b.bridge.sm.sent.path, encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == 3
+
+
+def test_each_signal_of_a_sequence_goes_out_as_it_was_asked_for(
+        b: RunningBridge, radio_log: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Prepared, "_remove", staticmethod(lambda path: None))   # to look at later
+    c = b.connect()
+    am = {"signal": {"kind": "am"}}
+    items = [{"prepare": {**FM, "amplitude": 30}, "freq": 433e6, "txvga": 3, "seconds": 0.4},
+             {"prepare": {**FM, "amplitude": 90}, "freq": 434e6, "txvga": 5, "seconds": 0.6,
+              "amp": True}, {"prepare": am, "freq": 435e6, "txvga": 7, "seconds": 0.4}]
+    plan = c.result("tx.sequence", {"items": items, "times": 2, "gap": 0.5})
+    assert plan["seconds"] == pytest.approx(2.8)
+    t0 = time.monotonic()
+    c.result("tx.send", {"id": plan["id"], "confirm": True, "ppm": 10})
+    until("the end", lambda: b.bridge.sm.state == "idle", 30)
+    assert time.monotonic() - t0 > 2.8 + 5 * 0.5                # with the pauses
+    got = radio_log("hackrf_transfer")
+    assert [(g["-x"], g["-a"]) for g in got] == [(3, 0), (5, 1), (7, 0)] * 2
+    for g, asked in zip(got, [433e6, 434e6, 435e6] * 2, strict=True):
+        assert abs(g["-f"] - asked) == pytest.approx(asked * 10e-6, abs=2)      # ppm, for each
+    peaks = [int(np.abs(np.fromfile(g["-t"], np.int8).astype(int)).max()) for g in got]
+    assert peaks == [30, 90, 64] * 2 and len({g["-t"] for g in got}) == 3
+    log = b.bridge.sm.sent.status()["sent"]
+    assert sorted(x["signal"]["kind"] for x in log) == ["am"] * 2 + ["fm"] * 4
+
+
+def test_repeats_and_what_is_sent_once_count_for_the_time_limit(b: RunningBridge) -> None:
+    c = b.connect()
+    blip = {"signal": {"kind": "pulse"}, "once": True}
+    for p in ({"items": [{"prepare": FM, "freq": 433e6, "seconds": 5}], "times": 7},
+              {"items": [{"prepare": blip, "freq": 433e6}] * 5, "times": 5}):
+        plan = c.result("tx.sequence", p)
+        e = c.error("tx.send", {"id": plan["id"], "confirm": True})
+        assert "together" in e["message"] and plan["seconds"] > 30
+    assert b.bridge.sm.state == "idle"
+
+
+def test_preparing_something_else_does_not_break_a_sequence(b: RunningBridge) -> None:
+    # Regression: it took the files away, and the page said the board was lost
+    c = b.connect()
+    old = c.result("tx.prepare", FM)
+    plan = c.result("tx.sequence", {"items": [
+        {"prepare": FM, "freq": 433e6, "seconds": 1.2},
+        {"prepare": {"signal": {"kind": "am"}}, "freq": 434e6, "seconds": 0.5}]})
+    c.result("tx.send", {"id": plan["id"], "confirm": True})
+    c.result("tx.prepare", {"signal": {"kind": "comb"}})
+    c.result("tx.sequence", {"items": [{"prepare": FM, "freq": 433e6, "seconds": 1}]})
+    until("the end", lambda: b.bridge.sm.state == "idle", 20)
+    assert len(b.bridge.sm.sent.status()["sent"]) == 2 and b.bridge.sm.last_error is None
+    assert c.error("tx.send", {**{"id": old["id"], "confirm": True}, "freq": 433e6, "duration": 1}
+                   )["code"] == "bad_request"
+    folder = Path(b.bridge.sm._shelf.folder)
+    until("the files to go", lambda: len(list(folder.iterdir())) == 2, 5)
+
+
+def test_a_signal_can_be_sent_after_a_sequence(b: RunningBridge) -> None:
+    c = b.connect()
+    one = c.result("tx.prepare", FM)
+    c.result("tx.sequence", {"items": [{"prepare": FM, "freq": 433e6, "seconds": 1}]})
+    c.result("tx.send", {"id": one["id"], "confirm": True, "freq": 433e6, "duration": 1})
+
+
+def test_a_slow_one_does_not_replace_a_newer_one(tmp_path: Path) -> None:
+    shelf, me = Shelf(), object()
+    first, second = (Prepared(str(tmp_path), str(tmp_path), FM, 30) for _ in range(2))
+    shelf.put(me, second)
+    shelf.put(me, first)
+    assert shelf.get(me, second.id) is second and first.dropped
+    with pytest.raises(BridgeError):
+        shelf.get(me, first.id)
+
+
+def test_a_refused_sequence_leaves_nothing_behind(b: RunningBridge) -> None:
+    c = b.connect()
+    good = {"prepare": FM, "freq": 433e6, "seconds": 1}
+    for bad in ({"prepare": FM, "freq": 433e6},
+                {"prepare": {"signal": {"kind": "x"}}, "seconds": 1}):
+        assert "signal 2" in c.error("tx.sequence", {"items": [good, bad]})["message"]
+    assert list(Path(b.bridge.sm._shelf.folder).iterdir()) == []
 
 
 def test_stop_ends_all_of_a_sequence(b: RunningBridge) -> None:
@@ -477,3 +557,89 @@ def test_overview_and_import_through_the_bridge(b: RunningBridge) -> None:
     assert c.error("record.overview", {"name": "../a.iq"})["code"] == "bad_request"
     made = c.result("tx.prepare", {"file": "a.iq"})
     assert c.result("tx.identify", {"id": made["id"]})["found"] == []
+
+
+def _made(**want: Any) -> tuple[np.ndarray, float, dict[str, Any]]:
+    return make(want)
+
+
+@pytest.mark.parametrize("sps", [2, 4, 7, 50])
+def test_fast_filters_give_what_the_library_gives(sps: int) -> None:
+    from sdr_dsp.core import gfsk_modulate, pulse_shape
+
+    from hackrf_web.signals import _gaussian, _pulsed, qam
+    bits = np.random.default_rng(1).integers(0, 2, 300)
+    for bt in (0.3, 0.5):
+        assert np.allclose(_gaussian(bits, 2e6, sps, 5e3, bt),
+                           gfsk_modulate(bits, 2e6, sps, 5e3, bt=bt), atol=1e-5)
+    points = qam(bits, 4)
+    assert np.allclose(_pulsed(points, sps, 0.4), pulse_shape(points, sps, beta=0.4), atol=1e-5)
+
+
+def test_slow_symbols_do_not_take_long() -> None:
+    begin = time.perf_counter()
+    _made(kind="digital", modulation="gfsk", symbol_rate=1000)
+    assert time.perf_counter() - begin < 5          # it was minutes at some rates
+
+
+@pytest.mark.parametrize("notch", [100e3, 20e3])
+def test_the_notch_is_deep(notch: float) -> None:
+    x, rate, made = _made(kind="noise", width=1e6, notch=notch, sample_rate=2e6)
+    power = np.abs(np.fft.fft(x)) ** 2
+    f = np.abs(np.fft.fftfreq(len(x), 1 / rate))
+    assert power[f < notch / 4].mean() < 1e-5 * power[(f > notch) & (f < 0.4e6)].mean()
+
+
+@pytest.mark.parametrize("width, period", [(4e3, 1e-4), (14e3, 1e-4), (1e6, 1e-2)])
+def test_a_short_chirp_has_its_width(width: float, period: float) -> None:
+    x, rate, _ = _made(kind="chirp", width=width, period=period)
+    f = np.angle(x[1:] * np.conj(x[:-1])) * rate / 2 / np.pi
+    assert f.max() - f.min() == pytest.approx(width, rel=0.05)
+    assert np.angle(x[0] * np.conj(x[-1])) * rate / 2 / np.pi == pytest.approx(0, abs=width)
+
+
+def test_close_tones_stay_two() -> None:
+    x, rate, made = _made(kind="two_tone", spacing=10)
+    assert made["spacing"] == pytest.approx(10)
+    assert np.abs(x).min() < 0.01 * np.abs(x).max()
+
+
+@pytest.mark.parametrize("want", [
+    {"kind": "noise", "width": 1.6e6, "offset": 0.8e6},
+    {"kind": "digital", "pattern": [1, 0]},
+    {"kind": "digital", "modulation": "ook", "pattern": "0"},
+    {"kind": "fm", "tone": 10 ** 400}, {"kind": "morse", "text": "0" * 60, "wpm": 5},
+    {"kind": "ofdm", "width": 1e4, "carriers": 256, "sample_rate": 20e6}])
+def test_what_cannot_be_made_is_refused_at_once(want: dict[str, Any]) -> None:
+    begin = time.perf_counter()
+    with pytest.raises(BridgeError) as e:
+        make(want)
+    assert e.value.code == "bad_request"
+    assert time.perf_counter() - begin < 1
+
+
+def test_a_steep_roll_off_is_clean() -> None:
+    from hackrf_web.quality import constellation
+    for rolloff, most in ((0.05, 0.05), (0.1, 0.035), (0.2, 0.012), (0.35, 0.01)):
+        x, rate, made = _made(kind="digital", modulation="qpsk", symbol_rate=100e3,
+                              rolloff=rolloff, sample_rate=2e6)
+        q = constellation(x[:400_000:4], rate / 4, "qpsk", made["symbol_rate"], rolloff)
+        assert q is not None and q["locked"] and q["evm"] < most, (rolloff, q["evm"])
+
+
+@pytest.mark.parametrize("speed", [10, 15, 20, 50])
+def test_fading_in_a_short_loop_keeps_the_power(speed: float) -> None:
+    x = np.ones(200_000, np.complex64)              # 0.1 s
+    y = Impairments({"fading": speed}, RATE, len(x), -1e3, 1e3, 1.0)(x, 0)
+    assert 10 * np.log10(np.mean(np.abs(y) ** 2)) == pytest.approx(0, abs=0.2)
+
+
+def test_a_channel_is_moved_to_the_hertz() -> None:
+    rate = 20e6
+    for offset, to in ((1.234567e6, 0), (-3.3e6 + 71, 12_345)):
+        n = np.arange(40 * BLOCK)
+        x = np.exp(2j * np.pi * offset / rate * n).astype(np.complex64)
+        cut = Cut({"offset": offset, "width": 25e3, "to": to}, rate)
+        y = np.concatenate([cut(b) for b in x.reshape(-1, BLOCK)])[20_000:]
+        turn = np.angle(np.mean(y[1:] * np.conj(y[:-1]))) / 2 / np.pi * cut.rate
+        assert turn == pytest.approx(to, abs=1)

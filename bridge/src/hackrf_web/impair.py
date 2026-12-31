@@ -43,6 +43,11 @@ class Impairments:
             self._waves = [(t * _cycles(speed * float(np.cos(a)), rate, n), float(phase))
                            for a, phase in zip(angles, rng.uniform(0, 2 * np.pi, PATHS),
                                                strict=True)]
+            # In a short loop several of them get the same frequency, and don't average out
+            sums: dict[float, complex] = {}
+            for w, phase in self._waves:
+                sums[w] = sums.get(w, 0j) + complex(np.exp(1j * phase))
+            self._even = sum(abs(v) ** 2 for v in sums.values()) ** -0.5
             self.made["fading"] = speed
         if p.get("interferer") is not None:         # dB against the signal
             level = number(p, "interferer", -60, 20)
@@ -66,7 +71,7 @@ class Impairments:
         if self._turn:
             x = x * np.exp(1j * self._turn * k)
         if self._waves:
-            x = x * (sum(np.exp(1j * (w * k + phase)) for w, phase in self._waves) / PATHS ** 0.5)
+            x = x * (sum(np.exp(1j * (w * k + phase)) for w, phase in self._waves) * self._even)
         if "interferer" in self.made:
             x = x + self._loud * np.exp(1j * self._other * k)
         if len(self._noise):

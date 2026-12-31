@@ -345,6 +345,8 @@ signals mean. Thanks to:
   hobbyists documented the format in code.
 - **LoRa:** Matthew Knight and Balint Seeber's *Decoding LoRa* (2016), and
   [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr) from EPFL.
+- **ACARS:** [acarsdec](https://github.com/TLeconte/acarsdec) by Thierry Leconte. A test uses one
+  message of its sample recording.
 - **ADS-B:** [The 1090 Megahertz Riddle](https://mode-s.org/1090mhz/) by Junzi Sun, TU Delft.
 
 None of their code is copied here. What had to be the same is what the protocols fix, such as
@@ -356,7 +358,8 @@ authors, both under the SIL Open Font License, which is beside them in `web/font
 
 ## License
 
-GPL-2.0 — see [LICENSE](LICENSE). Same as hackRF_python. The fonts have their own licence, above.
+GPL-2.0 only — see [LICENSE](LICENSE). hackrfpy and sdr-dsp are GPL-2.0 or later. The fonts have
+their own licence, above.
 
 hackrf-web is not affiliated with or endorsed by Great Scott Gadgets or the
 HackRF project. Read the [official documentation](https://hackrf.readthedocs.io/)

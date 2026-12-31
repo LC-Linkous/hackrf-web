@@ -89,11 +89,31 @@ class Page:
 @step
 def connects_and_scans(a: Page) -> None:
     a.until("connecting", lambda: a.seen("plotArea") and "Simulated" in a.text("statusText"))
+    assert "token" not in a.p.url                   # it would be in every picture of the window
     a.click("runBtn")
     a.button("Stop scan")
     a.frames()
     a.click("peakBtn")
     a.until("a marker", lambda: a.text("markerCount") == "1")
+
+
+@step
+def has_room_for_every_field(a: Page) -> None:
+    # Regression: a style for something else squeezed these to 22 pixels. fill() doesn't mind that
+    for tab in ("modeSweep", "modeIq", "tabListen", "tabMonitor", "tabRecord"):
+        a.click(tab)
+        narrow = a.p.evaluate("""() => [...document.querySelectorAll('#setupForm .field')]
+            .map(f => [f, f.querySelector('input, select')])
+            .filter(([, e]) => e && !['checkbox', 'radio', 'range'].includes(e.type)
+                 && e.checkVisibility())
+            .map(([f, e]) => [e.id, f, e]).filter(([, box, e]) => {
+                const r = box.getBoundingClientRect(), i = e.getBoundingClientRect(),
+                      top = document.elementFromPoint(i.x + i.width / 2, i.y + i.height / 2);
+                const seen = i.top > 60 && i.bottom < innerHeight - 60;
+                return r.width < 60 || i.right > r.right + 2 || (seen && top !== e);
+            }).map(x => x[0])""")
+        assert narrow == [], f"{tab}: {narrow}"
+    a.click("modeSweep")
 
 
 @step
@@ -298,6 +318,27 @@ def powers_the_antenna_only_after_asking(a: Page) -> None:
     a.button("Stop IQ")
 
 
+def focus(a: Page) -> str:
+    return str(a.p.evaluate("() => document.activeElement?.id"))
+
+
+def contrast(a: Page, what: str) -> float:
+    """Of an element's text against what is behind it, as WCAG counts it."""
+    return float(a.p.evaluate("""what => {
+        const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        const rgb = color => { c.clearRect(0, 0, 1, 1); c.fillStyle = color; c.fillRect(0, 0, 1, 1);
+                               return c.getImageData(0, 0, 1, 1).data; };
+        const light = v => [0, 1, 2].reduce((s, i) => { const x = v[i] / 255;
+            return s + [0.2126, 0.7152, 0.0722][i]
+                * (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); }, 0);
+        const e = document.querySelector(what); let b = e;
+        while (b.parentElement && rgb(getComputedStyle(b).backgroundColor)[3] < 255)
+            b = b.parentElement;
+        const [x, y] = [light(rgb(getComputedStyle(e).color)),
+                        light(rgb(getComputedStyle(b).backgroundColor))].sort((p, q) => q - p);
+        return (x + 0.05) / (y + 0.05); }""", what))
+
+
 @step
 def transmits_only_when_asked_and_stops(a: Page) -> None:
     a.click("runBtn")                       # IQ is still running
@@ -320,7 +361,13 @@ def transmits_only_when_asked_and_stops(a: Page) -> None:
     a.until("the button", lambda: a.p.locator("#txBtn").is_enabled())
     a.click("txBtn")
     a.until("going on air", lambda: a.seen("txStop") and "left" in a.text("txLeft"))
+    a.until("Stop having the focus", lambda: focus(a) == "txStop")
+    assert "On air at 433.92 MHz" in (a.p.locator("#saidAloud").text_content() or "")
     assert a.p.locator("#txFreq").is_disabled()
+    for theme in ("light", "dark"):
+        a.p.evaluate("t => { document.documentElement.dataset.theme = t; }", theme)
+        for what in ("#txWarning", "#txBadge", "#txAir .badge", "#txState"):
+            assert contrast(a, what) >= 4.5, (theme, what, contrast(a, what))
     a.click("plotsTab")
     a.click("txBadge")
     a.until("the end of it", lambda: not a.seen("txBadge"))
@@ -368,6 +415,26 @@ def sends_one_channel_of_a_recording_and_a_sequence(a: Page) -> None:
     a.click("txStop")
     a.until("the end of all", lambda: not a.seen("txBadge"))
     a.click("seqClear")
+    # Levels in steps and the call sign: what the bridge says it sent
+    a.fill("txDur", 0.5)
+    a.until("the packet again", lambda: a.p.locator("#seqAdd").is_enabled())
+    a.p.locator("#seqStepBox summary").click()
+    a.choose("seqWhat", "txvga")
+    for name, value in (("seqFrom", 1), ("seqTo", 2), ("seqBy", 1)):
+        a.fill(name, value)
+    a.click("seqStepAdd")
+    a.p.locator("#seqHow summary").click()
+    a.fill("seqCall", "E")
+    a.click("seqGo")
+    a.until("the identification", lambda: "Morse" in a.text("txLogList") and not a.seen("txBadge"))
+    sent = [x.inner_text() for x in a.p.locator("#txLogList li").all()[:3]]
+    assert ["VGA 2 dB" in sent[0], "VGA 2 dB" in sent[1], "VGA 1 dB" in sent[2]] == [True] * 3, sent
+    assert not any("amplifier" in x for x in sent), sent
+    a.click("txBtn")                                # and what was checked before still can be sent
+    a.until("the signal by itself", lambda: a.seen("txBadge"))
+    a.until("the end of it", lambda: not a.seen("txBadge"))
+    assert "prepare it first" not in a.text("txStatus")
+    a.click("seqClear")
 
 
 @step
@@ -389,8 +456,14 @@ def waits_for_a_signal_and_labels_it(a: Page) -> None:
     one.get_by_text("Labels (1)").click()
     a.until("its label", lambda: "signal" in a.text("labList") and a.seen("labFall"))
     a.fill("labName", "mine")
+    a.fill("labFrom", 0.1)                          # without dragging
+    a.fill("labLong", 0.2)
+    a.fill("labLow", 433.5)
+    a.fill("labHigh", 434)
+    a.until("the part", lambda: "0.1 s, 0.2 s long, 433.5 to 434 MHz" in a.text("labPart"))
     a.click("labAdd")
     a.until("a second one", lambda: a.p.locator("#labList li").count() == 2)
+    assert "433.5 to 434 MHz" in a.text("labList")
     a.p.locator("#labels [data-close]").click()
     a.until("the new count", lambda: "Labels (2)" in a.text("recList"))
     one.get_by_text("Transmit this").click()
@@ -440,13 +513,18 @@ def makes_room_for_transmitting(a: Page) -> None:
     a.click("limEdit")
     a.p.locator("#limSome").check()
     a.click("limSave")
+    a.p.evaluate("""() => { const e = document.querySelector('#limGain'); e.value = 20;
+        e.dispatchEvent(new Event('input', { bubbles: true })); }""")
+    a.p.locator("#limAmp").uncheck()
     a.until("a band being asked for", lambda: "No band" in a.text("limSaid"))
     a.p.locator("#limRows li", has_text="915 MHz").locator("input").check()
     a.click("limSave")
     a.until("the limits holding", lambda: "902-928" in a.text("txNo"))
+    assert "up to 20 dB" in a.text("limNow") and "off" in a.text("limNow"), a.text("limNow")
     assert a.p.locator("#txBtn").is_disabled()
     a.click("limEdit")
     a.p.locator("#limAll").check()
+    a.p.locator("#limAmp").check()
     a.click("limSave")
     a.until("all being open again", lambda: not a.seen("txNo"))
     a.click("txRxBtn")
@@ -465,7 +543,8 @@ def remembers_how_it_was_left(a: Page) -> None:
     a.p.locator("#gainCard h2 button").click()
     a.click("sidebarBtn")
     a.p.reload()
-    a.until("the page", lambda: a.seen("plotArea"))
+    a.until("the page", lambda: a.seen("plotArea"))     # connected again, without the link
+    assert "token" not in a.p.url
     assert not a.seen("sidebar") and a.p.input_value("#saveSecs") == "300"
     a.click("sidebarBtn")
     assert a.seen("tuneFreq") and not a.seen("lna")

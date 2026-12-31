@@ -12,14 +12,14 @@ import time
 from typing import Any, Callable
 
 import numpy as np
-from sdr_dsp.core import design_lowpass, power_dbfs, psd, resample_poly
+from sdr_dsp.core import design_lowpass, psd, resample_poly
 from sdr_dsp.stream import StreamingFMDemod
 
-from .channel import Channel
+from .channel import Channel, oscillator
 from .frames import clean, pack_frame
 from .params import BridgeError, choice, number
 from .pipeline import BLOCK, spectrum
-from .quality import MODULATIONS, adjacent, constellation
+from .quality import MODULATIONS, adjacent, constellation, within
 from .worker import BlockWorker
 
 KINDS = ("fm", "am", "iq")      # what carries the bits: the frequency, the strength, or both
@@ -60,14 +60,23 @@ class Zoom:
         if want["spacing"]:                         # as many neighbours as there are on both sides
             room = rate / 2 - abs(want["freq"] - center)
             self._around = 2 if 2 * want["spacing"] + width / 2 <= room else 1
-            width = min(rate / 2, 2 * self._around * want["spacing"] + width)
+            width = 2 * self._around * want["spacing"] + width
         self._shown = width
-        factor = max(k for k in range(1, int(rate / (2 * width)) + 1) if rate % k == 0)
+        factor = max((k for k in range(1, int(rate / (2 * width)) + 1) if rate % k == 0),
+                     default=1)
         self.rate = rate / factor
-        self._channel = Channel(rate, want["freq"] - center, factor, width / 2, 0.75 * width)
+        if width > rate / 2:                        # wide neighbours: only moved, no filter
+            turn = oscillator(rate, want["freq"] - center)
+            self._channel: Callable[[np.ndarray], np.ndarray] = lambda b: b * turn[:len(b)]
+        else:
+            self._channel = Channel(rate, want["freq"] - center, factor, width / 2, 0.75 * width)
         step = rate / BLOCK                         # where the oscillator really is
         self.freq = center + round((want["freq"] - center) / step) * step
-        self._keep = max(BINS, round(LOOK * self.rate))
+        self._bins = BINS                           # the narrow channel has to have some, too
+        while want["spacing"] and self._bins < 16384 and (
+                self._bins * want["width"] < 10 * self.rate):
+            self._bins *= 2
+        self._keep = max(self._bins, round(LOOK * self.rate))
         self._have = np.empty(0, np.complex64)
         self._new, self._next, self._seq = 0, 0, 0
         self._demod = StreamingFMDemod(self.rate, 1.0)      # in Hz
@@ -85,15 +94,17 @@ class Zoom:
         self._have = np.concatenate([self._have, x])[-self._keep:]
         self._new += len(x)
         every = SLOWER if self.want["kind"] == "iq" else EVERY
-        if self._new < every * self.rate or len(self._have) < BINS or self.worker.ended.is_set():
+        if self.worker.ended.is_set() or (
+                self._new < every * self.rate or len(self._have) < self._bins):
             return
         self._new, self._seq = 0, self._seq + 1
         self.send(self._frame(self._have))
 
     def _frame(self, x: np.ndarray) -> bytes:
-        level = spectrum(x, self.rate, BINS, "hann", 50)
-        bw, half = self.rate / BINS, self._shown / 2
-        at = (np.arange(BINS) - BINS // 2) * bw
+        level = spectrum(x, self.rate, self._bins, "hann", 50)
+        bw, half = self.rate / self._bins, self._shown / 2
+        at = (np.arange(self._bins) - self._bins // 2) * bw
+        power = within(level, at, self.want["width"])
         inside = np.flatnonzero(np.abs(at) <= half)
         level, at = level[inside].astype("<f4"), at[inside]
         eye = points = beside = None
@@ -115,7 +126,7 @@ class Zoom:
             "kind": "zoom", "seq": self._seq, "t": time.time(), "freq": self.want["freq"],
             "width": self.want["width"], "wave": self.want["kind"], "sample_rate": self.rate,
             "start": self.freq + at[0] - bw / 2, "stop": self.freq + at[-1] + bw / 2,
-            "points": len(level), "rbw": 1.5 * bw, "power": clean(power_dbfs(x)),
+            "points": len(level), "rbw": 1.5 * bw, "power": clean(power),
             "lost": self.worker.lost, "eye": eye, "points_iq": clean(points),
             "beside": beside}, level.tobytes() + wave.tobytes())
 

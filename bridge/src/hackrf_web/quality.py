@@ -20,6 +20,7 @@ MOST = 4000                     # symbols looked at
 LEAST = 100
 SHOWN = 1500                    # points sent to a page
 FINE = 16                       # samples in a symbol, where the clock is found
+CLOSE = 1 / 16                  # of the symbol rate: how well the spectrum tells the frequency
 TRACK = 33                      # symbols: how fast the phase may wander and still be followed
 
 
@@ -79,6 +80,17 @@ def _middle(x: np.ndarray, rate: float, width: float) -> float:
     return f
 
 
+def _is_carrier(x: np.ndarray, rate: float, f: float) -> bool:
+    """Is most of the power in one place? Then nothing is spread, whatever the points look like."""
+    size = 1 << int(np.clip(np.log2(16 * rate / f), 6, 14))
+    if len(x) < size:
+        return False
+    _, level = psd(x, rate, nfft=size)
+    power = 10 ** (level / 10)
+    k = int(np.argmax(power))
+    return bool(power[max(0, k - 2):k + 3].sum() > 0.6 * power.sum())
+
+
 def constellation(x: np.ndarray, rate: float, modulation: str, symbol_rate: float | None,
                   rolloff: float) -> dict[str, Any] | None:
     """The symbols and how far they are from where they should be. None if there are too few.
@@ -92,46 +104,65 @@ def constellation(x: np.ndarray, rate: float, modulation: str, symbol_rate: floa
     ratio = Fraction(FINE * f / rate).limit_denominator(24)
     if len(x) * f / rate < LEAST or not ratio:
         return None
-    at = _middle(x, rate, f)
+    carrier = _is_carrier(x, rate, f)
+    middle = _middle(x, rate, f)
     n = np.arange(len(x))
-    fine = np.empty(0, np.complex128)
-    error = 0.0
     bits, order = MODULATIONS[modulation]
-    s = np.empty(0, np.complex128)
-    for last in (False, True):                      # again, once the frequency is known better
-        y = np.asarray(resample_poly(x * np.exp(-2j * np.pi * (at + error) / rate * n),
-                                     ratio.numerator, ratio.denominator))
-        at += error
-        per = rate * ratio.numerator / ratio.denominator / f        # samples in a symbol
-        fine = np.asarray(fir_apply_centered(y, rrc_taps(FINE, 10, rolloff)))
-        s = _sampled(fine, per)
-        if len(s) < LEAST or not np.any(s):
-            return None
-        if not last:
-            turned = s * np.exp(-1j * np.pi / 4 * np.arange(len(s))) if modulation == "pi4dqpsk" \
-                else s
-            line, _ = _line(turned ** order, -0.5, 0.5)
-            error = line / order * f
     points = ideal(modulation)
-    if modulation == "pi4dqpsk":                    # every other symbol is turned by an eighth
-        s = s * np.exp(-1j * np.pi / 4 * (np.arange(len(s)) % 2))
-    s = _aligned(s, points, order)
-    chosen = np.asarray(decide_symbols(s, points))
-    away = np.abs(s - chosen)
-    evm = float(np.sqrt(np.mean(away ** 2)))
+    per = rate * ratio.numerator / ratio.denominator / f            # samples in a symbol
+    tail = int(np.clip(np.ceil(1.6 / rolloff), 5, 32)) if rolloff else 32       # symbols
+
+    def symbols(at: float) -> np.ndarray:
+        y = np.asarray(resample_poly(x * np.exp(-2j * np.pi * at / rate * n),
+                                     ratio.numerator, ratio.denominator))
+        return _sampled(np.asarray(fir_apply_centered(y, rrc_taps(FINE, 2 * tail, rolloff))),
+                        per, tail)
+
+    s = symbols(middle)
+    if len(s) < LEAST or not np.any(s):
+        return None
+    if modulation == "pi4dqpsk":
+        s = s * np.exp(-1j * np.pi / 4 * np.arange(len(s)))
+    # Not further than the middle of its spectrum can be off. A line a part of the symbol rate
+    # away fits as well, but is a wrong one
+    line, _ = _line(s ** order, -order * CLOSE, order * CLOSE)
+    # In a few symbols the middle is uncertain. Then try the next ones too: only with the right
+    # one the filter leaves no trace of the neighbours
+    near = [line / order]
+    if len(s) < 1000 and abs(line) > 0.2 and order == 8:
+        near.append((line - np.sign(line)) / order)
+    best = None
+    for k in near:
+        s = symbols(middle + k * f)
+        if len(s) < LEAST or not np.any(s):
+            continue
+        if modulation == "pi4dqpsk":                # every other symbol is turned by an eighth
+            s = s * np.exp(-1j * np.pi / 4 * (np.arange(len(s)) % 2))
+        s = _aligned(s, points, order)
+        chosen = np.asarray(decide_symbols(s, points))
+        away = np.abs(s - chosen)
+        evm = float(np.sqrt(np.mean(away ** 2)))
+        if best is None or evm < best[0]:
+            best = evm, middle + k * f, s, chosen, away
+    if best is None:
+        return None
+    evm, at, s, chosen, away = best
     apart = float(np.min(np.abs(points[1:] - points[0])))
     used = len(np.unique(chosen))
-    enough = used >= 0.6 * len(points) or len(s) < 8 * len(points)
+    # so many of n points come up by chance in so many symbols
+    enough = used >= 0.6 * len(points) * (1 - np.exp(-len(s) / len(points)))
     # Points with no order at all are 0.41 of that distance from their nearest one. And fewer
     # points than it should have are another modulation: QPSK looks like the corners of 16-QAM
     return {"symbols": s[:SHOWN].astype(np.complex64), "count": len(s),
             "evm": evm, "peak": float(away.max()), "mer": -20 * float(np.log10(evm + 1e-9)),
             "offset": at, "symbol_rate": f, "found": symbol_rate is None,
-            "locked": bool(evm < 0.27 * apart and enough), "used": used, "points": len(points),
+            "used": used, "points": len(points),
+            "locked": bool(evm < 0.27 * apart and enough and not carrier
+                           and abs(at - middle) < 1.5 * CLOSE * f),
             "modulation": modulation}
 
 
-def _sampled(fine: np.ndarray, per: float) -> np.ndarray:
+def _sampled(fine: np.ndarray, per: float, tail: int = 5) -> np.ndarray:
     """One sample for each symbol, at the instant the strength says. The clock may drift."""
     k = np.arange(len(fine))
     beat = np.abs(fine) ** 2 * np.exp(-2j * np.pi * k / per)
@@ -146,8 +177,8 @@ def _sampled(fine: np.ndarray, per: float) -> np.ndarray:
         slope, first = 0.0, float(np.angle(sums.sum())) / (2 * np.pi)
     step = 1 / (1 / per + slope)                    # samples from one symbol to the next
     begin = -first * step
-    begin += np.ceil((5 * per - begin) / step) * step           # the filter's ends are left out
-    at = np.arange(begin, len(fine) - 5 * per, step)
+    begin += np.ceil((tail * per - begin) / step) * step           # the filter's ends are left out
+    at = np.arange(begin, len(fine) - tail * per, step)
     # Straight lines between 16 samples would be off by half a percent. A cubic is not
     i = np.clip(np.floor(at).astype(int), 1, len(fine) - 3)
     t = at - i
@@ -173,23 +204,26 @@ def _aligned(s: np.ndarray, points: np.ndarray, order: int) -> np.ndarray:
     return s
 
 
+def within(level: np.ndarray, at: np.ndarray, width: float, middle: float = 0.0) -> float | None:
+    """The power in a channel in dBFS, from a spectrum. None if not all of it is there."""
+    power, bw = 10 ** (level / 10), float(at[1] - at[0])
+    if middle - width / 2 < at[0] - bw or middle + width / 2 > at[-1] + bw:
+        return None
+    # A bin at the edge counts for the part of it that is inside. 1.5: a Hann window's
+    share = np.clip((width / 2 + bw / 2 - np.abs(at - middle)) / bw, 0, 1)
+    return 10 * float(np.log10(np.sum(power * share) / 1.5 + 1e-20))
+
+
 def adjacent(level: np.ndarray, at: np.ndarray, width: float, spacing: float
              ) -> dict[str, Any]:
     """Power in the channel and in its neighbours, from a spectrum in dBFS around its middle.
 
     The neighbours are as wide as the channel. Theirs is in dB against the channel (dBc).
     """
-    power, bw = 10 ** (level / 10), float(at[1] - at[0])
-
-    def inside(middle: float) -> float | None:
-        if middle - width / 2 < at[0] - bw or middle + width / 2 > at[-1] + bw:
-            return None
-        # A bin at the edge counts for the part of it that is inside
-        share = np.clip((width / 2 + bw / 2 - np.abs(at - middle)) / bw, 0, 1)
-        return float(np.sum(power * share))
-    main = inside(0.0) or 1e-20
+    main = within(level, at, width)
+    main = -200.0 if main is None else main
     out = []
     for k in (-2, -1, 1, 2):
-        b = inside(k * spacing)
-        out.append(None if b is None else round(10 * float(np.log10(b / main + 1e-20)), 1))
-    return {"main": 10 * float(np.log10(main / 1.5)), "beside": out, "spacing": spacing}
+        b = within(level, at, width, k * spacing)
+        out.append(None if b is None else round(b - main, 1))
+    return {"main": main, "beside": out, "spacing": spacing}

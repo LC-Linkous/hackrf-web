@@ -26,7 +26,7 @@
 .kind svg { width: 70px; height: 25px; } .kind path { fill: none; stroke: var(--ink-2); stroke-width: 1.8; }
 .kind:hover:not(:disabled) { border-color: var(--ink-3); } .kind[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); font-weight: 700; } .kind[aria-pressed="true"] path { stroke: var(--accent); }
 #transmit #txUse { margin: 0; max-width: 68ch; } #transmit h4 { margin: 0 0 6px; font-size: .84rem; font-weight: 600; color: var(--ink-2); } .part { border-top: 1px solid var(--edge); margin-top: 12px; padding-top: 10px; }
-.num { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px; border: 1px solid var(--edge); border-radius: 50%; font: 600 .8rem var(--font); color: var(--ink-2); background: var(--field); }
+#transmit i.num { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px; border: 1px solid var(--edge); border-radius: 50%; font: 600 .8rem var(--font); color: var(--ink-2); background: var(--field); }
 .fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
 #transmit .fields .field, #limits .field { margin: 0; } .fields :is(input, select) { height: 34px; padding-block: 0; } .fields input { width: 112px; } .fields .wide { flex: 1 1 100%; } .fields .wide select { width: 100%; } #tx-text, #tx-pattern { width: 180px; font-family: var(--mono); }
 .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 22px; } #transmit .levels .field { margin: 0; } .levels label, #limits .field label { display: flex; justify-content: space-between; } .levels input { width: 100%; }
@@ -78,9 +78,9 @@
 /* labels on a recording */
 .fall .marks { position: absolute; inset: 0 0 auto; height: 170px; overflow: hidden; pointer-events: none; } .fall .mark { position: absolute; box-sizing: border-box; min-width: 3px; border: 1.5px solid #ffd54a; box-shadow: 0 0 0 1px rgb(0 0 0 / .55); }
 .fall .mark span { position: absolute; left: 0; bottom: 100%; max-width: 160px; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; color: #000; background: #ffd54a; } .fall .mark[style*="top: 0%"] span { bottom: auto; top: 0; }
-#labels { width: min(820px, calc(100vw - 24px)); } #labels .fields { margin-top: 12px; } #labels .fall { margin-top: 10px; } #labName { width: 170px; } #labNote { width: 230px; } #labels .row.check { height: 34px; margin: 0; align-items: center; } #labels .row.check input { width: auto; height: auto; margin: 0; }
+#labels { width: min(820px, calc(100vw - 24px)); } #labels .field { margin: 0; } #labels .fields { margin-top: 12px; } #labels .fall { margin-top: 10px; } #labName { width: 170px; } #labNote { width: 230px; } #labels .row.check { height: 34px; margin: 0; align-items: center; } #labels .row.check input { width: auto; height: auto; margin: 0; }
 #labels .seq li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--edge); font-variant-numeric: tabular-nums; } #labels .seq { max-height: 210px; } #labels .btn { height: 34px; } #labels .seq .btn { height: auto; }
-#trigFields input { width: 100%; box-sizing: border-box; min-width: 0; }
+#trigFields input { width: 100%; box-sizing: border-box; min-width: 0; } #trigFields .field { display: flex; flex-direction: column; justify-content: flex-end; } #trigFields label { white-space: normal; }
 .zoombar :is(#zoomRoll, #zoomSpacing) { width: 76px; }
 .seq .open:disabled { opacity: 1; color: inherit; cursor: default; }
 .tx-warning { border: 1px solid var(--warn); border-radius: var(--radius); padding: 8px 10px; margin: 8px 0 0; color: var(--warn); font-size: .88rem; }

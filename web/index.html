@@ -34,7 +34,7 @@
   <button type="button" class="badge onair" id="txBadge" title="End the transmission" hidden>● ON AIR · Stop</button>
   <span class="spacer"></span>
   <div class="recbar" id="recBar" role="group" aria-label="Recording">
-    <span class="recstatus" id="recStatus" role="status"></span>
+    <span class="recstatus" id="recStatus"></span><span class="sr" id="saidAloud" role="status"></span>
     <label class="reclimit" id="recLimit" hidden>stop after <input type="number" id="recMax" value="10" min="1" max="3600" step="1"> s</label>
     <button class="btn small" id="recStart" disabled><i class="recdot"></i>Record</button>
     <button class="btn small" id="recStop" disabled>Stop</button>
@@ -129,7 +129,7 @@ uv run hackrf-web</pre>
           </section>
           <section class="card">
             <h3>The bridge is already running</h3>
-            <p>Paste the token that it printed. It is new each time the bridge starts, and never stored.</p>
+            <p>Paste the token that it printed. It is new each time the bridge starts, and this tab forgets it when it closes.</p>
             <form class="token" id="tokenForm">
               <div class="field"><label for="bridgeAddr">Address</label><input type="text" id="bridgeAddr" value="127.0.0.1:8765" spellcheck="false"></div>
               <div class="field"><label for="bridgeToken">Token</label><input type="text" id="bridgeToken" autocomplete="off" spellcheck="false"></div>
@@ -179,7 +179,7 @@ uv run hackrf-web</pre>
         </form>
         <section class="card" id="stepResult">
           <h3>Progress and result</h3>
-          <p id="runState" role="status"></p>
+          <p id="runState"></p>
           <progress id="runBar" value="0" max="1" aria-label="Progress of the run" hidden></progress>
           <ul class="reclist" id="runFiles"></ul>
           <div class="chart-wrap" hidden><canvas id="stepLevels" role="img" aria-label="Signal and noise at each step"></canvas></div>
@@ -519,7 +519,7 @@ uv run hackrf-web</pre>
             <div class="under"><p class="hint" id="diagHint" hidden>Stop what is running first: only one program at a time can use the board.</p><div class="preflight" id="preflightOut" role="status" hidden></div></div>
           </div>
           <div class="set">
-            <div class="what"><span class="label">Report for an issue</span><p class="hint">It holds your board's serial number and the recordings folder. Look through it before you post it.</p></div>
+            <div class="what"><span class="label">Report for an issue</span><p class="hint">It holds your board's serial number, the recordings folder, all settings, what the experiment is called and its notes, and the text of the Console. Look through it before you post it.</p></div>
             <div class="ctl"><button type="button" class="btn" id="diagBtn" disabled title="Versions, preflight, session status and the last frame headers, in one file">Download report</button></div>
           </div>
           <div class="set">
@@ -742,7 +742,7 @@ uv run hackrf-web</pre>
                 <div class="field"><label for="trigWithin">Wait at most (min)</label><input type="number" id="trigWithin" value="60" min="0.1" max="1440" step="any"></div>
               </div>
               <button type="button" class="btn small" id="trigGo">Wait for a signal</button>
-              <p class="hint" id="trigText" role="status"></p>
+              <p class="hint" id="trigText"></p>
             </section>
             <section>
               <span class="label group">Recorded while scanning</span>
@@ -896,13 +896,21 @@ uv run hackrf-web</pre>
 </dialog>
 <dialog id="labels" aria-labelledby="labTitle">
   <h3 id="labTitle"></h3>
-  <p class="hint">Written into the recording's own SigMF file, where other programs find them, too. Drag over the part you mean.</p>
+  <p class="hint">Written into the recording's own SigMF file, where other programs find them, too. Drag over the part you mean, or type it.</p>
   <div class="fall" id="labFall" hidden></div>
-  <form class="fields" id="labForm">
-    <div class="field"><label for="labName">Label</label><input type="text" id="labName" maxlength="60" autocomplete="off"></div>
-    <div class="field"><label for="labNote">Note</label><input type="text" id="labNote" maxlength="1000" autocomplete="off"></div>
-    <label class="row check"><input type="checkbox" id="labWhole"> <span>All frequencies</span></label>
-    <button type="submit" class="btn" id="labAdd">Add label</button>
+  <form id="labForm">
+    <div class="fields">
+      <div class="field"><label for="labFrom">From (s)</label><input type="number" id="labFrom" min="0" step="any"></div>
+      <div class="field"><label for="labLong">Length (s)</label><input type="number" id="labLong" min="0" step="any"></div>
+      <div class="field"><label for="labLow">Lowest (MHz)</label><input type="number" id="labLow" step="any"></div>
+      <div class="field"><label for="labHigh">Highest (MHz)</label><input type="number" id="labHigh" step="any"></div>
+      <label class="row check"><input type="checkbox" id="labWhole"> <span>All frequencies</span></label>
+    </div>
+    <div class="fields">
+      <div class="field"><label for="labName">Label</label><input type="text" id="labName" maxlength="60" autocomplete="off" autofocus></div>
+      <div class="field"><label for="labNote">Note</label><input type="text" id="labNote" maxlength="1000" autocomplete="off"></div>
+      <button type="submit" class="btn" id="labAdd">Add label</button>
+    </div>
   </form>
   <p class="hint" id="labPart"></p>
   <ul class="seq" id="labList"></ul>

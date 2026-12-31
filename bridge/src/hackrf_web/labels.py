@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import json
+import math
 import os
-from typing import Any
+import tempfile
+import threading
+import time
+from typing import Any, Callable
 
 from .params import BridgeError, number
 
 MOST = 1000                     # in one recording
 GENERATOR = "hackrf-web"
+
+
+_lock = threading.RLock()       # read, change and write is one step, or a label can be lost
 
 
 def _sidecar(path: str) -> str:
@@ -26,15 +33,27 @@ def _load(path: str) -> dict[str, Any]:
 
 def _save(path: str, meta: dict[str, Any]) -> None:
     """All of it or nothing: a sidecar cut short would cost the recording."""
-    whole, new = _sidecar(path), _sidecar(path) + ".new"
+    whole, new = _sidecar(path), f"{_sidecar(path)}.{os.getpid()}.new"
 
     def first(a: Any) -> float:
         start = a.get("core:sample_start") if isinstance(a, dict) else None
         return start if isinstance(start, (int, float)) else 0
     meta["annotations"].sort(key=first)             # SigMF wants them in this order
-    with open(new, "w", encoding="utf-8") as f:
-        json.dump(meta, f, indent=2, allow_nan=False)
-    os.replace(new, whole)
+    try:
+        with open(new, "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2, allow_nan=False)
+        for wait in (0.02, 0.1, 0.5, None):
+            try:
+                os.replace(new, whole)
+                return
+            except PermissionError:                 # Windows, while anybody reads it
+                if wait is None:
+                    raise
+                time.sleep(wait)
+    except BaseException:
+        if os.path.exists(new):
+            os.remove(new)
+        raise
 
 
 def raw(path: str) -> list[Any]:
@@ -45,12 +64,12 @@ def raw(path: str) -> list[Any]:
         return []
 
 
-def put_back(path: str, annotations: list[Any]) -> None:
-    """After the sidecar was written anew."""
-    if annotations:
-        meta = _load(path)
-        meta["annotations"] = annotations
-        _save(path, meta)
+def renew(path: str, write: Callable[[str], Any]) -> None:
+    """The sidecar anew, with the labels it has. write(path) writes one beside another path."""
+    with _lock, tempfile.TemporaryDirectory(prefix="hackrf-web-", ignore_cleanup_errors=True) as d:
+        beside = os.path.join(d, os.path.basename(path))        # it has the name of the file in it
+        write(beside)
+        _save(path, {**_load(beside), "annotations": raw(path)})
 
 
 def of(path: str, rate: float, count: int) -> list[dict[str, Any]]:
@@ -62,40 +81,44 @@ def of(path: str, rate: float, count: int) -> list[dict[str, Any]]:
             size = count - start if size is None else int(size)
             lo, hi = a.get("core:freq_lower_edge"), a.get("core:freq_upper_edge")
             both = lo is not None and hi is not None
+            if not all(math.isfinite(v) for v in (start, size, *((lo, hi) if both else ()))):
+                continue
             out.append({"id": i, "from": start / rate, "seconds": size / rate,
                         "f_min": float(lo) if both else None, "f_max": float(hi) if both else None,
                         "label": str(a.get("core:label") or a.get("core:description") or ""),
                         "comment": str(a.get("core:comment") or "")})
-        except (KeyError, TypeError, ValueError, AttributeError):
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             continue                                # somebody else's, and not to be understood
     return out
 
 
 def add(path: str, start: int, count: int, label: str, comment: str = "",
         lo: float | None = None, hi: float | None = None) -> None:
-    meta = _load(path)
-    if len(meta["annotations"]) >= MOST:
-        raise ValueError(f"it has {MOST} labels already")
-    meta["annotations"].append({
-        "core:sample_start": start, "core:sample_count": count, "core:label": label,
-        "core:generator": GENERATOR,
-        **({"core:freq_lower_edge": lo, "core:freq_upper_edge": hi} if lo is not None else {}),
-        **({"core:comment": comment} if comment else {})})
-    _save(path, meta)
+    with _lock:
+        meta = _load(path)
+        if len(meta["annotations"]) >= MOST:
+            raise ValueError(f"it has {MOST} labels already")
+        meta["annotations"].append({
+            "core:sample_start": start, "core:sample_count": count, "core:label": label,
+            "core:generator": GENERATOR,
+            **({"core:freq_lower_edge": lo, "core:freq_upper_edge": hi} if lo is not None else {}),
+            **({"core:comment": comment} if comment else {})})
+        _save(path, meta)
 
 
 def change(path: str, about: dict[str, Any], p: dict[str, Any]) -> None:
     """Add one ({ from, seconds, f_min, f_max, label, comment }) or take one away ({ remove })."""
     rate, center = float(about["sample_rate"]), float(about["center"])
     if p.get("remove") is not None:
-        gone, meta = number(p, "remove", 0, 1e6), _load(path)
-        if gone != int(gone) or gone >= len(meta["annotations"]):
-            raise BridgeError("bad_request", "there is no such label")
-        was = meta["annotations"].pop(int(gone))
-        # It was counted from a list that may have changed since, by another page
-        if not isinstance(was, dict) or str(was.get("core:label") or "") != p.get("label"):
-            raise BridgeError("bad_request", "the labels have changed: look again")
-        _save(path, meta)
+        with _lock:
+            gone, meta = number(p, "remove", 0, 1e6), _load(path)
+            if gone != int(gone) or gone >= len(meta["annotations"]):
+                raise BridgeError("bad_request", "there is no such label")
+            was = meta["annotations"].pop(int(gone))
+            # It was counted from a list that may have changed since, by another page
+            if not isinstance(was, dict) or str(was.get("core:label") or "") != p.get("label"):
+                raise BridgeError("bad_request", "the labels have changed: look again")
+            _save(path, meta)
         return
     total = os.path.getsize(path) // 2
     start = int(number(p, "from", 0, total / rate) * rate)

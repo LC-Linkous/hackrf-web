@@ -81,11 +81,18 @@ board and [sdr-dsp](https://github.com/LC-Linkous/sdr_dsp_python) does most of t
 - **Frequencies and levels:** IQ mode read half a bin too high (2 kHz at 8 MHz), band power
   1.8 dB too high, and wide scans could be drawn in pieces.
 - **Stopping:** a stalled scan could not be stopped, and a lost board was not reported.
+- **Files:** one damaged sidecar hid all the other recordings. Labels are kept if two things
+  change them at once.
+- **Decoding:** a malformed packet costs only itself, not the whole run.
 - **Sound:** pieces were lost when the computer was busy, which moving the mouse was enough
   for, and a WAV with lost pieces played too fast.
 - **Memory:** a page that stopped reading, or a monitor that was stopped while it was behind,
   made the bridge grow.
+- **Exports:** a name with a line break in it could break a row of a CSV. Names and messages are
+  written as they were received. The one addition is an apostrophe before what a spreadsheet would
+  run as a formula, and opening the file on the page takes it off again.
 - **Security:** text from outside is never put into the page as HTML or into a CSV as a formula.
+  The token doesn't stay in the address bar.
   The bridge refuses web pages it doesn't know, even with the token.
 
 What changed in the messages between page and bridge is in [PROTOCOL.md](PROTOCOL.md), and every

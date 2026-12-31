@@ -6,6 +6,7 @@ within the limits in txlimits.py. Finding nothing does not mean that nothing is 
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
+import struct
 import time
 from collections.abc import Callable
 from typing import Any
@@ -64,8 +65,12 @@ def identify(path: str, count: int, rate: float, center: float, lo: float, hi: f
                 part = np.asarray(codes[2 * number * BLOCK:2 * (number + 1) * BLOCK], np.float32)
                 x = np.zeros(BLOCK, np.complex64)
                 x[:len(part) // 2] = (part[0::2] + 1j * part[1::2]) / 128
-                found += [{k: p[k] for k in ("at", "type", "who", "name", "info", "freq")}
-                          | {"decode": name} for p in decoder.block(number, x)]
+                try:
+                    found += [{k: p[k] for k in ("at", "type", "who", "name", "info", "freq")}
+                              | {"decode": name} for p in decoder.block(number, x)]
+                except (ArithmeticError, LookupError, ValueError, struct.error) as e:
+                    skipped.append({"decode": name, "why": f"it could not read something: {e}"})
+                    break
     del codes
     found.sort(key=lambda p: p["at"])
     return {"found": found[:MOST], "total": len(found), "looked": looked, "skipped": skipped,

@@ -12,7 +12,7 @@ authors = [{ name = "Lauren Linkous" }]
 # hackrf-web is installed from a checkout with `uv sync`, not from PyPI.
 dependencies = [
     "numpy>=1.26",
-    "websockets>=13",     # the bridge uses the websockets.asyncio API (13+)
+    "websockets>=14",     # 13 has the asyncio API too, but loses pages that reload
     "hackrfpy>=1.4.0,<2", # 1.4.0 has antenna power and clock correction for live streams
     "sdr-dsp>=1.0,<2",
 ]
@@ -47,6 +47,10 @@ build-backend = "hatchling.build"
 packages = ["src/hackrf_web"]
 # the page is copied into src/hackrf_web/web/ by tools-sync-page.py in the
 # repo root before `uv build`; the bridge serves it at GET / (--local-page)
+
+[tool.hatch.build.targets.sdist]
+# what belongs to whoever builds it
+exclude = [".env", "tx-limits.json", "*.iq", "*.sigmf-meta"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

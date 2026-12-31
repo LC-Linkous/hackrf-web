@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 
 const REPO = 'https://github.com/LC-Linkous/hackrf-web';
+/** The bridge to install: a script goes on working with the release it was made with. */
+const BRIDGE = v => `hackrf-web @ git+${REPO}${/^\d+\.\d+\.\d+$/.test(v || '') ? `@v${v}` : ''}#subdirectory=bridge`;
 /** Any value as Python writes it. */
 export const py = v => v && typeof v === 'object' ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${py(x)}`).join(', ')}}` : v == null ? 'None' : v === true ? 'True' : v === false ? 'False' : typeof v === 'string' ? JSON.stringify(v) : Number.isInteger(v) && Math.abs(v) >= 1e6 && v % 1000 === 0 ? `${v / 1e6}e6` : String(v);
 /** The same with a line for each value. */
@@ -195,7 +197,7 @@ def main() -> None:
                              extra={"hackrf:bias_tee": POWER})
             print("wrote", name)
 `],
-  steps: j => [`Measure a signal while ${{ freq: 'the frequency', lna: 'the LNA gain', vga: 'the VGA gain', sample_rate: 'the sample rate', baseband_bw: 'the analog filter' }[j.vary]} changes in steps.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `import csv
+  steps: j => [`Measure a signal while ${{ freq: 'the frequency', lna: 'the LNA gain', vga: 'the VGA gain', sample_rate: 'the sample rate', baseband_bw: 'the analog filter' }[j.vary]} changes in steps.`, [HACKRFPY, BRIDGE(j.version)], `import csv
 import time
 
 from hackrfpy import HackRF
@@ -233,7 +235,7 @@ def main() -> None:
             print(f"{value:>12g}  {r['level']:7.1f} dBFS  noise {r['noise']:7.1f}  S/N {r['snr']}")
     print("wrote", OUT)
 `],
-  transmit: j => [`Transmit: ${j.name}, at ${MHZ(j.freq)} MHz.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `from hackrfpy import HackRF
+  transmit: j => [`Transmit: ${j.name}, at ${MHZ(j.freq)} MHz.`, [HACKRFPY, BRIDGE(j.version)], `from hackrfpy import HackRF
 ${j.what === 'tone' ? '' : 'from hackrf_web.prepare import Prepared      # the same code the page uses\n'}from hackrf_web.txlimits import Guard
 
 FREQ = ${py(j.freq)}            # Hz
@@ -274,7 +276,7 @@ ${j.what === 'tone' ? `    ask(0, 0)
         made.drop()
 `}    print("done")
 `],
-  monitor: j => [`${j.decode === 'bursts' ? 'List every burst' : `Decode ${j.label || j.decode}`} at ${MHZ(j.center)} MHz for ${py(j.seconds)} s.`, [HACKRFPY, `hackrf-web @ git+${REPO}#subdirectory=bridge`], `import json
+  monitor: j => [`${j.decode === 'bursts' ? 'List every burst' : `Decode ${j.label || j.decode}`} at ${MHZ(j.center)} MHz for ${py(j.seconds)} s.`, [HACKRFPY, BRIDGE(j.version)], `import json
 import time
 
 from hackrfpy import HackRF
@@ -303,6 +305,6 @@ def main() -> None:
 
 /** job: { kind: 'scan' | 'iq' | 'listen' | 'monitor', … }. about: { made, experiment: [[name, text], …] }. → { name, text } */
 export function script(job, about = {}) {
-  const [title, needs, body] = JOBS[job.kind](job), file = `hackrf-${job.kind}.py`;
+  const [title, needs, body] = JOBS[job.kind]({ version: about.made?.split(' ')[0], ...job }), file = `hackrf-${job.kind}.py`;
   return { name: file, text: `${head(title, needs, { ...about, file })}${body.trimEnd()}\n\n\nif __name__ == "__main__":\n    main()\n` };
 }

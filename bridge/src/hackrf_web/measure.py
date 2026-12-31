@@ -14,7 +14,7 @@ from typing import Any, Protocol
 import numpy as np
 from sdr_dsp.core import estimate_cfo, estimate_fm_cfo, fm_pilot_excess_db, psd
 
-from .channel import Channel
+from .channel import Channel, on_grid
 from .params import BridgeError
 
 RATE = 500e3                    # samples a second of the channel that is looked at
@@ -46,6 +46,7 @@ class OffsetMeter:
                               "least 0.15 MHz beside its centre, where the DC spike is")
         self.freq, self.kind = freq, kind
         self._channel = Channel(rate, freq - center, round(rate / RATE), HALF, 1.5 * HALF)
+        self._beside = on_grid(rate, freq - center) - (freq - center)   # Hz, of the oscillator
         self._parts: list[np.ndarray] = []
         self._have = 0
         self.ready = threading.Event()
@@ -71,6 +72,7 @@ class OffsetMeter:
             if level[inside].max() - np.median(level[inside]) < 15:
                 raise BridgeError("bad_request", "nothing stands out there like a carrier")
             offset = estimate_cfo(iq, RATE, nfft=131072)
+        offset = float(offset) + self._beside
         return {"offset": round(float(offset), 1),
                 "ppm": round(-float(offset) / self.freq * 1e6, 2)}
 

@@ -44,10 +44,11 @@ def _signal(iq: np.ndarray, rate: float) -> float:
     Whole, so that a chance tenth of a dB can't argue for more gain: on a tie
     the search takes less. The DC spike and the filter's edges don't count.
     """
-    freqs, level = psd(remove_dc(iq), sample_rate=rate, nfft=1024, window="hann",
+    nfft = 1024 if rate <= 4e6 else 4096            # so that the spike stays that narrow
+    freqs, level = psd(remove_dc(iq), sample_rate=rate, nfft=nfft, window="hann",
                        scaling="dbfs")
     away = np.abs(freqs)
-    seen = level[(away > rate / 200) & (away < 0.4 * rate)]
+    seen = level[(away > min(rate / 200, 12e3)) & (away < 0.4 * rate)]
     return float(round(float(seen.max() - np.median(seen))))
 
 

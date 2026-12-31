@@ -30,16 +30,30 @@ def about_recording(path: str) -> dict[str, Any]:
             "sample_rate": rate, "seconds": round(count / rate, 1)}
 
 
+def _is_one(folder: str, entry: os.DirEntry[str]) -> bool:
+    stem, ext = os.path.splitext(entry.name)
+    return ext.lower() in (".iq", ".sigmf-data") and entry.is_file() and os.path.exists(
+        os.path.join(folder, stem + ".sigmf-meta"))
+
+
+def where(folder: str, name: Any) -> str:
+    """The path of one of recordings(). Never any other file."""
+    for entry in os.scandir(folder) if os.path.isdir(folder) else ():
+        if entry.name == name and _is_one(folder, entry):
+            return entry.path
+    raise ValueError(f"there is no recording called {name}")
+
+
 def recordings(folder: str) -> list[dict[str, Any]]:
     """Every recording in the folder, newest first. `problem` says why one can't be played."""
     out = []
     for entry in os.scandir(folder) if os.path.isdir(folder) else ():
-        stem, ext = os.path.splitext(entry.name)
-        meta = os.path.join(folder, stem + ".sigmf-meta")
-        if ext.lower() not in (".iq", ".sigmf-data") or not entry.is_file() or not os.path.exists(
-                meta):
+        if not _is_one(folder, entry):
             continue
-        stat = entry.stat()
+        try:
+            stat = entry.stat()
+        except OSError:                             # deleted since
+            continue
         about: dict[str, Any] = {"name": entry.name, "bytes": stat.st_size, "t": stat.st_mtime}
         try:
             about |= about_recording(entry.path)
@@ -47,20 +61,19 @@ def recordings(folder: str) -> list[dict[str, Any]]:
             title = made.get("experiment", {}).get("name") if made else None
             about |= {"details": bool(made), "title": title if isinstance(title, str) else "",
                       "labels": len(labels.raw(entry.path))}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            about["problem"] = str(e)
+        except Exception as e:      # a sidecar can have anything in it, and must not hide the rest
+            about["problem"] = str(e) or type(e).__name__
         out.append(about)
     return sorted(out, key=lambda a: -a["t"])
 
 
-def find(folder: str, name: str) -> tuple[str, dict[str, Any]]:
-    """The path of one of recordings(), and what about_recording() says. Never any other file."""
-    for a in recordings(folder):
-        if a["name"] == name:
-            if "problem" in a:
-                raise ValueError(f"can't play {name}: {a['problem']}")
-            return os.path.join(folder, name), a
-    raise ValueError(f"there is no recording called {name}")
+def find(folder: str, name: Any) -> tuple[str, dict[str, Any]]:
+    """The path of one of recordings(), and what about_recording() says."""
+    path = where(folder, name)
+    try:
+        return path, about_recording(path)
+    except Exception as e:
+        raise ValueError(f"can't play {name}: {e}") from e
 
 
 @contextmanager

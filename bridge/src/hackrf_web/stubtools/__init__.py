@@ -30,7 +30,7 @@ def install(folder: str) -> str:
         module = f"{__name__}.{tool}"
         path = os.path.join(folder, tool)
         if os.name == "nt":
-            with open(path + ".bat", "w", newline="") as fh:
+            with open(path + ".bat", "w", newline="", encoding="oem") as fh:      # as cmd reads it
                 fh.write(f'@echo off\r\nset "HACKRF_WEB_STUB_DIR={folder}"\r\n'
                          f'"{sys.executable}" -m {module} %*\r\n')
         else:

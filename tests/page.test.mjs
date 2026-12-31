@@ -329,7 +329,7 @@ test('what is typed on the Transmit tab becomes what the bridge asks for', async
   assert.throws(() => plan('fm', { tone: 'x', deviation: '5' }, common), /Tone/); assert.throws(() => plan('file', usual('file'), common), /recording/); assert.throws(() => plan('morse', { text: ' ', wpm: '15' }, common), /Text/); assert.throws(() => plan('tone', {}, { ...common, freq: NaN }), /Frequency/);
   assert.match(onReceiver(plan('am', usual('am'), common)), /12 dB lower/); assert.equal(mostOut(433e6) - 30, -15); assert.equal(rangesText([[433.05e6, 434.79e6], [902e6, 928e6]]), '433.05-434.79, 902-928');
   const l = { ranges: [[902e6, 928e6]], max_txvga: 20, amp: false, max_seconds: 30, bridge: { ranges: [], max_txvga: 47, amp: true, max_seconds: 10 }, protected: [[1559e6, 1610e6, 'GPS']] };
-  assert.equal(forbidden(l, 914e6, 915e6), ''); assert.match(forbidden(l, 927.9e6, 928.1e6), /902-928/); assert.match(forbidden({ ...l, ranges: [] }, 1575e6, 1576e6), /GPS/); assert.equal(forbidden(null, 1, 2), '');
+  assert.equal(forbidden(l, 914e6, 915e6), ''); assert.match(forbidden(l, 927.9e6, 928.1e6), /902-928/); assert.match(forbidden({ ...l, ranges: [] }, 1550e6, 1551e6, [1540e6, 1560e6]), /GPS/); assert.equal(forbidden(l, 914e6, 915e6, [900e6, 930e6]), ''); assert.match(forbidden({ ...l, ranges: [] }, 1575e6, 1576e6), /GPS/); assert.equal(forbidden(null, 1, 2), '');
   assert.equal(tooMuch(l, { txvga: 20, amp: false, seconds: 10 }), ''); assert.match(tooMuch(l, { txvga: 21, amp: false, seconds: 1 }), /20 dB/); assert.match(tooMuch(l, { txvga: 0, amp: true, seconds: 1 }), /amplifier/); assert.match(tooMuch(l, { txvga: 0, amp: false, seconds: 11 }), /10 s/);
 });
 
@@ -533,6 +533,38 @@ test('ideal points, the parts that labels name, and the box over them', async ()
   for (const [m, n] of [['bpsk', 2], ['qpsk', 4], ['pi4dqpsk', 4], ['psk8', 8], ['qam16', 16], ['qam64', 64], ['qam256', 256]]) { const p = idealPoints(m); assert.equal(p.length, n); assert.ok(Math.abs(p.reduce((s, [a, b]) => s + a * a + b * b, 0) / n - 1) < 1e-9, m); assert.equal(new Set(p.map(q => q.map(v => v.toFixed(6)).join())).size, n); }
   const o = { center: 100e6, sample_rate: 2e6, seconds: 4 }; assert.deepEqual(boxOf({ from: 1, seconds: 2, f_min: 99.5e6, f_max: 100.5e6, label: 'x' }, o), { l: 0.25, r: 0.75, t: 0.25, b: 0.75, name: 'x' }); assert.deepEqual(boxOf({ from: 3, seconds: 9, f_min: null, f_max: null, label: '' }, o), { l: 0.75, r: 1, t: 0, b: 1, name: '' });
   const says = modulation => onReceiver({ freq: 1e8, params: { signal: { kind: 'digital', modulation, symbol_rate: 1e4, rolloff: 0.2 } } }); assert.match(says('dqpsk'), /as QPSK, roll-off 0\.2/); assert.match(says('qam64'), /as 64-QAM/); assert.match(says('oqpsk'), /no demodulator/);
+});
+
+test('a name from the air comes back from a file as it was', async () => {
+  const { toCsv, cell } = await js('ui/packets.js'), { exportCsv } = await js('ui/packetdb.js'), { readPackets, csvRows } = await js('ui/packetfile.js');
+  const names = ['=1+1', "'=1+1", "''=1+1", '-5', "'-5", '-x', '+49 170', '@home', "'quoted'", 'a,b', 'say "hi"', 'one\rtwo', 'one\r\ntwo', '\r', 'tab\there', ' spaces ', 'nul\u0000bell\u0007', 'ä€😀', '#5', 'x'.repeat(9000)];
+  for (const n of names) { const c = cell(n), back = csvRows(`${c}\n`)[0][0]; assert.equal(/^'+[=+\-@]/.test(back) ? back.slice(1) : back, n); if (/^[=+@]/.test(n)) assert.match(c, /^"?'/); }
+  const pkts = names.map((name, i) => blePacket({ t: i + 1, name, seen: 1, protocol: 'BLE', kind: 'ble', raw: 'ab'.repeat(4000) }));
+  for (const text of [toCsv(pkts), exportCsv(pkts)]) { const bytes = new TextEncoder().encode(text), got = await readPackets({ name: 'monitor-ble-x.csv', bytes: bytes.length, read: async (o, n) => bytes.slice(o, o + n).buffer }, 1000); assert.deepEqual(got.packets.map(([, p]) => p.name), names); assert.equal(got.odd, 0); assert.ok(got.packets.every(([, p]) => p.raw.length === 8000)); }
+});
+
+test('a fact is found under its own name, also where the page has a name like it', async () => {
+  const { compileFilter } = await js('ui/packetfilter.js'), hit = (f, p) => { const c = compileFilter(f); assert.equal(c.error, ''); return c.test(p); };
+  const pager = { kind: 'pager', protocol: 'Pager', who: '2029568', freq: 930e6, level: -40, raw: '', facts: { length: 24 } }, burst = { kind: 'bursts', protocol: 'Burst', who: '433.92 MHz', freq: 433.92e6, seconds: 0.03, level: -40, raw: '', facts: {} };
+  assert.ok(hit('length > 20', pager) && !hit('length > 30', pager)); assert.ok(hit('length > 20', burst) && !hit('length > 40', burst) && hit('length == 30 ms', burst));
+  assert.ok(hit('bytes == 12', { ...pager, facts: { bytes: 12 } })); assert.ok(hit('address == 5', { ...pager, facts: { address: '5' } }));
+  const long = { ...pager, who: '4297068542' }; assert.ok(hit('who == 4297068542', long) && !hit('who == 4297068543', long) && hit('who != 4297068543', long));
+});
+
+test('a script asks for the release it was made with', async () => {
+  const { script } = await js('ui/pyscript.js'), job = { kind: 'monitor', decode: 'ble', center: 2426e6, sample_rate: 4e6, lna: 0, vga: 0, amp: false, seconds: 5 };
+  assert.match(script(job, { made: '0.3.0 on 2026-01-01' }).text, /hackrf-web @ git\+https:\/\/github.com\/LC-Linkous\/hackrf-web@v0\.3\.0#subdirectory=bridge/);
+  assert.match(script(job, { made: '0.3.0.dev0 on 2026-01-01' }).text, /hackrf-web#subdirectory=bridge/);
+});
+
+test('the symbol rate that is asked for is the one that is sent', async () => {
+  const { SIGNALS, plan, numbers } = await js('ui/txform.js'), usual = Object.fromEntries(SIGNALS.digital.fields.map(f => [f[0], String(f[3])])), common = { freq: 433.92e6, once: false, pause: 0, amplitude: 64, sample_rate: 0, offset: 0 };
+  for (const kbd of [115.2, 9.6, 10, 270.833, 4.8]) {
+    const s = plan('digital', { ...usual, symbol_rate: String(kbd) }, common).params.signal, per = s.sample_rate / s.symbol_rate;
+    assert.ok(Math.abs(per / Math.round(per) - 1) < 1e-6 && Math.round(per) % 2 === 0 && s.sample_rate >= 2e6 && s.sample_rate <= 20e6, `${kbd}: ${s.sample_rate}`);
+  }
+  const p = plan('digital', { ...usual, symbol_rate: '115.2' }, { ...common, sample_rate: 2e6 });
+  assert.match(JSON.stringify(numbers(p, { crest: 1, made: { symbol_rate: 117647, sample_rate: 2e6 }, seconds: 1 }, { txvga: 0, amp: false, amplitude: 64 })), /117\.647 kBd/);
 });
 
 test('every signal has a tile, and says what it is in a sequence', async () => {

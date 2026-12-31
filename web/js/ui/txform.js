@@ -46,6 +46,8 @@ function needs(kind, v) {
   if (kind === 'fm') return [2 * (v.deviation + v.tone), v.deviation / 0.35]; if (kind === 'digital') return [2 * (v.deviation || 0) + 2 * v.symbol_rate, 4 * v.symbol_rate];
   return [2 * (v.tone || 0), 0];
 }
+/** A HackRF takes any rate: one with a whole, even number of samples for each symbol, or the symbol rate would be another. */
+const whole = (rate, symbols) => { if (!rate) return rate; const r = Math.round(2 * Math.ceil(rate / symbols / 2 - 1e-9) * symbols); return r <= 20e6 ? r : rate; };
 /**
  * What the fields ask for: { freq, params }. params is what tx.prepare takes, null for a carrier.
  * common: { freq (Hz), once, pause (s), amplitude, sample_rate (0: chosen to fit), offset (Hz), file, remove_dc, scale, sound, fade (s),
@@ -75,7 +77,7 @@ export function plan(kind, values, common) {
   }
   if (kind === 'digital') v.modulation = 'gfsk';
   if (kind === 'custom') { if (MODS.some(m => m[0] === v.modulation)) make = 'digital'; else { make = v.modulation; delete v.modulation; if (make === 'ofdm') { v.modulation = v.sub; delete v.sub; } if (!v.notch) delete v.notch; } }
-  const [wide, least] = needs(make, v), rate = common.sample_rate || RATES.find(r => r * USABLE >= wide + 2 * Math.abs(offset) && r >= least);
+  const [wide, least] = needs(make, v), fit = common.sample_rate ? 0 : RATES.find(r => r * USABLE >= wide + 2 * Math.abs(offset) && r >= least), rate = common.sample_rate || (make === 'digital' ? whole(fit, v.symbol_rate) : fit);
   if (!rate || wide > rate * USABLE || least > rate) throw new Error(`That is too wide for ${rate ? fmtHz(rate) : '20 MHz'} of sample rate.`);
   if (Math.abs(offset) > 0.4 * rate) throw new Error(`At this sample rate the offset can be ${0.4 * rate / 1e3} kHz at most.`);
   return { freq, params: { signal: { kind: make, ...v, sample_rate: rate, ...(offset && { offset }) }, amplitude: common.amplitude, ...how } };
@@ -105,6 +107,7 @@ export function numbers(p, ready, level) {
   if (s?.kind === 'chirp' && !p.params.once) out.push(['Rate', `${+(1 / (s.period + (p.params.pause || 0))).toPrecision(3)} sweeps/s`]);
   else if (ready && (ready.once || ready.pause)) out.push(['Length', `${secs(ready.seconds)}${ready.pause ? `, then ${secs(ready.pause)} pause` : ''}`]);
   out.push(['Gain', `VGA ${level.txvga} dB, amplifier ${level.amp ? 'on' : 'off'}`], ['Peak', `${ready ? ready.peak : level.amplitude} of 127`]);
+  const got = ready?.made?.symbol_rate, asked = s?.symbol_rate; if (got && asked && Math.abs(got / asked - 1) > 1e-3) out.push(['Symbol rate', `${+(got / 1e3).toFixed(3)} kBd: ${+(asked / 1e3).toFixed(3)} does not fit the sample rate`, true]);
   if (ready?.crest > 0) out.push(['Crest factor', `${ready.crest} dB`]);
   if (ready?.clipped > 0.001) out.push(['Clipped', `${(100 * ready.clipped).toFixed(1)}% of the samples`, true]);
   return out;
@@ -125,7 +128,7 @@ export function onReceiver({ freq, params }) {
   if (s.kind === 'fm') return `Listen at ${f}, ${s.deviation > 25e3 ? 'FM radio' : 'Narrow FM'}: a ${s.tone} Hz tone.`;
   if (s.kind === 'am') return `Listen at ${f}, AM: a ${s.tone} Hz tone. In the spectrum, a carrier with a line ${fmtHz(s.tone)} to each side, ${Math.round(-ratioDb(s.depth / 2))} dB lower.`;
   if (s.kind === 'morse') return `A keyed carrier at ${f}. To hear it, listen with Upper sideband 700 Hz below.`;
-  if (s.kind === 'noise') return `A flat level, ${fmtHz(s.width)} wide${s.notch ? `, with nothing in the middle ${fmtHz(s.notch)}. What fills that gap was made by whatever is not linear` : ''}.`;
+  if (s.kind === 'noise') return `A flat level, ${fmtHz(s.width)} wide${s.notch ? `, with nothing in the middle ${fmtHz(s.notch)}. What a receiver sees in that gap comes from whatever is not linear, and a little from the 8 bits of the board` : ''}.`;
   const eye = { fsk: 'frequency', gfsk: 'frequency', msk: 'frequency', gmsk: 'frequency', fsk4: 'frequency', ook: 'strength', ask4: 'strength' }[s.modulation], rate = `${+(s.symbol_rate / 1e3).toFixed(3)} kBd`;
   return eye ? `The Eye view at ${f}, by ${eye}: an open eye at ${rate}. Compare the bits with the pattern.` : s.modulation === 'oqpsk' ? `${rate} at ${f}. This page has no demodulator for it.` : `The Modulation view at ${f}, as ${{ dbpsk: 'BPSK', dqpsk: 'QPSK' }[s.modulation] || MODS.find(([k]) => k === s.modulation)[1]}, roll-off ${s.rolloff ?? 0.35}, ${rate}: the points and their error (EVM).`;
 }
@@ -163,8 +166,9 @@ export const INPUT_RATING = -5;
 /** '902-928, 433.05-434.79' ↔ [[lo, hi], …] in Hz. */
 export const rangesText = list => list.map(([a, b]) => `${+(a / 1e6).toFixed(6)}-${+(b / 1e6).toFixed(6)}`).join(', ');
 /** Why the limits don't allow this, or ''. The bridge checks again; this is to say it sooner. */
-export function forbidden(l, lo, hi) {
-  if (!l) return ''; const p = (l.protected || []).find(([a, b]) => lo < b && hi > a); if (p) return `${rangesText([p])} MHz is protected: ${p[2]}.`;
+export function forbidden(l, lo, hi, faint = null) {
+  const low = Math.min(lo, faint?.[0] ?? lo), high = Math.max(hi, faint?.[1] ?? hi);
+  if (!l) return ''; const p = (l.protected || []).find(([a, b]) => low < b && high > a); if (p) return `${rangesText([p])} MHz is protected: ${p[2]}.`;
   for (const [set, whose] of [[l.bridge, 'bridge/.env allows'], [l, 'The limits allow']]) if (set?.ranges?.length && !set.ranges.some(([a, b]) => a <= lo && hi <= b)) return `${whose} ${rangesText(set.ranges)} MHz.`; return '';
 }
 /** The same for the level and the time. */

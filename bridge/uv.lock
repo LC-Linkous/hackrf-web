@@ -105,7 +105,7 @@ requires-dist = [
     { name = "hackrfpy", specifier = ">=1.4.0,<2" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "sdr-dsp", specifier = ">=1.0,<2" },
-    { name = "websockets", specifier = ">=13" },
+    { name = "websockets", specifier = ">=14" },
 ]
 
 [package.metadata.requires-dev]

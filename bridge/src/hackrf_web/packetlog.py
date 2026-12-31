@@ -51,6 +51,14 @@ def read(folder: str, name: str, offset: int, length: int) -> bytes:
         return f.read(length)
 
 
+def guarded(x: str) -> str:
+    """For a CSV: all of it, with an apostrophe before what a spreadsheet would run as a formula.
+
+    One that has such an apostrophe already gets another, so that taking one off gives it back.
+    """
+    return "'" + x if re.match(r"'*[=+\-@]", x) else x
+
+
 class Seen:
     """How often the same packet has come: the same bytes, or if it has none, the same words."""
 
@@ -121,9 +129,7 @@ class PacketLog:
         if self.bursts:
             return [when, round(p["freq"]), round(p["width"]), f"{p['seconds']:.6f}",
                     f"{p['level']:.1f}", f"{p['above']:.1f}", p["steady"]]
-        # A name from the air must not become a formula when a spreadsheet opens this
-        who, name, says = ("'" + x if x[:1] in ("=", "+", "-", "@") else x
-                           for x in (p["who"], p["name"], p["info"]))
+        who, name, says = (guarded(p[k]) for k in ("who", "name", "info"))
         return [when, p["seen"], p["type"], who, name, says, round(p["freq"]),
                 f"{p['level']:.1f}", p["raw"], json.dumps(p["facts"], ensure_ascii=False)]
 

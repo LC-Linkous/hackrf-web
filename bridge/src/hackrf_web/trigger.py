@@ -124,27 +124,28 @@ class Trigger:
 
     def _decide(self, all_of_it: bool = False) -> None:
         with self._lock:
-            looked, loud = self._looked, list(self._loud)
+            looked = self._looked
         while self._held and not self.over:
             k, codes, when = self._held[0]
             if not (all_of_it or looked >= k + self._before
                     or len(self._held) > self._before + self._late):
                 return
             self._held.popleft()
-            near = [m for m in loud if k - self._after <= m[0] <= k + self._before]
-            if not near:
+            with self._lock:                        # what is over for good goes: a signal can last
+                while self._loud and self._loud[0][0] < k - self._after:
+                    self._loud.popleft()
+                near = next((m for m in self._loud if m[0] <= k + self._before), None)
+                last = next((m for m in reversed(self._loud) if m[0] <= k + self._before), None)
+            if near is None or last is None:
                 self._rest = False
                 self._close()
-                with self._lock:
-                    while self._loud and self._loud[0][0] < k - self._after:
-                        self._loud.popleft()
                 continue
             if self._rest:
                 continue
             if self._rec is None:
                 self._rec, self._first = self._begin(), k * BLOCK
-                self._marks = (near[0][1], near[0][2])
-            self._marks = (self._marks[0], max(self._marks[1], near[-1][2]))
+                self._marks = near[1], near[2]
+            self._marks = (self._marks[0], max(self._marks[1], last[2]))
             self._rec.write_codes(codes, when)
             if self._rec.full:
                 self._rest = True
@@ -164,10 +165,12 @@ class Trigger:
     def finish(self) -> None:
         """The session ends, or somebody stopped it. What is being written is kept."""
         self._worker.stop()
-        if self._rec is not None:
-            self._decide(True)
-        self._close()
-        self._held.clear()
+        try:
+            if self._rec is not None:
+                self._decide(True)
+        finally:                                    # also if the disk is full
+            self._held.clear()
+            self._close()
 
     @property
     def writing(self) -> Recorder | None:

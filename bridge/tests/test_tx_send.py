@@ -124,6 +124,7 @@ def test_what_was_prepared_is_what_is_sent(b: RunningBridge, radio_log: Any) -> 
     assert 10e3 < d["occupied"] < 25e3 and d["made"]["deviation"] == 5000
     assert radio_log("hackrf_transfer") == []               # so far nothing went out
     r = c.result("tx.send", {**SEND, "id": d["id"], "txvga": 7})
+    until("the tool saying how it was called", lambda: len(radio_log("hackrf_transfer")) == 1)
     (got,) = radio_log("hackrf_transfer")
     assert (got["-f"], got["-s"], got["-x"], got["-a"], got["-R"]) == (
         433_920_000, 2_000_000, 7, 0, True)
@@ -244,7 +245,7 @@ def test_all_of_a_signal_has_to_fit(b: RunningBridge) -> None:
     c.result("tx.limits", NARROW)
     d = c.result("tx.prepare", {"signal": {"kind": "noise", "width": 1e6}})
     want = {"duration": 2, "confirm": True, "id": d["id"]}
-    assert "927.2" in c.error("tx.send", {**want, "freq": 927.7e6})["message"]
+    assert "outside" in c.error("tx.send", {**want, "freq": 927.7e6})["message"]
     d = c.result("tx.prepare", {"signal": {"kind": "noise", "width": 1e6}})
     c.result("tx.send", {**want, "id": d["id"], "freq": 927e6})
     c.result("tx.stop")
@@ -254,7 +255,7 @@ def test_the_leak_in_the_centre_counts(b: RunningBridge, radio_log: Any) -> None
     # Regression: 1611 MHz is free, but it was sent with the board tuned to 1604 MHz
     c = b.connect()
     d = c.result("tx.prepare", {"signal": {**FM, "sample_rate": 20e6, "offset": 7e6}})
-    assert d["from"] > 6.9e6 and d["reach"][0] == 0 and d["reach"][1] == d["to"]
+    assert d["from"] > 6.9e6 and d["reach"][0] == 0 and d["reach"][1] >= d["to"]
     want = {**SEND, "id": d["id"], "freq": 1604e6}
     assert "satellite navigation" in c.error("tx.send", want)["message"]
     c.result("tx.limits", {**NARROW, "ranges": [[1615e6, 1620e6]]})
@@ -295,6 +296,50 @@ def test_all_of_it_is_where_the_board_can_send(b: RunningBridge, radio_log: Any)
     for freq in (1.2e6, 5999.8e6):
         assert "outside" in c.error("tx.send", {**SEND, "id": d["id"], "freq": freq})["message"]
     assert radio_log("hackrf_transfer") == []
+
+
+# Written down once more on purpose: taking one out of txlimits.py must not go unnoticed
+LIVES = [(108e6, 137e6), (156.7625e6, 156.8375e6), (161.9625e6, 162.0375e6), (242.95e6, 243.05e6),
+         (328.6e6, 335.4e6), (406e6, 406.1e6), (960e6, 1240e6), (1559e6, 1610e6),
+         (4200e6, 4400e6), (5000e6, 5150e6)]
+
+
+@pytest.mark.parametrize(("lo", "hi"), LIVES)
+def test_every_protected_band_from_all_sides(lo: float, hi: float) -> None:
+    guard = Guard()
+
+    def check(a: float, b: float, faint: tuple[float, float] | None = None) -> None:
+        guard.check(a, b, 0, False, 1, faint)
+    mid = (lo + hi) / 2
+    for a, b in ((mid, mid), (lo + 1, lo + 1), (hi - 1, hi - 1), (lo - 5e3, lo + 1),
+                 (hi - 1, hi + 5e3), (lo - 1e6, hi + 1e6)):
+        with pytest.raises(BridgeError, match="nothing is sent there"):
+            check(a, b)
+    for a, b in ((lo - 5e3, lo - 1), (hi + 1, hi + 5e3)):
+        check(a, b)
+        with pytest.raises(BridgeError, match="nothing is sent there"):     # something weak of it
+            check(a, b, (a - 1e4, b + 1e4))
+    assert len(guard.as_dict()["protected"]) == len(LIVES)
+
+
+@pytest.mark.parametrize("p", [
+    {"signal": {"kind": "carrier", "sample_rate": 20e6},
+     "impair": {"interferer": -23.5, "interferer_offset": 8e6}},
+    {"signal": {"kind": "carrier", "sample_rate": 20e6},
+     "impair": {"interferer": -60, "interferer_offset": 8e6}},
+    {"signal": {"kind": "comb", "carriers": 81, "spacing": 200e3, "sample_rate": 20e6}},
+    {"signal": {"kind": "chirp", "width": 16e6, "sample_rate": 20e6}}])
+def test_what_is_weak_or_short_counts_too(b: RunningBridge, p: dict[str, Any], radio_log: Any
+                                          ) -> None:
+    # Regression: only the part with 99% of the power was looked at
+    c = b.connect()
+    d = c.result("tx.prepare", p)
+    assert d["reach"][1] >= 8e6 and d["faint"][1] >= d["reach"][1]
+    e = c.error("tx.send", {**SEND, "id": d["id"], "freq": 953e6})
+    assert "aircraft" in e["message"]
+    c.result("tx.limits", {**NARROW, "ranges": [[900e6, 907e6]]})
+    e = c.error("tx.send", {**SEND, "id": d["id"], "freq": 903e6, "duration": 2})
+    assert "outside" in e["message"] and radio_log("hackrf_transfer") == []
 
 
 @pytest.mark.parametrize("freq", [121.5e6, 137e6 - 1, 156.8e6, 406.05e6, 1090e6, 1575.42e6])

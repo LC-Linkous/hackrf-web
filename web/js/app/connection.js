@@ -35,12 +35,16 @@ async function chooseBoard() {
   const rf = state.rf; if (!rf) return;
   try { await rf.select($('boardSel').value); } catch (e) { fault(e.message); refreshBoard(); }
 }
-export function readHash() {
-  const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+const LINK = 'hackrf-web.link';                 // in this tab's own storage, which goes with the tab
+const keepLink = v => { try { if (v) sessionStorage.setItem(LINK, v); else sessionStorage.removeItem(LINK); } catch {} };
+/** The link the bridge gave out. It leaves the address bar, which ends up in pictures and bookmarks. reload: it may be from before. */
+export function readHash(reload = false) {
+  let text = location.hash.replace(/^#/, ''); const given = /(^|&)token=/.test(text); if (!given && reload) try { text = sessionStorage.getItem(LINK) || text; } catch {}
+  const h = new URLSearchParams(text); if (given) history.replaceState(null, '', location.pathname + location.search);
   const addr = h.get('bridge');
   if (addr && !isLoopback(addr)) { fault('The link names a bridge that is not on this computer. Ignored.'); return false; }
   if (addr) $('bridgeAddr').value = addr;
-  if (h.get('token')) $('bridgeToken').value = h.get('token');
+  if (h.get('token')) { $('bridgeToken').value = h.get('token'); keepLink(text); }
   return !!h.get('token');
 }
 export async function connect(demo) {

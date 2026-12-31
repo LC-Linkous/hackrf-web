@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -27,6 +28,7 @@ TAIL = 3.0                      # seconds of silence after something that is sen
 MOST_ITEMS = 100                # in a sequence
 LAUNCH = 1.5                    # seconds that starting hackrf_transfer may take
 _ids = itertools.count(1)
+_uses = threading.Lock()                        # who still needs which file
 
 
 Pieces = Callable[[], Iterator[np.ndarray]]     # the samples from the beginning, in pieces
@@ -55,8 +57,10 @@ class Prepared:
     cutting it out takes long, and it is small.
     """
 
-    def __init__(self, folder: str, record_dir: str, p: dict[str, Any], most: float) -> None:
-        self.id = next(_ids)
+    def __init__(self, folder: str, record_dir: str, p: dict[str, Any], most: float,
+                 given_up: Callable[[], bool] = lambda: False) -> None:
+        self.id, self._held, self._given_up = next(_ids), 0, given_up
+        self._go_on()
         self.path = os.path.join(folder, f"send-{self.id}.iq")
         self._raw = self.path + ".cf32"
         self.once, pause = switch(p, "once"), number(p, "pause", 0, 60, 0)
@@ -96,11 +100,37 @@ class Prepared:
         half = self.rate / 2
         # What the limits look at. Every HackRF leaks a carrier at the frequency it is tuned to,
         # so that counts, also when the signal is beside it.
-        self.lo: float = -half if self.whole else min(0.0, self.look["from"])
-        self.hi: float = half if self.whole else max(0.0, self.look["to"])
+        known = self._known()
+        strong, faint = ((-half, half) if self.whole else (
+            max(-half, min(0.0, r[0], *known)), min(half, max(0.0, r[1], *known)))
+            for r in (self.look.pop("strong"), self.look.pop("faint")))
+        self.lo: float = strong[0]
+        self.hi: float = strong[1]
+        self.faint = faint                          # the same, for the protected frequencies
         self.pause = 0.0 if self.once else pause
         self.count = count
         self._remove(self._raw)
+
+    def _go_on(self) -> None:
+        if self._given_up():
+            raise BridgeError("busy", "it is not needed any more")
+
+    def _watched(self, pieces: Pieces) -> Pieces:
+        """The same, but it ends when nobody waits for it any more."""
+        def watched() -> Iterator[np.ndarray]:
+            for x in pieces():
+                self._go_on()
+                yield x
+        return watched
+
+    def _known(self) -> list[float]:
+        """Where something is that was asked for, however weak or short it is there."""
+        m, harm = self.made, self.made.get("impair") or {}
+        half = {"chirp": m.get("width", 0) / 2, "two_tone": m.get("spacing", 0) / 2,
+                "comb": m.get("spacing", 0) * (m.get("carriers", 1) - 1) / 2}.get(m["kind"], 0.0)
+        at = m.get("offset", 0.0) if half else 0.0
+        out = [at - half + harm.get("cfo", 0.0), at + half + harm.get("cfo", 0.0)] if half else []
+        return out + ([harm["interferer_offset"]] if "interferer_offset" in harm else [])
 
     @staticmethod
     def _room(folder: str, need: float) -> None:
@@ -145,6 +175,8 @@ class Prepared:
             return blocks, count
         length = int(count * self.rate / rate)      # what the filters hold back at the end is lost
 
+        blocks = self._watched(blocks)
+
         def channel() -> Iterator[np.ndarray]:
             left = length
             for x in itertools.chain(blocks(), itertools.repeat(np.zeros(BLOCK, np.complex64))):
@@ -163,6 +195,7 @@ class Prepared:
 
     def _write(self, folder: str, pieces: Pieces, count: int, p: dict[str, Any]) -> None:
         """All the samples through what was asked for, and then as int8 to the file."""
+        pieces = self._watched(pieces)
         fade = number(p, "fade", 0, 10, 0)
         if 2 * fade * self.rate > count:
             raise BridgeError("bad_request", "the fades are longer than what is sent")
@@ -224,13 +257,28 @@ class Prepared:
     def about(self) -> dict[str, Any]:
         return {"id": self.id, "sample_rate": self.rate, "seconds": round(self.seconds, 4),
                 "once": self.once, "pause": self.pause, "made": self.made,
-                "reach": [self.lo, self.hi], **self.look,
+                "reach": [self.lo, self.hi], "faint": list(self.faint), **self.look,
                 **({"center": self.center} if self.center is not None else {})}
 
     def drop(self) -> None:
         self.dropped = True
+        with _uses:
+            if self._held:                          # it is on air: release() does it afterwards
+                return
         self._remove(self.path)
         self._remove(self._raw)
+
+    def hold(self) -> None:
+        """The file has to stay until release(), whatever is prepared meanwhile."""
+        with _uses:
+            self._held += 1
+
+    def release(self) -> None:
+        with _uses:
+            self._held -= 1
+            last = not self._held and self.dropped
+        if last:
+            self.drop()
 
     @staticmethod
     def _remove(path: str) -> None:
@@ -243,12 +291,19 @@ class Prepared:
 class Plan:
     """Several things to send, one after another. Files that are the same are made once."""
 
-    def __init__(self, folder: str, record_dir: str, p: dict[str, Any], most: float) -> None:
+    def __init__(self, folder: str, record_dir: str, p: dict[str, Any], most: float,
+                 given_up: Callable[[], bool] = lambda: False) -> None:
         items = p.get("items")
         if not isinstance(items, list) or not 1 <= len(items) <= MOST_ITEMS or not all(
                 isinstance(i, dict) and isinstance(i.get("prepare"), dict) for i in items):
             raise BridgeError("bad_request", f"items must be 1 to {MOST_ITEMS} of "
                                              "{ prepare, freq, seconds, … }")
+        for i, item in enumerate(items):            # before anything is made
+            try:
+                if not switch(item["prepare"], "once"):
+                    number(item, "seconds", 0.1, most)
+            except BridgeError as e:
+                raise BridgeError(e.code, f"signal {i + 1}: {e.message}") from e
         self.id, self.items = next(_ids), items
         self.times = integer(p, "times", 1, 100, 1)
         self.gap = number(p, "gap", 0, 60, 0)
@@ -259,7 +314,8 @@ class Plan:
                 key = json.dumps(item["prepare"], sort_keys=True, default=str)
                 if key not in made:
                     try:
-                        made[key] = Prepared(folder, record_dir, item["prepare"], most)
+                        made[key] = Prepared(folder, record_dir, item["prepare"], most,
+                                             given_up)
                     except BridgeError as e:
                         raise BridgeError(e.code, f"signal {i + 1}: {e.message}") from e
                 self.of.append(made[key])
@@ -267,8 +323,9 @@ class Plan:
             for one in made.values():
                 one.drop()
             raise
+        # With what is sent once, the transmitter is on for longer than that lasts
         self.seconds = self.times * sum(
-            it.seconds if it.once else number(item, "seconds", 0.1, most)
+            it.seconds + LAUNCH if it.once else float(item["seconds"])
             for it, item in zip(self.of, items, strict=True))
 
     def about(self) -> dict[str, Any]:
@@ -283,13 +340,22 @@ class Plan:
         for it in self.of:
             it.drop()
 
+    def hold(self) -> None:
+        for it in self.of:
+            it.hold()
+
+    def release(self) -> None:
+        for it in self.of:
+            it.release()
+
 
 class Shelf:
-    """The newest prepared file, or plan, of each page, in a folder that goes with the bridge."""
+    """The newest signal and the newest sequence of each page. The folder goes with the bridge."""
 
     def __init__(self) -> None:
         self._folder: tempfile.TemporaryDirectory[str] | None = None
-        self._of: dict[object, Prepared | Plan] = {}
+        self._of: dict[tuple[object, type], Prepared | Plan] = {}
+        self._lock = threading.Lock()
 
     @property
     def folder(self) -> str:
@@ -299,17 +365,26 @@ class Shelf:
         return self._folder.name
 
     def put(self, owner: object, made: Prepared | Plan) -> None:
-        self.forget(owner)
-        self._of[owner] = made
-
-    def get(self, owner: object, id: Any) -> Prepared | Plan:
-        made = self._of.get(owner)
-        if made is None or id != made.id or isinstance(id, bool):
-            raise BridgeError("bad_request", "prepare it first (tx.prepare): what is sent must be "
-                                             "what was looked at")
-        return made
-
-    def forget(self, owner: object) -> None:
-        old = self._of.pop(owner, None)
+        key = (owner, type(made))
+        with self._lock:
+            old = self._of.get(key)
+            if old is not None and old.id > made.id:        # that took long: a newer one is here
+                made, old = old, made
+            self._of[key] = made
         if old is not None:
             old.drop()
+
+    def get(self, owner: object, id: Any) -> Prepared | Plan:
+        for kind in (Prepared, Plan):
+            made = self._of.get((owner, kind))
+            if made is not None and id == made.id and not isinstance(id, bool):
+                return made
+        raise BridgeError("bad_request", "prepare it first (tx.prepare): what is sent must be "
+                                         "what was looked at")
+
+    def forget(self, owner: object) -> None:
+        with self._lock:
+            old = [self._of.pop((owner, kind), None) for kind in (Prepared, Plan)]
+        for it in old:
+            if it is not None:
+                it.drop()

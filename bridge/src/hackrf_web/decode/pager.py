@@ -77,9 +77,9 @@ class _Page:
         if not self.bits:
             return "tone", ""
         swapped = [self.bits[i:i + 4][::-1] for i in range(0, len(self.bits) // 4 * 4, 4)]
-        digits = "".join(_DIGITS[int(x, 2)] for x in swapped).strip()
-        letters = "".join(chr(int(self.bits[i:i + 7][::-1], 2))
-                          for i in range(0, len(self.bits) // 7 * 7, 7))
+        digits = "".join("?" if "?" in x else _DIGITS[int(x, 2)] for x in swapped).strip()
+        sevens = (self.bits[i:i + 7][::-1] for i in range(0, len(self.bits) // 7 * 7, 7))
+        letters = "".join("?" if "?" in x else chr(int(x, 2)) for x in sevens)
         odd = sum(not (" " <= c <= "~" or c in "\r\n\0\3\4\x17") for c in letters)
         if self.function == 0 or odd * 4 > len(letters):
             return "numbers", digits
@@ -147,7 +147,7 @@ class Pocsag:
             if fixed is None:
                 if page:
                     page.lost += 1
-                    page.bits += "0" * 20
+                    page.bits += "?" * 20           # not zeros: they would look like digits
                 continue
             word, wrong = fixed
             if word >> 31:                          # part of a message
@@ -301,7 +301,8 @@ class Flex:
             i += 1
             if one is None or one in (0, 0x1FFFFF) or at >= 88:
                 continue
-            if one <= 0x8000 or one > 0x1F0000:     # an address of two words
+            # An address of two words. Those that stand for a group, 0x1F7800 on, have one
+            if one <= 0x8000 or one > 0x1F7FFE:
                 long, i = True, i + 1
                 if two is None:
                     continue
@@ -388,11 +389,14 @@ class PagerDecoder:
             for page in p.feed(audio):
                 kind, text = page.says()
                 facts = {"system": f"POCSAG {p.speed}", "function": page.function}
-                out.append(self._tell(page.at, str(page.address), kind, text, facts))
+                if page.lost:                       # one of them can have been the next address
+                    facts["damaged"] = "part of it was unreadable, what follows may be another's"
+                if self._once(page.at, f"{page.address}{kind}".encode()):
+                    out.append(self._tell(page.at, str(page.address), kind, text, facts))
         for f in self._flex.feed(audio):
             facts = {"system": f["system"], "frame": f["frame"]} | f["facts"]
             out.append(self._tell(f["at"], str(f["who"]), f["kind"], f["text"], facts))
-        return [p for p in out if self._once(p["at"], f"{p['who']}{p['type']}".encode())]
+        return out
 
     def _tell(self, at: float, who: str, kind: str, text: str,
               facts: dict[str, Any]) -> dict[str, Any]:

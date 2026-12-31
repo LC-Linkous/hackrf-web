@@ -128,8 +128,10 @@ bin, and then `Float32Array[eye.count]`, a piece of the demodulated wave: Hz bes
 
 `evm` is the root mean square of the errors against that of the ideal points (0.043 is 4.3%), after
 a filter with the transmitter's roll-off and with the phase followed; `peak` the largest error, `mer`
-the same as `evm` in dB. `locked` is false if the symbols don't sit on that modulation's points: then
-`evm` says nothing. `offset` is in Hz beside `freq`. `main` is the power in the channel in dBFS and
+the same as `evm` in dB. `locked` is false if the symbols don't sit on that modulation's points, if
+most of the power is a carrier, or if the frequency found is not the middle of the signal: then
+`evm`, `offset` and a `symbol_rate` that was found say nothing. `offset` is in Hz beside `freq`.
+`power` is what is inside `width`, without the neighbours. `main` is the power in the channel in dBFS and
 `beside` that of the second and first channel below and the first and second above, each as wide as
 the channel, in dB against it; `null` for one that is not received.
 
@@ -267,7 +269,7 @@ in their details.
 
 ### iq and record
 
-`iq.dc`, `iq.snapshot` and `record.start` need a running IQ session. The others are always allowed.
+`iq.dc`, `iq.snapshot`, `iq.offset` and `record.start` need a running IQ session. The others are always allowed.
 
 | Method | Params | Notes |
 |---|---|---|
@@ -413,13 +415,13 @@ Transmitting needs all four: transmit enabled for this page, the call with
 | Method | Params | Notes |
 |---|---|---|
 | `tx.tone` | `freq` (Hz, required), `duration` (s, required, up to `--tx-max-seconds`), `confirm: true`, `sample_rate` (2 MHz), `txvga` (0 to 47; 0), `amplitude` (0 to 127; 64), `amp` (switch, off), `ppm`, [`details`](#details) | From `idle` only. The reply comes once the tone has run for 0.3 s; until then a failure is an error reply |
-| `tx.prepare` | `signal`, `file` or `sound`, see below; `amplitude` (1 to 127; 64), `once` (switch, off), `pause` (s of silence before it repeats, 0 to 60; 0), `fade` (s at each end, 0 to 10; 0), `impair` | Makes the samples and says what they are. Nothing is sent. `{ id, sample_rate, seconds, once, pause, made, occupied, from, to, reach, peak, clipped, mean_dbfs, crest, spectrum, iq, center }`. A page has one at a time; the next call replaces it |
+| `tx.prepare` | `signal`, `file` or `sound`, see below; `amplitude` (1 to 127; 64), `once` (switch, off), `pause` (s of silence before it repeats, 0 to 60; 0), `fade` (s at each end, 0 to 10; 0), `impair` | Makes the samples and says what they are. Nothing is sent. `{ id, sample_rate, seconds, once, pause, made, occupied, from, to, reach, faint, peak, clipped, mean_dbfs, crest, spectrum, iq, center }`. A page has one at a time, beside a sequence; the next call replaces it. One that is still being made then ends with `busy` |
 | `tx.identify` | `id` (of this page's last `tx.prepare`, of a `file`) | What the decoders recognise in it: `{ found: [{ decode, at, type, who, name, info, freq }], total, looked, skipped: [{ decode, why }], seconds }`. `found` has 20 at most, `looked` the decoders that fit the frequency it was recorded at, `seconds` how much of it was looked through in the 20 s this may take. Pager messages are not told. It only informs: `tx.send` does not depend on it, and what is not found may still be there |
-| `tx.sequence` | `items` (1 to 100 of `{ prepare, freq, seconds, txvga, amp }`; `prepare` as for `tx.prepare`, no `seconds` with `once`), `times` (1 to 100; 1), `gap` (s between them, 0 to 60; 0) | Makes several signals that go out one after another, about a second apart. Nothing is sent. `{ id, times, gap, seconds, items }`. Takes the place of what was prepared |
-| `tx.send` | `id` (of this page's last `tx.prepare` or `tx.sequence`), `freq` (Hz, required), `duration` (as above; not with `once`), `confirm: true`, `txvga`, `amp`, `ppm`, [`details`](#details) | Sends exactly what was prepared, over and over, or once. Replies like `tx.tone`. A sequence brings `freq`, `duration`, `txvga` and `amp` itself. All of its signals are checked before the first goes out, and the time limit counts for them together. `settings` then has `place`: `[number, of how many]` |
+| `tx.sequence` | `items` (1 to 100 of `{ prepare, freq, seconds, txvga, amp }`; `prepare` as for `tx.prepare`, no `seconds` with `once`), `times` (1 to 100; 1), `gap` (s between them, 0 to 60; 0) | Makes several signals that go out one after another, about a second apart. Nothing is sent. `{ id, times, gap, seconds, items }`. Takes the place of the page's last sequence |
+| `tx.send` | `id` (of this page's last `tx.prepare` or `tx.sequence`), `freq` (Hz, required), `duration` (as above; not with `once`), `confirm: true`, `txvga`, `amp`, `ppm`, [`details`](#details) | Sends exactly what was prepared, over and over, or once. Replies like `tx.tone`. A sequence brings `freq`, `duration`, `txvga` and `amp` itself. All of its signals are checked before the first goes out, and the time limit counts for them together, with the 1.5 s that starting takes for each that is sent once. `settings` then has `place`: `[number, of how many]` |
 | `tx.limits` | none, or all of `ranges` (list of `[from, to]` in Hz, empty for anywhere), `max_txvga`, `amp` (switch), `max_seconds` | Without parameters: the limits. With them: sets them for every page, and keeps them. Not while transmitting |
 | `tx.log` | none | `{ path, sent }`: the file that has every transmission, and the last 20 since the bridge started |
-| `tx.stop` | none | Ends the transmission. Does nothing to other sessions |
+| `tx.stop` | none | Ends the transmission. Does nothing to other sessions, or to a run that waits |
 | `tx.enable` | `enabled` (switch, required) | Unlocks or locks transmit for the page that calls it, and only that page. It is locked again when the page disconnects. Locking ends that page's tone |
 
 `signal` is an object with `kind`, `sample_rate` (2 to 20 MHz; 2 MHz), `offset` (Hz beside the
@@ -432,7 +434,7 @@ centre; 0) and:
 | `comb` | `carriers` (2 to 200; 11), `spacing` (Hz; 10 kHz) |
 | `pulse` | `length` (s; 0.0001), `period` (s; 0.01) |
 | `chirp` | `width` (Hz; 100 kHz), `period` (s, 0.0001 to 2; 0.01) |
-| `noise` | `width` (Hz; 100 kHz), `notch` (Hz with nothing in it, in the middle; 0) |
+| `noise` | `width` (Hz; 100 kHz), `notch` (Hz with nothing in it, in the middle, at least a hundredth of the width; 0) |
 | `am` | `tone` (Hz; 1 kHz), `depth` (0.01 to 1; 0.5) |
 | `fm` | `tone` (Hz; 1 kHz), `deviation` (Hz; 5 kHz) |
 | `digital` | `modulation` (`ook`, `ask4`, `fsk`, `fsk4`, `gfsk`, `gmsk`, `msk`, `bpsk`, `dbpsk`, `qpsk`, `oqpsk`, `dqpsk`, `pi4dqpsk`, `psk8`, `qam16`, `qam64`, `qam256`; `gfsk`), `symbol_rate` (a second; 10,000), `deviation` (Hz, for `fsk`, `fsk4` and `gfsk`; half the symbol rate), `rolloff` (0.05 to 1, for phase and QAM; 0.35), `pattern` (`prbs9`, `prbs15`, bits like `"1011"`, bytes like `"0xA53C"`; `prbs9`) |
@@ -447,7 +449,7 @@ The last four choose their own `sample_rate`.
 
 `file` is a name from `record.list`, with `from` and `seconds` for a part of it, `remove_dc`
 (switch, off), and `amplitude` to bring its highest value to that; without, it stays as it is.
-`channel` sends only one channel of it: `{ offset, width, to }` in Hz, where `offset` is its middle
+Of a longer part only as much is taken as the time limit allows. `channel` sends only one channel of it: `{ offset, width, to }` in Hz, where `offset` is its middle
 beside the recording's centre, and `to` where it goes beside the frequency it is sent at (0).
 
 `sound` is a WAV file in the recordings folder, one of `others`, with `from`, `seconds` (up to 60),
@@ -459,17 +461,21 @@ goes), `interferer` (dB against the signal, -60 to 20) with `interferer_offset` 
 frequency).
 
 In the reply `made` has the values that were really used, because a signal is one loop and has to
-fit. `occupied` is the width in Hz that has 99% of the power, `from` and `to` are its edges beside
-the frequency, and `reach` is what the limits look at: the same with the centre in it, where every
-HackRF leaks a carrier, or the whole sample rate for a recording without `channel`. `crest` is the peak against the mean while it is on, in dB. `spectrum` is 1024 levels in dBFS, the highest seen in each bin, and `iq` the first
+fit: a symbol has a whole number of samples, so 115,200 symbols a second need a `sample_rate` like
+2,073,600. A signal that would reach past the sample rate with its `offset` is refused, because it
+would come out on the other side. `occupied` is the width in Hz that has 99% of the power, `from` and `to` are its edges beside
+the frequency. `reach` is what the limits look at: everything less than 30 dB under the peak, all that
+was asked for however weak it is (the ends of a sweep, an interferer), and the centre, where every
+HackRF leaks a carrier; or the whole sample rate for a recording without `channel`. `faint` is the
+same for 45 dB, and counts for the protected frequencies. `crest` is the peak against the mean while it is on, in dB. `spectrum` is 1024 levels in dBFS, the highest seen in each bin, and `iq` the first
 2048 samples. `center` is the frequency where the middle of it was recorded.
 
 #### Limits
 
 `tx.limits` replies `{ ranges, max_txvga, amp, max_seconds, problem, bridge, protected }`. The
 first four are what a page has set, `bridge` is the same from `bridge/.env`, and both count.
-`protected` is a list of `[from, to, what]` where nothing is ever sent: aircraft, distress calls
-and satellite navigation. Only `HACKRF_WEB_TX_ANYWHERE=yes` in `bridge/.env` opens those.
+`protected` is a list of `[from, to, what]` where nothing is sent: aircraft, distress calls, ship
+positions and satellite navigation. Only `HACKRF_WEB_TX_ANYWHERE=yes` in `bridge/.env` opens those.
 Everything else is answered with `not_allowed`. If the file with the limits is damaged, nothing
 is sent until they are set again; `problem` says so.
 
@@ -496,7 +502,7 @@ were killed.
 | `hello` | see below | first, once the token is accepted |
 | `session` | `{ state, mode, settings, reason? }` | on connecting, and at every change of state. `reason` is `"stopped"` or what went wrong |
 | `record` | as `record.status` | at the start, every second, and at the end |
-| `device` | `{ status: "lost" \| "unresponsive", stderr }` | a session ended by itself |
+| `device` | `{ status, stderr }` | a session ended by itself. `status` is `"lost"` or `"unresponsive"` |
 | `health` | as `health` in `session.status` | every 2 s in IQ mode |
 | `gain` | `{ try, lna, vga }` | before each try of the gain search |
 | `audio` | `{ on: true, freq, mode, stereo, squelch, deemphasis_us, scan }` or `{ on: false }` | listening started, changed or ended, or a scan has moved; for every page. `scan` is `null` or `{ f_min, f_max, step, stay, channels, passes }` (`step` is `null` for a list); `freq` is `null` while it is between channels. `passes` counts how often it has gone through them all |
@@ -547,10 +553,8 @@ available. `hello.features` leaves them out.
 
 ## Planned
 
-None of this exists yet; calling it gives `bad_request`.
-
-Name reserved: `unit: "dBm"`. Writing firmware will
-not be possible through any call.
+The name `unit: "dBm"` is reserved; no frame has it yet. Writing firmware will not be possible
+through any call.
 
 ## Versions
 

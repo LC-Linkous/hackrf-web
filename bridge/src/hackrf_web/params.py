@@ -22,6 +22,8 @@ def number(p: dict[str, Any], name: str, lo: float, hi: float,
     v = p.get(name)
     if v is None and default is not None:
         return float(default)
+    if isinstance(v, int) and not isinstance(v, bool) and abs(v) > 10 ** 30:
+        raise BridgeError("bad_request", f"{name} must be {lo:g} to {hi:g}")
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         what = "is required and " if v is None else ""
         raise BridgeError("bad_request", f"{name} {what}must be a number, got {v!r}")

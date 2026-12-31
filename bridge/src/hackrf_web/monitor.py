@@ -7,6 +7,8 @@ joins neighbours into bursts.
 # SPDX-License-Identifier: GPL-2.0-only
 from __future__ import annotations
 
+import logging
+import struct
 import time
 from typing import Any, Callable
 
@@ -18,6 +20,7 @@ from .packetlog import PacketLog, Seen
 from .pipeline import BLOCK
 from .worker import BlockWorker
 
+log = logging.getLogger("hackrf_web")
 NFFT = 1024
 ROWS = 2                    # spectra averaged into one: far fewer false alarms from noise
 JOIN_HZ = 40e3              # nearer than this at the same moment: one signal
@@ -152,10 +155,12 @@ class Monitor:
                  clock: Callable[[], float] = time.time) -> None:
         self.want, self.total, self._rate = want, 0, rate
         self._tell, self._t0 = tell, clock()
-        self._finder: Decoder = (
+        self._new: Callable[[], Decoder] = lambda: (
             BurstFinder(rate, center, want["above"], want["gap_ms"] / 1000,
                         want["f_min"], want["f_max"])
             if want["decode"] == "bursts" else DECODERS[want["decode"]](rate, center, want))
+        self._finder = self._new()
+        self._bad = self._trips = 0
         self._handled = 0                           # blocks it was given
         self._waiting: list[dict[str, Any]] = []
         self._seen, old = before or (Seen(want["decode"]), None)
@@ -170,7 +175,19 @@ class Monitor:
         late = 0.0 if getattr(self._finder, "knows_gaps", False) else (
             (number - self._handled) * BLOCK / self._rate)
         self._handled += 1
-        for b in self._finder.block(number, iq):
+        try:
+            found = self._finder.block(number, iq)
+            self._trips = 0
+        except (ArithmeticError, LookupError, ValueError, struct.error):
+            # What is on the air can be malformed in ways nobody thought of. That costs this
+            # packet, not the whole run. A new one starts, as the old one may be stuck on it
+            self._trips += 1
+            if self._trips > 5:
+                raise
+            log.warning("%s: a packet could not be read", self.want["decode"], exc_info=True)
+            self._bad += 1 + getattr(self._finder, "bad", 0)
+            self._finder, self._handled, found = self._new(), 0, []
+        for b in found:
             self.total += 1
             b["t"] = self._t0 + b.pop("at") + late
             if self.want["decode"] != "bursts":
@@ -188,7 +205,7 @@ class Monitor:
             if self.log is not None:
                 d["log"] = self.log.status()
             if kind == "packets":
-                d |= {"decode": self.want["decode"], "bad": self._finder.bad}
+                d |= {"decode": self.want["decode"], "bad": self._bad + self._finder.bad}
             self._tell(kind, d)
             self._waiting = []
 

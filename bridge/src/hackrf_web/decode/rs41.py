@@ -50,13 +50,13 @@ def _place(x: float, y: float, z: float) -> tuple[float, float, float]:
 def read(frame: bytes) -> tuple[str, dict[str, Any]] | None:
     """Serial number and position; None if not even the number is readable."""
     status = _block(frame, 0x39, 0x79)
-    if status is None:
+    if status is None or len(status) < 11:
         return None
     who = status[2:10].decode("ascii", "replace").strip("\0 ")
     facts: dict[str, Any] = {"frame": int.from_bytes(status[:2], "little"),
                              "battery": f"{status[10] / 10:g} V"}
     fix = _block(frame, 0x112, 0x7B)
-    if fix is not None:
+    if fix is not None and len(fix) > 18:
         *pos, vx, vy, vz = struct.unpack("<3i3h", fix[:18])
         if any(pos):
             lat, lon, high = _place(*(v / 100 for v in pos))

@@ -21,9 +21,10 @@ import { openLimits } from './txlimits.js';
 import { refreshSequence, sequenceAt } from './txsequence.js';
 import { fault, refreshSessionUi } from './view.js';
 
-let kind = 'tone', ready = null, readyFor = '', making = '', timer = null, limits = null, busy = false, strip = null;
+const aloud = t => { $('saidAloud').textContent = t; };
+let kind = 'tone', ready = null, readyFor = '', making = '', turn = 0, timer = null, limits = null, busy = false, strip = null;
 let air = null, clock = null, own = true;      // while something is on air: { until, total }; did this page send it?
-let looks = 0, parts = [], fall = null, inside = null;        // the small waterfall; what was recognised: { id, … } once it is known
+let touched = 0, looks = 0, parts = [], fall = null, inside = null;        // the small waterfall; what was recognised: { id, … } once it is known
 let usualFreq = '';
 let before = null;                     // what was received before Stop receiving: { form, listening, monitor }
 const say = t => { $('txStatus').textContent = t; }, can = () => !!state.rf?.has('tx_send'), onAir = () => state.session.state === 'tx';
@@ -45,7 +46,7 @@ function look() {
   if (p && !wrong) {
     // The board leaks a carrier where it is tuned to, so that counts, too, as in the bridge
     const at = span(p, it), reach = it?.reach || [Math.min(0, (at?.[0] ?? p.freq) - p.freq), Math.max(0, (at?.[1] ?? p.freq) - p.freq)];
-    const most = state.hello?.tx_max_seconds; wrong = limits?.problem || forbidden(limits, p.freq + reach[0], p.freq + reach[1]) || tooMuch(limits, { ...level(), seconds: seconds() }) || (seconds() > most ? `This bridge allows ${most} s.` : '');
+    const most = state.hello?.tx_max_seconds; wrong = limits?.problem || forbidden(limits, p.freq + reach[0], p.freq + reach[1], it?.faint?.map(f => p.freq + f)) || tooMuch(limits, { ...level(), seconds: seconds() }) || (seconds() > most ? `This bridge allows ${most} s.` : '');
     return { p, it, at, wrong, limit: !!wrong };
   }
   return { p, it, at: p && span(p, it), wrong, limit: false };
@@ -99,7 +100,7 @@ function drawOther(s) {
 }
 function limitRows() {
   const both = [limits.bridge, limits], own = limits.ranges.length ? limits.ranges : limits.bridge.ranges;
-  return [['Bands', own.length ? `${rangesText(own).replaceAll('-', ' to ')} MHz` : 'all but protected'], ['TX VGA', `up to ${Math.min(...both.map(x => x.max_txvga))} dB`], ['Amplifier', both.every(x => x.amp) ? 'allowed' : 'off'], ['Duration', `up to ${Math.min(...both.map(x => x.max_seconds), state.hello?.tx_max_seconds ?? 600)} s`]];
+  return [['Bands', own.length ? `${rangesText(own).replaceAll('-', ' to ')} MHz` : 'all except protected'], ['TX VGA', `up to ${Math.min(...both.map(x => x.max_txvga))} dB`], ['Amplifier', both.every(x => x.amp) ? 'allowed' : 'off'], ['Duration', `up to ${Math.min(...both.map(x => x.max_seconds), state.hello?.tx_max_seconds ?? 600)} s`]];
 }
 /** The spectrum and the first samples, as the bridge made them. */
 function draw(it, p) {
@@ -120,11 +121,11 @@ function want(p, wrong) {
 }
 async function prepare(p) {
   const key = JSON.stringify(p.params), rf = state.rf;
-  making = key; if (!busy) say(kind === 'file' ? 'Reading the recording…' : '');
+  const mine = ++turn; making = key; if (!busy) say(kind === 'file' ? 'Reading the recording…' : '');
   try {
-    const made = await rf.txPrepare(p.params); if (state.rf !== rf || making !== key) return;
+    const made = await rf.txPrepare(p.params); if (state.rf !== rf || turn !== mine) return;
     ready = made; readyFor = key; if (p.params.file && rf.has('tx_identify')) lookInside(rf, made.id); if (!busy) say(''); if (made.center && !$('txFreq').dataset.typed) $('txFreq').value = +(made.center / 1e6).toFixed(6);
-  } catch (e) { if (making === key) { ready = null; readyFor = key; } throw e; } finally { if (making === key) making = ''; refreshTransmit(); }
+  } catch (e) { if (turn !== mine) return; ready = null; readyFor = key; throw e; } finally { if (turn === mine) making = ''; refreshTransmit(); }
 }
 
 /** What is in the recording, as far as the decoders can tell. For the person who decides; nothing depends on it. */
@@ -162,8 +163,11 @@ export function transmitThis(name) { $('transmitTab').click(); choose('file'); $
 const KEEP = ['txFreq', 'txDur', 'txvga', 'txAmpl', 'txRate', 'txOffset', 'txPause', 'txFade', 'txFile', 'txSound', 'txCh', 'txChW', 'txAmp', 'txOnce', 'txDc', 'txScale', 'txCut'], harmful = () => [...$('txHarm').querySelectorAll('[data-imp]')], valueOf = el => el.type === 'checkbox' ? el.checked : el.value;
 export const formNow = () => ({ kind, typed: typed(), ids: Object.fromEntries([...KEEP.map(id => $(id)), ...harmful()].map(el => [el.id, valueOf(el)])) });
 export async function formBack(f) {
+  const mine = ++touched;
   const fill = () => { for (const [id, v] of Object.entries(f.ids)) { const el = $(id); if (el.type === 'checkbox') el.checked = v; else el.value = v; } for (const [name, v] of Object.entries(f.typed)) setField(name, v); $('txvgaOut').textContent = $('txvga').value; $('txAmplOut').textContent = $('txAmpl').value; $('txFreq').dataset.typed = '1'; };
-  const shown = fall.seen?.name; choose(f.kind, false); fill(); if (f.kind === 'file' && shown !== f.ids.txFile) { if (!await showFall()) return; fill(); } changed();
+  const shown = fall.seen?.name; touched = mine; choose(f.kind, false); fill();
+  // The waterfall takes a while. Only what it sets by itself comes back after it, and only if nobody has touched anything since
+  if (f.kind === 'file' && shown !== f.ids.txFile) { if (!await showFall() || touched !== mine) return; setField('from', f.typed.from); setField('seconds', f.typed.seconds); for (const id of ['txCh', 'txChW']) $(id).value = f.ids[id]; $('txCut').checked = f.ids.txCut; } changed();
 }
 /** Is the signal made, so that what is added is what was looked at? */
 export const canAdd = () => { const { p, it, wrong } = look(); return !!p && !wrong && !onAir() && (!p.params || !!it); };
@@ -180,6 +184,7 @@ export const canSend = () => { const receiving = state.session.state !== 'idle' 
 
 // ---------------------------------------------------------------- choosing
 function choose(to, load = true) {
+  if (load) touched++;
   // A recording brings its own frequency. It takes that away again, unless somebody typed another
   if (to === 'file' && kind !== 'file') usualFreq = $('txFreq').value; else if (kind === 'file' && to !== 'file' && !$('txFreq').dataset.typed) $('txFreq').value = usualFreq;
   kind = to; const s = SIGNALS[kind]; $('txName').textContent = s.name; $('txUse').textContent = s.use; $('txSourceName').textContent = kind === 'sound' ? 'Sound file' : 'Recording'; $('txSource').hidden = kind !== 'file' && kind !== 'sound'; $('txParts').hidden = !s.fields.length; $(kind === 'file' || kind === 'sound' ? 'txSource' : 'txWhere').after($('txParts')); $('txPartsName').textContent = PART[kind] || 'What it says';
@@ -196,10 +201,10 @@ function changed() {
   const use = fieldsOf(kind, typed().modulation, typed().mode).map(f => f[0]); for (const el of $('txFields').querySelectorAll('[data-tx]')) el.closest('.field').hidden = !use.includes(el.dataset.tx); refreshTransmit();
 }
 /** The recordings that could be sent: from record.list. */
-export function fillTxFiles(list, others = []) { const wavs = others.filter(o => o.format === 'wav'), snd = $('txSound'), had = snd.value; snd.replaceChildren(new Option(wavs.length ? 'choose one' : 'no WAV files in the folder', ''), ...wavs.map(o => new Option(o.name, o.name))); snd.value = wavs.some(o => o.name === had) ? had : ''; const el = $('txFile'), was = el.value; el.replaceChildren(new Option(list.length ? 'choose one' : 'none in the folder', ''), ...list.filter(r => !r.problem).map(r => new Option(`${r.title || r.name} · ${+(r.center / 1e6).toFixed(3)} MHz · ${r.seconds} s`, r.name))); el.value = [...el.options].some(o => o.value === was) ? was : ''; }
+export function fillTxFiles(list, others = []) { const wavs = others.filter(o => o.format === 'wav'), snd = $('txSound'), had = snd.value; snd.replaceChildren(new Option(wavs.length ? 'choose one' : 'no WAV files in the folder', ''), ...wavs.map(o => new Option(o.name, o.name))); snd.value = wavs.some(o => o.name === had) ? had : ''; const el = $('txFile'), was = el.value; el.replaceChildren(new Option(list.length ? 'choose one' : 'none in the folder', ''), ...list.filter(r => !r.problem).map(r => new Option(`${r.title || r.name} · ${+(r.center / 1e6).toFixed(3)} MHz · ${r.seconds} s`, r.name))); el.value = [...el.options].some(o => o.value === was) ? was : ''; if (kind === 'file' && fall && (was && !el.value || el.value && !fall.seen && !onAir())) showFall(); }
 /** The bridge is there, or gone. */
 export async function loadTransmit() {
-  ready = limits = before = inside = null; fall.show(null); readyFor = making = ''; clearTimeout(timer); $('txLogList').replaceChildren(); $('txLogPath').textContent = ''; refreshTransmit();
+  ready = limits = before = inside = null; fall.show(null); readyFor = making = ''; turn++; clearTimeout(timer); $('txLogList').replaceChildren(); $('txLogPath').textContent = ''; refreshTransmit();
   if (!can()) return; const rf = state.rf;
   try { const l = await rf.txLimits(), log = await rf.txLog(); if (state.rf !== rf) return; limitsChanged(l); showSent(log); } catch (e) { con.err(e.message); }
 }
@@ -234,8 +239,8 @@ async function transmit() {
 }
 const stopTx = () => state.rf?.txStop().catch(e => fault(e.message));
 /** The session began or ended to be a transmission. */
-export function txBegan(s, first = true) { if (first) own = busy; sequenceAt(s.place || null); const total = s.duration || 0; air = { until: performance.now() + total * 1000, total }; clearInterval(clock); clock = setInterval(tick, 100); tick(); say(''); if (!$('transmit').hidden) requestAnimationFrame(() => $('txAir').scrollIntoView({ block: 'nearest' })); }
-export function txEnded(reason) { clearInterval(clock); air = null; sequenceAt(null); say(reason && reason !== 'stopped' ? `It failed: ${reason}` : ''); }
+export function txBegan(s, first = true) { if (first) own = busy; sequenceAt(own ? s.place || null : null); const total = s.duration || 0; air = { until: performance.now() + total * 1000, total }; clearInterval(clock); clock = setInterval(tick, 100); tick(); say(''); if (first) aloud(`On air at ${+(s.freq / 1e6).toFixed(4)} MHz.`); if (!$('transmit').hidden) requestAnimationFrame(() => { $('txAir').scrollIntoView({ block: 'nearest' }); if (first && own && (!document.activeElement || document.activeElement === document.body || $('txOut').contains(document.activeElement) || document.activeElement.id === 'seqGo')) $('txStop').focus({ preventScroll: true }); }); }
+export function txEnded(reason) { const there = document.activeElement === $('txStop'); clearInterval(clock); air = null; sequenceAt(null); aloud('Off the air.'); if (there) requestAnimationFrame(() => (list => list.find(b => !b.disabled) || $('txEnable'))([$('txBtn'), $('seqGo')]).focus({ preventScroll: true })); say(reason && reason !== 'stopped' ? `It failed: ${reason}` : ''); }
 /** The bridge's own count, once a second. */
 export function txLeft({ seconds_left }) { if (air) { air.until = performance.now() + seconds_left * 1000; tick(); } }
 function tick() { const left = Math.max(0, (air.until - performance.now()) / 1000); $('txLeft').textContent = `${left.toFixed(1)} of ${air.total.toFixed(1)} s left${state.session.settings.place ? `, ${state.session.settings.place.join(' of ')}` : ''}`; $('txBar').value = air.total ? 1 - left / air.total : 0; }
@@ -258,7 +263,7 @@ export function wire() {
     around: (lo, hi) => ({ bands: bandsIn(state.bands, settings.region, lo, hi).sort((a, b) => (b.hi - b.lo) - (a.hi - a.lo)).filter((b, i, all) => all.slice(0, i).every(o => b.lo >= o.hi || b.hi <= o.lo)).map(b => [b.lo, b.hi, b.name]), never: (limits?.protected || []).filter(([a, b]) => a < hi && b > lo) }) });
   try { const s = JSON.parse(localStorage.getItem(PORT) || '{}'), at = $('txPort').querySelector(`[value="${['load', 'cable', 'antenna'].includes(s.port) ? s.port : 'load'}"]`); at.checked = true; if (s.atten >= 0 && s.atten <= 120) $('txAtten').value = s.atten; } catch {}
   $('txPortForm').addEventListener('input', () => { try { localStorage.setItem(PORT, JSON.stringify({ port: $('txPort').querySelector(':checked').value, atten: parseFloat($('txAtten').value) })); } catch {} drawPort(); }); $('txPortForm').addEventListener('submit', e => e.preventDefault());
-  $('txForm').addEventListener('input', e => { if (e.target.id === 'txFreq') $('txFreq').dataset.typed = '1'; if (e.target.id === 'txFile') { delete $('txFreq').dataset.typed; showFall(); } if (e.target.id === 'txvga') $('txvgaOut').textContent = $('txvga').value; if (e.target.id === 'txAmpl') $('txAmplOut').textContent = $('txAmpl').value; changed(); });
+  $('txForm').addEventListener('input', e => { touched++; if (e.target.id === 'txFreq') $('txFreq').dataset.typed = '1'; if (e.target.id === 'txFile') { delete $('txFreq').dataset.typed; showFall(); } if (e.target.id === 'txvga') $('txvgaOut').textContent = $('txvga').value; if (e.target.id === 'txAmpl') $('txAmplOut').textContent = $('txAmpl').value; changed(); });
   $('txForm').addEventListener('submit', e => e.preventDefault());             // Enter in a field never transmits
   $('txEnable').addEventListener('change', enableTx); $('txRxBtn').addEventListener('click', receiver); $('txBtn').addEventListener('click', transmit); $('txStop').addEventListener('click', stopTx); $('txBadge').addEventListener('click', stopTx);
   $('txPy').addEventListener('click', script); $('limEdit').addEventListener('click', () => openLimits(limits, limitsChanged));

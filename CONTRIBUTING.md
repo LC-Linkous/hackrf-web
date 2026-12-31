@@ -90,12 +90,24 @@ test can check what would have gone to the board.
 
 ## Releasing
 
-- **The page:** push to `main`. The `pages` workflow runs the page's tests, puts `web/` on the
-  site and renders the documents beside it. In the repository's settings, Pages must have
-  **Source: GitHub Actions**.
+- **The page:** push to `main`. When the `bridge` workflow has passed, the `pages` workflow puts
+  `web/` on the site and renders the documents beside it. If a test fails, the site stays as it
+  was. In the repository's settings, Pages must have **Source: GitHub Actions**.
 - **The bridge** is not published. A release is a tag, and people update with `git pull` and
   `uv sync`. The `bridge` workflow runs the tests on Linux and Windows, and builds the wheel to
   prove that the page gets into it (`tools-sync-page.py`).
+
+For a release:
+
+1. Try it on a real board: scan, record, a transmission into a dummy load that is stopped in every
+   way (*Stop*, closing the page, Ctrl-C), and that the antenna power is off after each.
+2. Take `.dev0` off the version in `bridge/pyproject.toml` and `web/js/app/state.js`, and in the
+   text of `README.md` and `PROTOCOL.md`. Then `uv lock` in `bridge/`.
+3. Put the date into `CHANGELOG.md`.
+4. Commit, push, and wait until both workflows are green.
+5. Tag it: `git tag v0.3.0 && git push origin v0.3.0`. Scripts that the page saves ask for that tag,
+   so it has to be there.
+6. Set the next version with `.dev0` in the same places.
 
 ## License
 

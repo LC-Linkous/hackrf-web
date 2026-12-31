@@ -3,8 +3,7 @@ name: bridge
 on:
   push:
     branches: [main]                # a branch is tested by its pull request
-    # Some tests read PROTOCOL.md and the page, so almost anything can break them.
-    paths-ignore: ['docs/**', 'README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md']
+    # Every push, also one that changes documents only: the site waits for this to pass (pages.yml)
   pull_request:
 
 permissions:
@@ -61,6 +60,24 @@ jobs:
       - name: CLI starts and reports its version
         run: uv run hackrf-web --version
 
+  oldest:
+    # The oldest versions of the libraries that pyproject.toml allows
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: bridge
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: uv sync --resolution lowest-direct
+      - run: uv run --no-sync pytest -ra
+
   browser:
     # The page as people use it: every tab, in Chromium, with the simulated board.
     runs-on: ubuntu-latest
@@ -89,7 +106,7 @@ jobs:
   build:
     # The wheel is not published (hackrf-web is installed from a checkout);
     # building it proves the page bundling still works.
-    needs: test
+    needs: [test, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -29,8 +29,11 @@ export function tally(map, key, p, facts) {
 /** What makes two packets the same: the bytes, or the words where each copy has the time in it. As in the bridge's packetlog.py. */
 export const sameKey = (p, kind) => p.raw && kind !== 'wifi' ? `${p.who} ${p.raw}` : `${p.who} ${p.type}|${p.name}|${p.info}`;
 
-/** A field of a CSV file. A name from the air must not become a formula in a spreadsheet. */
-export const cell = x => { x = String(x ?? ''); if (/^[=+@]/.test(x) || /^-(?![\d.])/.test(x)) x = "'" + x; return /[",\n]/.test(x) ? `"${x.replaceAll('"', '""')}"` : x; };
+/**
+ * A field of a CSV file, with all that was received: nothing is cut or cleaned. One that a spreadsheet would run as
+ * a formula gets an apostrophe in front, and so does one that has such an apostrophe already: reading takes one off.
+ */
+export const cell = x => { x = String(x ?? ''); if (/^([=+@]|-(?![\d.])|'+[=+\-@])/.test(x)) x = "'" + x; return /[",\r\n]/.test(x) ? `"${x.replaceAll('"', '""')}"` : x; };
 export function toCsv(list, bursts) {
   const rows = [...list].reverse(), utc = p => new Date(p.t * 1000).toISOString();
   const lines = bursts ? ['time_utc,freq_hz,width_hz,seconds,level_dbfs,above_noise_db,steady', ...rows.map(b => [utc(b), Math.round(b.freq), Math.round(b.width), b.seconds.toFixed(6), b.level.toFixed(1), b.above.toFixed(1), b.steady].join())]

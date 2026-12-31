@@ -16,15 +16,22 @@ const tall = () => $('labWhole').checked, said = t => { $('labSaid').textContent
 export function partOf(b, o, whole) { const f = y => o.center + (0.5 - y) * o.sample_rate; return { from: round(b.l * o.seconds, 4), seconds: round((b.r - b.l) * o.seconds, 4), ...(!whole && { f_min: Math.round(f(b.b)), f_max: Math.round(f(b.t)) }) }; }
 export async function openLabels(which) {
   const rf = state.rf; name = which; box = { l: 0, r: 1, t: 0, b: 1 }; changed = false; $('labTitle').textContent = `Labels: ${which}`; $('labName').value = $('labNote').value = ''; $('labWhole').checked = false; $('labList').replaceChildren(); said(''); fall.show(null); $('labels').showModal();
-  try { const o = await rf.recordOverview(which), { labels } = await rf.recordLabels(which); if (state.rf !== rf || name !== which) return; fall.show(o); show(labels); part(); } catch (e) { said(e.message); }
+  try { const o = await rf.recordOverview(which), { labels } = await rf.recordLabels(which); if (state.rf !== rf || name !== which) return; fall.show(o); show(labels); part(); } catch (e) { if (name === which) said(e.message); }
 }
 const text = a => `${round(a.from, 3)} s, ${round(a.seconds, 3)} s long${a.f_min == null ? '' : `, ${round(a.f_min / 1e6, 4)} to ${round(a.f_max / 1e6, 4)} MHz`}${a.comment ? ` · ${a.comment}` : ''}`;
-function part() { if (!fall.seen) return; const p = partOf(box, fall.seen, tall()); $('labPart').textContent = `This part: ${text({ ...p, f_min: p.f_min ?? null })}${p.f_min ? ` (${fmtHz(p.f_max - p.f_min)} wide)` : ''}`; fall.draw(); }
+function part() { if (!fall.seen) return; const p = partOf(box, fall.seen, tall()); $('labPart').textContent = `This part: ${text({ ...p, f_min: p.f_min ?? null })}${p.f_min ? ` (${fmtHz(p.f_max - p.f_min)} wide)` : ''}`; fall.draw();
+  const put = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; }; put('labFrom', p.from); put('labLong', p.seconds); for (const [id, f] of [['labLow', p.f_min], ['labHigh', p.f_max]]) { $(id).disabled = tall(); put(id, f == null ? '' : +(f / 1e6).toFixed(6)); }
+}
+/** The same by typing. */
+function typedPart() {
+  const o = fall.seen, v = id => parseFloat($(id).value); if (!o) return; const all = tall(), a = { from: v('labFrom'), seconds: v('labLong'), f_min: all ? null : v('labLow') * 1e6, f_max: all ? null : v('labHigh') * 1e6 };
+  if (!(a.from >= 0 && a.seconds > 0 && a.from < o.seconds) || (!all && !(a.f_min < a.f_max))) return; const b = boxOf(a, o); if (b.r > b.l && b.b > b.t) { box = b; part(); }
+}
 function show(list) {
   fall.mark(list.map(a => boxOf(a, fall.seen)));
   $('labList').replaceChildren(...list.map(a => { const go = h('button.btn.small', { type: 'button', on: { click: () => { box = boxOf(a, fall.seen); $('labWhole').checked = a.f_min == null; part(); } } }, 'Show'), off = h('button.btn.small', { type: 'button', on: { click: () => change({ remove: a.id, label: a.label }) } }, '×'); off.title = 'Remove'; off.setAttribute('aria-label', `Remove ${a.label}`); return h('li', {}, h('div', {}, a.label || 'without a name', h('small', {}, text(a))), h('div', {}, go, ' ', off)); }));
 }
-async function change(p) { const rf = state.rf; said(''); try { show((await rf.recordLabel(name, p)).labels); changed = true; return true; } catch (e) { said(e.message); return false; } }
+async function change(p) { const rf = state.rf, which = name; said(''); try { const { labels } = await rf.recordLabel(which, p); if (state.rf === rf) changed = true; if (state.rf !== rf || name !== which) { if (state.rf === rf) loadRecordings(); return false; } show(labels); return true; } catch (e) { if (name === which) said(e.message); return false; } }
 
 // ---------------------------------------------------------------- the trigger
 let at = null, why = '';                        // the bridge's trigger.status while it waits
@@ -48,6 +55,6 @@ async function wait() {
 }
 export function wire() {
   fall = createFall($('labFall'), { get: () => fall.seen && { box: tall() ? { ...box, t: 0, b: 1 } : box, tall: tall() }, set: b => { box = b; part(); }, pixels: () => buildPixels(PALETTES[settings.palette] ? settings.palette : DEFAULT_PALETTE) });
-  $('labWhole').addEventListener('change', part); $('labForm').addEventListener('submit', async e => { e.preventDefault(); if (!fall.seen) return; if (await change({ ...partOf(box, fall.seen, tall()), label: $('labName').value, ...($('labNote').value.trim() && { comment: $('labNote').value }) })) $('labName').value = $('labNote').value = ''; });
+  $('labWhole').addEventListener('change', part); for (const id of ['labFrom', 'labLong', 'labLow', 'labHigh']) { $(id).addEventListener('input', typedPart); $(id).addEventListener('blur', () => setTimeout(part)); } $('labForm').addEventListener('submit', async e => { e.preventDefault(); if (!fall.seen) return; if (await change({ ...partOf(box, fall.seen, tall()), label: $('labName').value, ...($('labNote').value.trim() && { comment: $('labNote').value }) })) $('labName').value = $('labNote').value = ''; });
   $('labels').addEventListener('close', () => { name = ''; if (changed) loadRecordings(); }); $('trigGo').addEventListener('click', wait);
 }

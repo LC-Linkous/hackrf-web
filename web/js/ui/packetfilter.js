@@ -19,23 +19,28 @@ const OWN = new Set(['who', 'name', 'type', 'info', 'raw', 'freq', 'width', 'sec
 /** What a packet has under a name: one of its own fields, or one of its facts (spaces as _). */
 export function fieldOf(p, name) {
   const n = name.toLowerCase(), own = ALIAS[n] || n;
+  if (n in ALIAS) { const f = factOf(p, n); if (f !== undefined) return f; }       // `length` is a pager's, if it has one
   if (own === 'name' && p.label) return p.label;                 // what you call it
   if (OWN.has(own) && Object.hasOwn(p, own)) return p[own];
   if (own === 'channel' && p.channel != null) return p.channel;
+  return factOf(p, name);
+}
+function factOf(p, name) {
   if (!p.facts) return; if (Object.hasOwn(p.facts, name)) return p.facts[name];
-  for (const [k, v] of Object.entries(p.facts)) if (k.toLowerCase().replaceAll(' ', '_') === n) return v;
+  const n = name.toLowerCase(); for (const [k, v] of Object.entries(p.facts)) if (k.toLowerCase().replaceAll(' ', '_') === n) return v;
 }
 const textOf = p => p._text ??= [p.protocol, p.who, p.label, p.name, p.type, p.info, p.raw, ...Object.entries(p.facts || {}).map(([k, v]) => `${k} ${v}`)].filter(Boolean).join('\n').toLowerCase();
 
 function compare(name, op, raw) {
   const want = raw.toLowerCase(), m = /^([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\s*([a-z%°]*)/i.exec(raw), key = ALIAS[name.toLowerCase()] || name.toLowerCase();
-  const number = m && m[0].length === raw.length ? parseFloat(m[1]) * (key in PLAIN ? UNITS[m[2].toLowerCase()] || PLAIN[key] : 1) : NaN;
+  const bare = m && m[0].length === raw.length ? parseFloat(m[1]) : NaN, scaled = bare * (key in PLAIN ? UNITS[m?.[2].toLowerCase()] || PLAIN[key] : 1), alias = name.toLowerCase() in ALIAS;
   if (op === 'contains') return p => { const v = fieldOf(p, name); return v != null && String(v).toLowerCase().includes(want); };
   if (op === 'matches') { let re; try { re = new RegExp(raw, 'i'); } catch { throw new Error(`"${raw}" is not a pattern`); } return p => { const v = fieldOf(p, name); return v != null && re.test(String(v)); }; }
-  if (!['==', '!='].includes(op) && Number.isNaN(number)) throw new Error(`${name} ${op} needs a number`);
+  if (!['==', '!='].includes(op) && Number.isNaN(bare)) throw new Error(`${name} ${op} needs a number`);
   if (key === 'protocol') { const plain = x => String(x ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''), w = plain(raw); return p => (plain(p.protocol) === w || p.kind === w) === (op === '=='); }
   return p => {
-    const v = fieldOf(p, name); if (v == null) return false;
+    const v = fieldOf(p, name); if (v == null) return false; const number = alias && factOf(p, name) !== undefined ? bare : scaled;
+    if (key === 'who' && (op === '==' || op === '!=')) return (String(v).toLowerCase() === want) === (op === '==');       // an address is a name, also if it has digits only
     const have = typeof v === 'number' ? v : /^[-+]?\d*\.?\d+(?![\w:.])/.test(v) ? parseFloat(v) : NaN;
     if (!Number.isNaN(number) && !Number.isNaN(have)) {
       // equal as far as it is shown: 433.92 is 433.92 MHz, whatever the last Hz says

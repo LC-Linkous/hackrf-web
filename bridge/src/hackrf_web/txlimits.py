@@ -80,6 +80,7 @@ class Guard:
     def __init__(self, fixed: Limits | None = None, anywhere: bool = False,
                  file: Path | None = None) -> None:
         self.fixed, self.anywhere, self.file = fixed or Limits(), anywhere, file
+        self.version = 0                            # how often they were changed
         self.own = Limits(max_seconds=self.fixed.max_seconds)
         self.problem = ""
         if file is not None and file.exists():
@@ -101,21 +102,29 @@ class Guard:
             except OSError as e:
                 raise BridgeError("environment", f"can't keep the limits: {e}") from e
         self.own, self.problem = new, ""
+        self.version += 1
         return self.as_dict()
 
     @property
     def max_seconds(self) -> float:
         return min(self.own.max_seconds, self.fixed.max_seconds)
 
-    def check(self, lo: float, hi: float, txvga: int, amp: bool, seconds: float) -> None:
-        """Raises if something from lo to hi Hz must not be sent like this."""
+    def check(self, lo: float, hi: float, txvga: int, amp: bool, seconds: float,
+              faint: Range | None = None) -> None:
+        """Raises if something from lo to hi Hz must not be sent like this.
+
+        faint: as far as there is anything of it, even weak: for the protected frequencies.
+        """
         if self.problem:
             raise BridgeError("not_allowed", f"transmit limits: {self.problem}")
-        span = (f"{lo / 1e6:.6g} MHz" if hi - lo < 1e3 else
-                f"{lo / 1e6:.6g} to {hi / 1e6:.6g} MHz")
+        def words(lo: float, hi: float) -> str:
+            return (f"{lo / 1e6:.6g} MHz" if hi - lo < 1e3 else
+                    f"{lo / 1e6:.6g} to {hi / 1e6:.6g} MHz")
+        span = words(lo, hi)
+        low, high = (lo, hi) if faint is None else (min(lo, faint[0]), max(hi, faint[1]))
         for a, b, what in () if self.anywhere else PROTECTED:
-            if lo < b and hi > a:
-                raise BridgeError("not_allowed", f"{span} is in use for {what} "
+            if low < b and high > a:
+                raise BridgeError("not_allowed", f"{words(low, high)} is in use for {what} "
                                   f"({a / 1e6:g} to {b / 1e6:g} MHz), so nothing is sent there")
         for limits, where in ((self.fixed, "bridge/.env"), (self.own, "the limits on the page")):
             if limits.ranges and not any(a <= lo and hi <= b for a, b in limits.ranges):

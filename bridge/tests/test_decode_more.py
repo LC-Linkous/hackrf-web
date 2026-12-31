@@ -296,6 +296,31 @@ CHIPS = """11011001110000110101001000101110 11101101100111000011010100100010
 10010110000001110111101110001100 11001001011000000111011110111000""".split()
 
 
+# control, addresses -> to, from, network. The table for frames of 2015 is 7-2 of 802.15.4-2015
+@pytest.mark.parametrize("control, rest, facts", [
+    (0xA841, "07 3412 0100 0200", ("0001", "0002", "1234")),            # both short, one network
+    (0xEC01, "07 3412 0807060504030201 1817161514131211",
+     ("0102030405060708", "1112131415161718", "1234")),                 # both long
+    (0xEC41, "07 0807060504030201 1817161514131211",
+     ("0102030405060708", "1112131415161718", None)),
+    (0x2901, "3412 0100", ("0001", "", "1234")),                        # without a number
+    (0xA001, "07 3412 0200", (None, "0002", "1234"))])
+def test_the_addresses_of_newer_zigbee_frames(control: int, rest: str,
+                                              facts: tuple[str | None, str, str | None]) -> None:
+    _, who, got = zigbee.read(control.to_bytes(2, "little") + bytes.fromhex(rest) + b"abc")
+    assert (got.get("to"), who, got.get("network")) == facts
+    assert got["bytes"] == 3 and ("number" in got) == (control != 0x2901)
+
+
+def test_altitude_and_humidity_as_they_are_sent() -> None:
+    # S] is 4610, and 1.002 to that power 10004.5: the example of the APRS specification
+    kind, facts = aprs.read("APRS", b"=/5L!!<*e7OS]S")
+    assert (kind, facts["altitude"]) == ("position", "10005 ft")
+    facts = aprs.read("APRS", b"@092345z4903.50N/07201.75W_220/004g005t077h00b09900")[1]
+    assert facts["humidity"] == "100 %"
+    assert "position" not in aprs.read("APRS", b"=~~~~~~~~~~~~~~~")[1]
+
+
 @pytest.mark.parametrize("rate", [4e6, 8e6])
 def test_zigbee(rate: float) -> None:
     frames = [bytes.fromhex("030801ffffffff07"),

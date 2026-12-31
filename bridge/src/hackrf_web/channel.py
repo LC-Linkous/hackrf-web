@@ -18,10 +18,15 @@ def oscillator(rate: float, offset: float) -> np.ndarray:
 
     An offset that fits a whole number of times into a block makes this the same
     for each block, so it is computed only once. That moves the channel by at
-    most 150 Hz.
+    most 150 Hz: see on_grid().
     """
+    return frequency_shift(np.ones(BLOCK), rate, -on_grid(rate, offset))
+
+
+def on_grid(rate: float, offset: float) -> float:
+    """The offset that oscillator() really has. Whoever measures a frequency has to know."""
     step = rate / BLOCK
-    return frequency_shift(np.ones(BLOCK), rate, -round(offset / step) * step)
+    return round(offset / step) * step
 
 
 class Thin:

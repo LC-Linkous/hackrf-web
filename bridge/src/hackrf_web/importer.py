@@ -6,7 +6,7 @@ import os
 import shutil
 from datetime import datetime, timezone
 from fractions import Fraction
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from hackrfpy.sigmf import write_sigmf_meta
@@ -72,14 +72,16 @@ def _wav(path: str) -> tuple[str, int, int, float]:
     raise BridgeError("bad_request", "there are no samples in that WAV file")
 
 
-def bring_in(folder: str, p: dict[str, Any]) -> str:
+def bring_in(folder: str, p: dict[str, Any],
+             given_up: Callable[[], bool] = lambda: False) -> str:
     """Write it again as int8 with a sidecar, at 2 MHz or more. The original stays as it is."""
     path, guess = find_other(folder, p.get("name"))
     kind, offset, size = choice(p, "format", (*FORMATS, "wav"), guess), 0, os.path.getsize(path)
     center, told = number(p, "center", 1e6, 6e9), 0.0
     if kind == "wav":
         kind, offset, size, told = _wav(path)
-    rate = number(p, "sample_rate", 8000, 20e6, told or None)
+    rate = number({"sample_rate": told or None, **p} if p.get("sample_rate") is None else p,
+                  "sample_rate", 8000, 20e6)
     dtype, zero, full = FORMATS[kind]
     each = 2 * np.dtype(dtype).itemsize
     count = size // each
@@ -94,9 +96,13 @@ def bring_in(folder: str, p: dict[str, Any]) -> str:
     if shutil.disk_usage(folder).free < 2 * count * float(ratio) + 1e9:
         raise BridgeError("environment", "the disk is nearly full")
     data = np.memmap(path, dtype, "r", offset=offset, shape=(2 * count,))
-    pieces = range(0, count, PIECE)
-    peak = max(float(np.nanmax(np.abs(data[2 * i:2 * (i + PIECE)].astype(np.float32) - zero)))
-               for i in pieces)
+    size = max(1024, PIECE // -(-ratio.numerator // ratio.denominator))     # as many come out
+    pieces, peak = range(0, count, size), 0.0
+    for i in pieces:
+        if given_up():
+            raise BridgeError("busy", "the bridge is ending")
+        part = np.abs(data[2 * i:2 * (i + size)].astype(np.float32) - zero)
+        peak = max(peak, float(np.nanmax(part)) if not np.isnan(part).all() else 0.0)
     if not np.isfinite(peak) or not peak:
         raise BridgeError("bad_request", "there is nothing in it, or it is not in that format")
     # Whole numbers keep their level. Floats have no fixed full scale: their peak goes near it
@@ -107,7 +113,9 @@ def bring_in(folder: str, p: dict[str, Any]) -> str:
     try:
         with out:
             for i in pieces:
-                v = (np.nan_to_num(data[2 * i:2 * (i + PIECE)].astype(np.float32)) - zero) * scale
+                if given_up():
+                    raise BridgeError("busy", "the bridge is ending")
+                v = (np.nan_to_num(data[2 * i:2 * (i + size)].astype(np.float32)) - zero) * scale
                 x = v[0::2] + 1j * v[1::2]
                 if up is not None:
                     x = np.asarray(up(x))

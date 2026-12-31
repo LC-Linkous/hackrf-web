@@ -55,7 +55,7 @@ def modulate(path: str, p: dict[str, Any], most: float) -> tuple[np.ndarray, dic
     if len(x) < rate / 10:
         raise BridgeError("bad_request", "there is less than a tenth of a second of sound there")
     top, deviation = KINDS[kind]
-    ratio = Fraction(AUDIO, rate)
+    ratio = Fraction(AUDIO, rate).limit_denominator(500)    # 4 millionths off at most
     x = np.asarray(resample_poly(x, ratio.numerator, ratio.denominator)).real
     low = 200.0 if kind in ("nfm", "usb", "lsb") else 30.0
     x = np.asarray(fir_apply_centered(x, design_bandpass(AUDIO, low, top, num_taps=801))).real

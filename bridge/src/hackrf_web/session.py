@@ -51,7 +51,7 @@ from .pipeline import (
 )
 from .prepare import LAUNCH, Plan, Prepared, Shelf
 from .recorder import Recorder
-from .replay import find, playing, recordings
+from .replay import find, playing, recordings, where
 from .runs import Run
 from .sentlog import SentLog
 from .stubtools import make_tools_dir
@@ -86,6 +86,8 @@ class SessionManager:
         self.limits = limits or Guard(Limits(max_seconds=tx_max_seconds))
         self._shelf, self.sent = Shelf(), SentLog(record_dir)
         self._tx_pages: set[object] = set()
+        self._asked: dict[tuple[object, str], object] = {}      # the newest call of each page
+        self.closing = False
         self.record_dir, self.fps, self.replay = record_dir, fps, replay
         self.state = "idle"
         self.mode: str | None = None
@@ -281,9 +283,9 @@ class SessionManager:
 
     def tx_stop(self) -> Wait:
         job = self._job
-        if job is not None and job.mode != "tx":
-            return lambda: {"state": job.mode}
-        return self._end(2.0)
+        if job is None or job.mode != "tx":         # a run that waits is none of its business
+            return lambda: {"state": "idle" if job is None else job.mode}
+        return self._end(2.0, run_too=False)
 
     def _end(self, patience: float, run_too: bool = True) -> Wait:
         run = self.run if run_too else None
@@ -310,6 +312,8 @@ class SessionManager:
     def left(self, owner: object) -> None:
         """A page has gone. A tone it started must not go on without it."""
         self._tx_off(owner, "the page that started it has closed")
+        for key in [k for k in self._asked if k[0] is owner]:
+            del self._asked[key]
         self._shelf.forget(owner)
         self._zooms.drop(owner)
         if owner is self._listen_owner:
@@ -332,8 +336,14 @@ class SessionManager:
         self._tx_pages.discard(owner)
         job = self._job
         if job is not None and job.mode == "tx" and job.owner is owner and not job.stop.is_set():
-            job.stop.set()
+            self._let_go(job)
             self._log(f"transmission stopped: {why}", "warn")
+
+    @staticmethod
+    def _let_go(job: Job) -> None:
+        """Nobody waits for this stop. Force it all the same if the board doesn't answer."""
+        job.stop.set()
+        threading.Thread(target=job.finish, args=(2.0,), name="let go", daemon=True).start()
 
     def unattended(self) -> bool:
         """Every page has gone. Stop, but let a recording reach its time limit.
@@ -343,8 +353,9 @@ class SessionManager:
         if self.run is not None and self.run.on:    # it was meant to go on by itself
             return False
         job = self._job
-        if job is not None and self._rec is None and self._trigger is None:
-            job.stop.set()
+        if job is not None and not job.stop.is_set() and self._rec is None and (
+                self._trigger is None):
+            self._let_go(job)
         return job is None or job.stop.is_set()
 
     def start(self, p: dict[str, Any], owner: object = None) -> Wait:
@@ -617,7 +628,7 @@ class SessionManager:
 
     def recording_import(self, p: dict[str, Any]) -> dict[str, Any]:
         try:
-            return {"name": bring_in(self.record_dir, p)}
+            return {"name": bring_in(self.record_dir, p, lambda: self.closing)}
         except OSError as e:
             raise BridgeError("environment", f"can't bring it in: {e}") from e
 
@@ -751,8 +762,11 @@ class SessionManager:
         def end(rec: Recorder, start: int, stop: int) -> None:
             rec.close()
             half = want["width"] / 2
-            labels.add(rec.path, start, stop - start, "signal", "found by the level trigger",
-                       want["freq"] - half, want["freq"] + half)
+            try:
+                labels.add(rec.path, start, stop - start, "signal", "found by the level trigger",
+                           want["freq"] - half, want["freq"] + half)
+            except (OSError, ValueError) as e:      # the recording is worth more than its label
+                self._log(f"{rec.path} has no label: {e}", "warn")
             self._log(f"recorded {rec.samples / rate:.1f} s of a signal → {rec.path}")
 
         def failed(e: Exception) -> None:
@@ -782,7 +796,7 @@ class SessionManager:
                 return {"on": False}
             try:
                 it.finish()
-            except (OSError, ValueError) as e:
+            except (OSError, ValueError, BridgeError) as e:
                 self._log(f"the last recording may not be complete: {e}", "error")
         d = {"on": False, "recorded": it.recorded, "why": why}
         self.emit("trigger", d)
@@ -857,13 +871,14 @@ class SessionManager:
 
     def recording_details(self, name: str) -> dict[str, Any]:
         """What one of recordings() was made with, as far as its sidecar says."""
-        for a in recordings(self.record_dir):
-            if a["name"] == name:
-                try:
-                    return about.of_recording(os.path.join(self.record_dir, name))
-                except (OSError, ValueError, AttributeError) as e:
-                    raise BridgeError("environment", f"can't read its sidecar: {e}") from e
-        raise BridgeError("bad_request", f"there is no recording called {name}")
+        try:
+            path = where(self.record_dir, name)
+        except ValueError as e:
+            raise BridgeError("bad_request", str(e)) from e
+        try:
+            return about.of_recording(path)
+        except (OSError, ValueError, AttributeError, RecursionError) as e:
+            raise BridgeError("environment", f"can't read its sidecar: {e}") from e
 
     # ---------------------------------------------------------------- the clock
     def offset(self, freq: float, kind: str) -> dict[str, Any]:
@@ -1093,6 +1108,7 @@ class SessionManager:
         # duration have no defaults: transmitting is never a guess.
         rate = number(p, "sample_rate", 2e6, 20e6, 2e6)
         amplitude = integer(p, "amplitude", 0, 127, 64)
+        was = self.limits.version
         want = {**self._on_air(p, 0, 0), "duration": number(p, "duration", 0.1,
                                                             self.limits.max_seconds)}
         self.limits.check(want["freq"], want["freq"], want["txvga"], want["amp"], want["duration"])
@@ -1100,22 +1116,34 @@ class SessionManager:
         def start(dev: Any) -> Any:
             return dev.transmit_cw(want["freq"], rate, amplitude=amplitude, txvga=want["txvga"],
                                    amp=want["amp"], ppm=want["ppm"])
-        return self._launch("tx.tone", "tx", self._send_it, {
+
+        def send(dev: Any, job: Job, p: dict[str, Any]) -> None:
+            self._still_allowed(was)
+            self._send_it(dev, job, p)
+        return self._launch("tx.tone", "tx", send, {
             **want, "start": start, "amplitude": amplitude, "made": {"kind": "tone"}}, owner)
 
-    def tx_prepare(self, p: dict[str, Any], owner: object = None) -> dict[str, Any]:
+    def newest(self, owner: object, what: str) -> Callable[[], bool]:
+        """Called in the order the calls came in. Says later whether that one is not wanted
+        any more: the page has asked for another one, or is gone, or the bridge ends."""
+        mine = self._asked[owner, what] = object()
+        return lambda: self.closing or self._asked.get((owner, what)) is not mine
+
+    def tx_prepare(self, p: dict[str, Any], owner: object = None,
+                   given_up: Callable[[], bool] = lambda: False) -> dict[str, Any]:
         """Make the file that tx.send sends, and show what is in it. Nothing is sent."""
         if not self.tx_unlock:
             raise BridgeError("not_allowed", "this bridge can't transmit (--no-tx, or macOS)")
         return self._keep(owner, Prepared(self._shelf.folder, self.record_dir, p,
-                                          self.limits.max_seconds))
+                                          self.limits.max_seconds, given_up))
 
-    def tx_sequence(self, p: dict[str, Any], owner: object = None) -> dict[str, Any]:
+    def tx_sequence(self, p: dict[str, Any], owner: object = None,
+                    given_up: Callable[[], bool] = lambda: False) -> dict[str, Any]:
         """The same for several signals that follow each other. Nothing is sent."""
         if not self.tx_unlock:
             raise BridgeError("not_allowed", "this bridge can't transmit (--no-tx, or macOS)")
         return self._keep(owner, Plan(self._shelf.folder, self.record_dir, p,
-                                      self.limits.max_seconds))
+                                      self.limits.max_seconds, given_up))
 
     def _keep(self, owner: object, made: Prepared | Plan) -> dict[str, Any]:
         if getattr(owner, "gone", False):
@@ -1134,10 +1162,22 @@ class SessionManager:
     def tx_send(self, p: dict[str, Any], owner: object = None) -> Wait:
         """Send what tx.prepare made for this page."""
         self._may_transmit(p, "tx.send", owner)
-        it = self._shelf.get(owner, p.get("id"))
-        if isinstance(it, Plan):
-            return self._launch("tx.send", "tx", self._send_all, self._planned(it, p), owner)
-        return self._launch("tx.send", "tx", self._send_it, self._ready(it, p), owner)
+        it, was = self._shelf.get(owner, p.get("id")), self.limits.version
+        body, ready = ((self._send_all, self._planned(it, p)) if isinstance(it, Plan) else
+                       (self._send_it, self._ready(it, p)))
+
+        def send(dev: Any, job: Job, p: dict[str, Any]) -> None:
+            try:
+                self._still_allowed(was)
+                body(dev, job, p)
+            finally:
+                it.release()
+        it.hold()                                   # another prepare must not take the file away
+        try:
+            return self._launch("tx.send", "tx", send, ready, owner)
+        except BaseException:
+            it.release()
+            raise
 
     def _planned(self, plan: Plan, p: dict[str, Any]) -> dict[str, Any]:
         """Every signal of it has passed the limits before the first one goes out."""
@@ -1158,14 +1198,14 @@ class SessionManager:
     def _ready(self, it: Prepared, p: dict[str, Any]) -> dict[str, Any]:
         """What _send_it needs. Raises if it must not be sent like this."""
         want = self._on_air(p, it.lo, it.hi)
+        reach = want["freq"] + it.lo, want["freq"] + it.hi
+        faint = want["freq"] + it.faint[0], want["freq"] + it.faint[1]
         if it.once:
-            self.limits.check(want["freq"] + it.lo, want["freq"] + it.hi, want["txvga"],
-                              want["amp"], it.seconds)
+            self.limits.check(*reach, want["txvga"], want["amp"], it.seconds, faint)
             want["duration"] = it.seconds + LAUNCH      # what follows is silence
         else:
             want["duration"] = number(p, "duration", 0.1, self.limits.max_seconds)
-            self.limits.check(want["freq"] + it.lo, want["freq"] + it.hi, want["txvga"],
-                              want["amp"], want["duration"])
+            self.limits.check(*reach, want["txvga"], want["amp"], want["duration"], faint)
 
         def start(dev: Any) -> Any:
             # repeat, also for once: only then is there a handle that can stop it at once
@@ -1173,6 +1213,11 @@ class SessionManager:
                                 amp=want["amp"], ppm=want["ppm"], repeat=True)
         return {**want, "start": start, "amplitude": it.made.get("amplitude"),
                 "made": {**it.made, "once": it.once, "pause": it.pause}}
+
+    def _still_allowed(self, was: int) -> None:
+        """From here on set_limits() has to wait. Before, it could come in between."""
+        if self.limits.version != was:
+            raise BridgeError("busy", "the limits have just been changed: try again")
 
     def _may_transmit(self, p: dict[str, Any], what: str, owner: object) -> None:
         if owner not in self._tx_pages:
@@ -1189,10 +1234,11 @@ class SessionManager:
 
     def set_limits(self, p: dict[str, Any]) -> dict[str, Any]:
         """What pages may send from now on. bridge/.env goes further than any of them."""
-        job = self._job
-        if job is not None and job.mode == "tx":
-            raise BridgeError("busy", "not while transmitting")
-        d = self.limits.set(p)
+        with self._admit_lock:
+            job = self._job
+            if job is not None and job.mode == "tx":
+                raise BridgeError("busy", "not while transmitting")
+            d = self.limits.set(p)
         self.emit("tx_limits", d)
         self._log("transmit limits changed by a page", "warn")
         return d
@@ -1281,7 +1327,7 @@ class SessionManager:
                    details: dict[str, Any] | None, ended: str) -> None:
         try:
             self.sent.add(t, seconds, s, details, ended)
-        except OSError as e:
+        except (OSError, ValueError) as e:
             self._log(f"the transmit log can't be written: {e}", "error")
         self.emit("tx_log", self.sent.status())
 

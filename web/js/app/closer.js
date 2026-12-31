@@ -69,7 +69,7 @@ export function drawCloser(ctx, W, H, view) {
 export const closerAbout = () => {
   const q = symbols?.points_iq, b = last?.beside;
   if (shown(['adjacent'])) return b ? 'In dB against the channel (dBc). This receiver adds noise and mixing products of its own: repeat it with 10 dB less gain, and what is real stays the same.' : '';
-  if (shown(['symbols'])) return !q ? '' : q.locked ? '' : q.used < 0.6 * q.points && q.count > 8 * q.points ? `Only ${q.used} of ${q.points} points are used: probably another modulation.` : 'No clear constellation: another modulation or roll-off, or too much noise.';
+  if (shown(['symbols'])) return !q ? '' : q.locked ? '' : q.used < 0.6 * q.points * (1 - Math.exp(-q.count / q.points)) ? `Only ${q.used} of ${q.points} points are used: probably another modulation.` : 'No clear constellation: another modulation or roll-off, or too much noise.';
   return inChannel();
 };
 const inChannel = () => last && shown(['channel']) ? `${fmtHzExact(last.freq)}: ${last.power?.toFixed(1)} dBFS in the channel, RBW ${last.rbw < 1000 ? `${last.rbw.toFixed(last.rbw < 10 ? 1 : 0)} Hz` : `${(last.rbw / 1e3).toFixed(1)} kHz`}` : '';

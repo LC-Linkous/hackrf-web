@@ -16,12 +16,14 @@ export function openLimits(l, saved) {
   const presets = usual(); rows = presets.map(p => ({ ...p, on: l.ranges.some(r => same(p, r)) }));
   for (const [lo, hi] of l.ranges) if (!presets.some(p => same(p, [lo, hi]))) rows.push({ lo, hi, name: 'Own range', note: '', on: true, own: true });
   $('limAll').checked = !l.ranges.length; $('limSome').checked = !!l.ranges.length; $('limGain').value = l.max_txvga; $('limAmp').checked = l.amp; $('limSecs').value = l.max_seconds; $('limSaid').textContent = l.problem || '';
-  const b = l.bridge; $('limNote').textContent = [b.ranges.length && `${rangesText(b.ranges)} MHz`, b.max_txvga < 47 && `${b.max_txvga} dB`, !b.amp && 'no amplifier', `${b.max_seconds} s`].filter(Boolean).join(', ').replace(/^/, 'bridge/.env allows at most: ') + '. No page can go beyond that.';
+  const b = l.bridge; $('limSecs').max = b.max_seconds; $('limSecs').value = Math.min(l.max_seconds, b.max_seconds); $('limNote').textContent = [b.ranges.length && `${rangesText(b.ranges)} MHz`, b.max_txvga < 47 && `${b.max_txvga} dB`, !b.amp && 'no amplifier', `${b.max_seconds} s`].filter(Boolean).join(', ').replace(/^/, 'The bridge was started with at most: ') + '. No page can go beyond that: bridge/.env or its options set it.';
   $('limFrom').value = $('limTo').value = ''; draw(); $('limits').showModal();
 }
 function draw() {
   const some = $('limSome').checked; $('limRows').hidden = !some; $('limGainOut').textContent = `${$('limGain').value} of 47 dB`;
-  $('limRows').querySelector('ul').replaceChildren(...rows.map(r => h('li', {}, h('label', {}, h('input', { type: 'checkbox', checked: r.on, on: { change: e => { r.on = e.target.checked; draw(); } } }), h('span', {}, h('b', {}, r.name), r.note && h('small', {}, r.note)), h('span.mhz', {}, `${rangesText([[r.lo, r.hi]]).replace('-', ' to ')} MHz`)))));
+  const list = $('limRows').querySelector('ul'), at = [...list.querySelectorAll('input')].indexOf(document.activeElement);
+  list.replaceChildren(...rows.map(r => h('li', {}, h('label', {}, h('input', { type: 'checkbox', checked: r.on, on: { change: e => { r.on = e.target.checked; draw(); } } }), h('span', {}, h('b', {}, r.name), r.note && h('small', {}, r.note)), h('span.mhz', {}, `${rangesText([[r.lo, r.hi]]).replace('-', ' to ')} MHz`)))));
+  if (at >= 0) list.querySelectorAll('input')[at]?.focus();
   const bar = (cls, lo, hi, title) => h(`i.${cls}`, { title, style: `left: ${100 * logPlace(Math.max(LO, lo), LO, HI)}%; width: max(3px, ${100 * (logPlace(Math.min(HI, hi), LO, HI) - logPlace(Math.max(LO, lo), LO, HI))}%)` });
   $('limRuler').replaceChildren(...(some ? rows.filter(r => r.on).map(r => bar('on', r.lo, r.hi, r.name)) : [bar('on', LO, HI, '')]), ...limits.protected.map(([a, b, what]) => bar('never', a, b, what)));
   $('limTicks').replaceChildren(...[[1e6, '1 MHz'], [1e7, '10'], [1e8, '100'], [1e9, '1 GHz'], [6e9, '6']].map(([f, t]) => h('span', { style: `left: ${100 * logPlace(f, LO, HI)}%` }, t)));
@@ -35,6 +37,7 @@ async function save() {
   const some = $('limSome').checked, ranges = some ? rows.filter(r => r.on).map(r => [r.lo, r.hi]) : [];
   // For the bridge an empty list means anywhere, which is not what nothing ticked should mean.
   if (some && !ranges.length) { $('limSaid').textContent = 'No band is selected.'; return; }
+  if (!$('limSecs').checkValidity()) { $('limSaid').textContent = `Longest transmission: 0.1 to ${$('limSecs').max} s.`; return; }
   try { onSaved(await state.rf.txLimits({ ranges, max_txvga: Math.round(+$('limGain').value), amp: $('limAmp').checked, max_seconds: +$('limSecs').value })); $('limits').close(); } catch (e) { $('limSaid').textContent = e.message; }
 }
 export function wire() {

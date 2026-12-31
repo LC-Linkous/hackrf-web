@@ -60,7 +60,7 @@ export const isLive = sw => !!state.rf && state.session.state === sw.mode;
 function drawStopped(ctx, H, g, sw) {
   const text = `NOT LIVE · last frame ${new Date(sw.t).toLocaleTimeString()}`;
   ctx.font = 'bold 12px ' + cssVar('--font'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  const w = ctx.measureText(text).width + 16; ctx.fillStyle = cssVar('--warn'); const y = H - g.pad.b - 26; ctx.fillRect(g.pad.l + 6, y, w, 20);
+  const w = ctx.measureText(text).width + 16; ctx.fillStyle = cssVar('--warn-fill'); const y = H - g.pad.b - 26; ctx.fillRect(g.pad.l + 6, y, w, 20);
   ctx.fillStyle = '#1a1a1a'; ctx.fillText(text, g.pad.l + 14, y + 10.5);
 }
 function drawExtras(ctx, g, sw) {

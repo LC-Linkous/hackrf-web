@@ -20,7 +20,7 @@ from sdr_dsp.core import (
     frequency_shift,
     fsk_modulate,
     fsk_modulate_nlevel,
-    gfsk_modulate,
+    gaussian_taps,
     lfsr_sequence,
     msk_modulate,
     nask_modulate,
@@ -28,9 +28,9 @@ from sdr_dsp.core import (
     power_dbfs,
     psd,
     psk8_modulate,
-    pulse_shape,
     qpsk_modulate,
     resample_poly,
+    rrc_taps,
 )
 
 from . import content
@@ -47,8 +47,11 @@ BY_FREQUENCY = ("fsk", "fsk4", "gfsk", "gmsk", "msk")   # its level never change
 SHIFTED = ("fsk", "fsk4", "gfsk")                       # with a deviation to choose
 PATTERNS = {"prbs9": (9, 5), "prbs15": (15, 14)}        # as in ITU-T O.150
 MOST = 24_000_000               # samples in a loop
-EXTRA = 16                      # symbols before and after, so that filters see the loop go on
+EXTRA = 32                      # symbols before and after, so that filters see the loop go on
 BINS = 1024
+# How far below the peak something still counts for the limits: for those a person set, and where
+# lives depend on it. 99% of the power would not do: that leaves out a carrier 20 dB lower
+STRONG, FAINT = 30.0, 45.0
 LOOK = 1024 * BINS               # samples at a time
 
 
@@ -69,7 +72,7 @@ def _soften(keyed: np.ndarray, over: int) -> np.ndarray:
 
 def _bits(p: dict[str, Any], each: int) -> np.ndarray:
     pattern = p.get("pattern", "prbs9")
-    if pattern in PATTERNS:
+    if isinstance(pattern, str) and pattern in PATTERNS:
         order = PATTERNS[pattern][0]
         one = np.asarray(lfsr_sequence(2 ** order - 1, PATTERNS[pattern]))
     else:
@@ -113,6 +116,9 @@ def _ofdm(p: dict[str, Any], rate: float) -> tuple[np.ndarray, dict[str, Any]]:
     width, count = number(p, "width", 10e3, 0.8 * rate, 1e6), integer(p, "carriers", 4, 256, 52)
     mod = choice(p, "modulation", ("qpsk", "qam16", "qam64"), "qpsk")
     size = max(2 * count, round(rate * (count + 1) / width))        # samples of one symbol
+    if count * size > 8_000_000:
+        raise BridgeError("bad_request", "that is too narrow for so many carriers at this sample "
+                                         "rate")
     guard, each = size // 4, MODULATIONS[mod]
     symbols = max(2, -(-int(0.1 * rate) // (size + guard)))
     if symbols * (size + guard) > MOST:
@@ -127,7 +133,8 @@ def _ofdm(p: dict[str, Any], rate: float) -> tuple[np.ndarray, dict[str, Any]]:
                            "modulation": mod, "symbol_rate": rate / (size + guard)}
 
 
-def _band_of_noise(width: float, rate: float, n: int, seed: int) -> tuple[np.ndarray, float]:
+def _band_of_noise(width: float, rate: float, n: int, seed: int, steep: int = 10
+                   ) -> tuple[np.ndarray, float]:
     """A loop of white noise as wide as that, and how wide it really is."""
     # Made at a rate as low as the width, and brought up to the rate of the board
     ratio = Fraction(rate / width).limit_denominator(40)
@@ -135,10 +142,41 @@ def _band_of_noise(width: float, rate: float, n: int, seed: int) -> tuple[np.nda
     pieces = -(-n // up)
     rng = np.random.default_rng(seed)                   # the same each time
     slow = rng.standard_normal((pieces * low, 2)) @ np.array([1, 1j])
-    edge = min(pieces, 40)                              # it is a loop, for the filter too
+    edge = min(pieces, 4 * steep)                       # it is a loop, for the filter too
     long = np.concatenate([slow[-edge * low:], slow, slow[:edge * low]])
-    x = resample_poly(long, up, low)[edge * up:(edge + pieces) * up]
+    x = resample_poly(long, up, low, half_len=steep)[edge * up:(edge + pieces) * up]
     return np.asarray(x), rate * low / up
+
+
+def _filtered(x: np.ndarray, pulse: np.ndarray, sps: int, late: int) -> np.ndarray:
+    """The impulses x, sps samples apart, through a filter: one sample of the symbol at a time.
+
+    The same as a convolution, and at low symbol rates thousands of times as fast. late: the
+    place in the pulse that belongs to the time of its impulse.
+    """
+    pulse = np.concatenate([np.zeros(-late % sps), pulse])
+    late = -(-late // sps)
+    out = np.empty((len(x), sps), np.complex128 if np.iscomplexobj(x) else np.float64)
+    for k in range(sps):
+        out[:, k] = np.convolve(x, pulse[k::sps])[late:late + len(x)]
+    return out.reshape(-1)
+
+
+def _pulsed(points: np.ndarray, sps: int, beta: float) -> np.ndarray:
+    """Symbols with a root raised cosine. The steeper it is, the longer: 8 symbols do for 0.35."""
+    span = 2 * int(np.clip(np.ceil(1.6 / beta - 1e-9), 4, EXTRA))
+    taps = np.asarray(rrc_taps(sps, span, beta))
+    return _filtered(points, taps, sps, (len(taps) - 1) // 2)
+
+
+def _gaussian(bits: np.ndarray, rate: float, sps: int, deviation: float, bt: float) -> np.ndarray:
+    """What sdr_dsp's gfsk_modulate gives, in a time that doesn't grow with the length of a bit."""
+    bell = np.asarray(gaussian_taps(sps, bt))
+    total = np.concatenate([[0.0], np.cumsum(bell), np.full(sps - 1, bell.sum())])
+    k = np.arange(1, len(bell) + sps)               # each bit lasts sps samples: a running sum
+    pulse = total[k] - total[np.maximum(k - sps, 0)]
+    smooth = _filtered(np.where(bits == 1, 1.0, -1.0), pulse, sps, (len(bell) - 1) // 2)
+    return np.asarray(np.exp(2j * np.pi * deviation * np.cumsum(smooth) / rate))
 
 
 def _digital(p: dict[str, Any], rate: float) -> tuple[np.ndarray, dict[str, Any]]:
@@ -164,11 +202,11 @@ def _digital(p: dict[str, Any], rate: float) -> tuple[np.ndarray, dict[str, Any]
     elif mod == "fsk":
         x = fsk_modulate(b, rate, sps, shift)
     elif mod == "gfsk":
-        x = gfsk_modulate(b, rate, sps, shift)
+        x = _gaussian(b, rate, sps, shift, 0.5)
     elif mod == "msk":
         x = msk_modulate(b, rate, sps)
     elif mod == "gmsk":                         # as in GSM, but for the BT there
-        x = gfsk_modulate(b, rate, sps, rate / sps / 4, bt=0.3)
+        x = _gaussian(b, rate, sps, rate / sps / 4, 0.3)
     elif mod == "fsk4":                         # the levels as in P25 and DMR: 01 is the highest
         level = np.array([2, 3, 1, 0])[2 * b[0::2] + b[1::2]]
         x = fsk_modulate_nlevel(level, rate, sps, np.array([-1, -1 / 3, 1 / 3, 1]) * shift)
@@ -178,10 +216,11 @@ def _digital(p: dict[str, Any], rate: float) -> tuple[np.ndarray, dict[str, Any]
     elif mod in ("bpsk", "dbpsk", "qpsk", "dqpsk", "psk8"):
         shaped: Any = {"bpsk": bpsk_modulate, "dbpsk": dbpsk_modulate, "qpsk": qpsk_modulate,
                        "dqpsk": dqpsk_modulate, "psk8": psk8_modulate}
-        x = shaped[mod](b, samples_per_symbol=sps, pulse_shaping=True, beta=beta)
+        points = np.asarray(shaped[mod](b, samples_per_symbol=1, pulse_shaping=False))
+        x = _pulsed(points, sps, beta)
     else:
         points = _turns(b) if mod == "pi4dqpsk" else qam(b, each)
-        x = np.asarray(pulse_shape(points, sps, beta=beta))
+        x = _pulsed(points, sps, beta)
         if mod == "oqpsk":                      # Q half a symbol later: it never crosses the middle
             x = x.real + 1j * np.roll(x.imag, sps // 2)
     x = np.asarray(x)
@@ -210,7 +249,10 @@ def make(p: dict[str, Any]) -> tuple[np.ndarray, float, dict[str, Any]]:
     if kind == "carrier":
         x = np.ones(n, np.complex128)
     elif kind == "two_tone":
-        apart = _cycles(number(p, "spacing", 10, 0.8 * rate, 10e3) / 2, rate, n)
+        spacing = number(p, "spacing", 10, 0.8 * rate, 10e3)
+        n = round(rate * max(0.1, 10 / spacing))        # long enough for five cycles of each
+        t = np.arange(n) / rate
+        apart = _cycles(spacing / 2, rate, n)
         x = np.cos(2 * np.pi * apart * t).astype(np.complex128)
         made["spacing"] = 2 * apart
     elif kind == "chirp":
@@ -219,8 +261,8 @@ def make(p: dict[str, Any]) -> tuple[np.ndarray, float, dict[str, Any]]:
         if n > MOST:
             raise BridgeError("bad_request", "that sweep takes too long at this sample rate: "
                                              "choose a lower rate or a shorter time")
-        # up through the whole width; its phase comes back to where it began
-        f = _cycles(width, rate, n) * (np.arange(n) / n - 0.5 + 0.5 / n)
+        # up through the whole width; as far below the middle as above, so its phase comes back
+        f = width * (np.arange(n) / n - 0.5 + 0.5 / n)
         x = np.exp(2j * np.pi * np.cumsum(f) / rate)
         made.update(width=width, period=n / rate)
     elif kind == "noise":
@@ -229,8 +271,13 @@ def make(p: dict[str, Any]) -> tuple[np.ndarray, float, dict[str, Any]]:
         if not notch:
             x, made["width"] = _band_of_noise(width, rate, n, 1)
         else:                                           # two bands, with nothing in the middle
-            low, half = _band_of_noise((width - notch) / 2, rate, n, 1)
-            high, _ = _band_of_noise((width - notch) / 2, rate, n, 2)
+            if notch < width / 100:
+                raise BridgeError("bad_request", "the notch must be at least a hundredth of the "
+                                                 "width")
+            # As steep as it takes for their slopes to end before the middle of the notch
+            steep = int(np.clip(3 * width / notch, 20, 150))
+            low, half = _band_of_noise((width - notch) / 2, rate, n, 1, steep)
+            high, _ = _band_of_noise((width - notch) / 2, rate, n, 2, steep)
             aside = _cycles((notch + half) / 2, rate, len(low))
             x = frequency_shift(low, rate, -aside) + frequency_shift(high, rate, aside)
             made.update(width=notch + 2 * half, notch=notch)
@@ -255,7 +302,7 @@ def make(p: dict[str, Any]) -> tuple[np.ndarray, float, dict[str, Any]]:
             raise BridgeError("bad_request", "that takes too long at this sample rate")
         on = np.arange(size) % round(every * rate) < max(2, round(long * rate))
         x = _soften(on.astype(np.float64), max(2, min(round(long * rate / 8), int(rate * 1e-5))))
-        made.update(length=long, period=every)
+        made.update(length=max(2, round(long * rate)) / rate, period=round(every * rate) / rate)
     elif kind in ("am", "fm"):
         tone = _cycles(number(p, "tone", 10, 100e3, 1e3), rate, n)
         audio = np.sin(2 * np.pi * tone * t)
@@ -272,12 +319,13 @@ def make(p: dict[str, Any]) -> tuple[np.ndarray, float, dict[str, Any]]:
             raise BridgeError("bad_request", "text must have 1 to 60 characters")
         dot = int(1.2 / speed * rate)
         try:
-            keyed = np.asarray(cw_encode(text.strip(), dot), np.float64)
+            dots = np.asarray(cw_encode(text.strip(), 1), np.float64)
         except ValueError as e:
             raise BridgeError("bad_request", str(e)) from e
-        if len(keyed) + 7 * dot > MOST:
+        if (len(dots) + 7) * dot > MOST:            # before it is made: it could fill the memory
             raise BridgeError("bad_request", "that takes too long: send less, faster, or at a "
                                              "lower sample rate")
+        keyed = np.repeat(dots, dot)
         # 5 ms from off to on, or it clicks beside the frequency
         x = _soften(np.concatenate([keyed, np.zeros(7 * dot)]), int(0.005 * rate))
         made.update(text=text.strip(), wpm=speed)
@@ -288,10 +336,16 @@ def make(p: dict[str, Any]) -> tuple[np.ndarray, float, dict[str, Any]]:
     else:
         x, made = _digital(p, rate)
     offset = number(p, "offset", -0.4 * rate, 0.4 * rate, 0)
+    half = max(made.get("width", 0.0), made.get("spacing", 0.0) * (made.get("carriers", 2) - 1)) / 2
+    if kind != "lora" and abs(offset) + half > rate / 2:
+        raise BridgeError("bad_request", "with that offset part of it would be outside the sample "
+                                         "rate, and come out on the other side")
     if offset:
         offset = _cycles(offset, rate, len(x))
         x = frequency_shift(x, rate, offset)
     peak = float(np.max(np.abs(x)))
+    if not peak:
+        raise BridgeError("bad_request", "there is nothing in that signal but silence")
     return (np.asarray(x) / (peak or 1.0)).astype(np.complex64), rate, {
         "kind": kind, "sample_rate": rate, "offset": offset, **made}
 
@@ -320,6 +374,12 @@ def edges(level: np.ndarray, rate: float) -> dict[str, float]:
             "from": (lo - BINS // 2) * rate / BINS, "to": (hi + 1 - BINS // 2) * rate / BINS}
 
 
+def reaches(level: np.ndarray, rate: float, below: float) -> list[float]:
+    """From where to where there is anything less than `below` dB under the peak."""
+    on = np.flatnonzero(np.asarray(level) >= np.max(level) - below)
+    return [(int(on[0]) - BINS // 2) * rate / BINS, (int(on[-1]) + 1 - BINS // 2) * rate / BINS]
+
+
 def look(codes: np.ndarray, rate: float, loop: bool = True) -> dict[str, Any]:
     """What a page shows of it before it is sent. codes: interleaved int8.
 
@@ -345,7 +405,8 @@ def look(codes: np.ndarray, rate: float, loop: bool = True) -> dict[str, Any]:
     x = (codes[0::2].astype(np.float32) + 1j * codes[1::2].astype(np.float32)) / 128
     began = int(np.argmax(np.abs(x) > 0.5 * np.abs(x).max()))
     part = codes[2 * began:2 * (began + 2048)]
-    return {**edges(level, rate), "peak": int(np.abs(codes.astype(np.int16)).max()),
+    return {**edges(level, rate), "strong": reaches(level, rate, STRONG),
+            "faint": reaches(level, rate, FAINT), "peak": int(np.abs(codes.astype(np.int16)).max()),
             "clipped": float(np.mean(np.abs(codes.astype(np.int16)) >= 127)),
             "mean_dbfs": round(power_dbfs(x), 1),
             "crest": round(float(20 * np.log10(np.abs(x).max() / _loudness(x))), 1)

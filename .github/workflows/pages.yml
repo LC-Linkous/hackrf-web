@@ -1,28 +1,33 @@
 name: pages
 
 on:
-  push:
+  # After the tests, and only if they passed: what doesn't work is not put on the site
+  workflow_run:
+    workflows: [bridge]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
+    # A pull request from a fork can have a branch called main, too: only what was pushed here
+    if: >-
+      github.event_name == 'workflow_dispatch' || (
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}     # what was tested
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -42,9 +47,21 @@ jobs:
           D=$(git log -1 --format=%cs)
           sed -i "s|<time id=\"updated\" datetime=\"[0-9-]*\">[0-9-]*</time>|<time id=\"updated\" datetime=\"$D\">$D</time>|" _site/index.html
           grep -o '<time id="updated"[^<]*</time>' _site/index.html
-      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+
+  deploy:
+    # Only this part may change the site; it runs nothing from the repository
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5

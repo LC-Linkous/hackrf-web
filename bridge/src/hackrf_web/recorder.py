@@ -65,14 +65,13 @@ class Recorder:
         self.write_sidecar()
 
     def write_sidecar(self, **extra: Any) -> None:
-        s, kept = self.settings, labels.raw(self.path)
-        write_sigmf_meta(self.path, s["center"], self.sample_rate, lna=s["lna"], vga=s["vga"],
-                         amp=s["amp"], start_time=self.start_time,
-                         extra={"hackrf-web:bridge": True,
-                                **({"hackrf:bias_tee": True} if s.get("antenna_power") else {}),
-                                **self.extra,
-                                **{f"hackrf-web:{k}": v for k, v in extra.items()}})
-        labels.put_back(self.path, kept)
+        s = self.settings
+        labels.renew(self.path, lambda path: write_sigmf_meta(
+            path, s["center"], self.sample_rate, lna=s["lna"], vga=s["vga"], amp=s["amp"],
+            start_time=self.start_time,
+            extra={"hackrf-web:bridge": True,
+                   **({"hackrf:bias_tee": True} if s.get("antenna_power") else {}),
+                   **self.extra, **{f"hackrf-web:{k}": v for k, v in extra.items()}}))
 
     def read_sidecar(self) -> Any:
         with open(os.path.splitext(self.path)[0] + ".sigmf-meta", encoding="utf-8") as fh:

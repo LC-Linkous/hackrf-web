@@ -36,6 +36,9 @@ from .txlimits import Guard, Limits
 LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 MAX_MESSAGE = 64 * 1024         # bytes a page may send in one message
 MAX_CALLS = 32                  # calls one page may have waiting; stops are never refused
+STOPS = ("session.stop", "session.kill", "tx.stop", "run.stop", "record.stop", "trigger.stop",
+         "audio.stop", "monitor.stop", "zoom.stop")
+LONG = ("tx.prepare", "tx.sequence", "tx.identify", "record.import", "record.overview")
 MAX_READ = 4 * 1024 * 1024      # bytes of a recording in one frame
 MAX_QUEUE = 2000                # replies and events one page may leave unread
 SEND_TIMEOUT = 10.0             # seconds a page may take no data at all before we hang up
@@ -144,6 +147,8 @@ class Bridge:
         self._unattended: asyncio.Task[None] | None = None
         # Stops get threads of their own, so that nothing else can hold them up.
         self._stoppers = ThreadPoolExecutor(4, thread_name_prefix="stop")
+        # So does what can take long: a few of those must not keep the short calls waiting.
+        self._long = ThreadPoolExecutor(3, thread_name_prefix="long")
 
     # ---------------------------------------------------------------- fan-out
     def emit(self, event: str, data: Any) -> None:
@@ -296,7 +301,7 @@ class Bridge:
             params = {} if params is None else params
             if not isinstance(params, dict) or not isinstance(method, str):
                 raise BridgeError("bad_request", "method must be text and params an object")
-            stopping = method in ("session.stop", "session.kill", "tx.stop", "run.stop") or (
+            stopping = method in STOPS or (
                 method == "tx.enable" and params.get("enabled") is False)
             if c.calls >= MAX_CALLS and not stopping:
                 raise BridgeError("busy", "too many calls waiting for a reply")
@@ -305,7 +310,8 @@ class Bridge:
             self._reply(c, mid, error=e)
             return
         c.calls += 1
-        task = asyncio.create_task(self._finish(c, mid, work, self._stoppers if stopping else None))
+        task = asyncio.create_task(self._finish(
+            c, mid, work, self._stoppers if stopping else self._long if method in LONG else None))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
@@ -332,7 +338,12 @@ class Bridge:
             body["error"] = {"code": error.code, "message": error.message, "detail": error.detail}
         else:
             body["error"] = {"code": "internal", "message": f"{type(error).__name__}: {error}"}
-        c.send(_dumps(body))
+        try:
+            text = _dumps(body)
+        except (ValueError, RecursionError) as e:   # NaN in somebody's sidecar: still an answer
+            text = _dumps({"id": mid, "error": {"code": "internal", "message":
+                                                f"the answer can't be sent as JSON: {e}"}})
+        c.send(text)
 
     def _begin(self, c: Client, method: str, p: dict[str, Any]) -> Callable[[], Any]:
         """Act on a call as far as must be done in order; return the part that may wait."""
@@ -352,9 +363,11 @@ class Bridge:
         if method == "tx.send":
             return sm.tx_send(p, c)
         if method == "tx.prepare":
-            return lambda: sm.tx_prepare(p, c)
+            unwanted = sm.newest(c, method)
+            return lambda: sm.tx_prepare(p, c, unwanted)
         if method == "tx.sequence":
-            return lambda: sm.tx_sequence(p, c)
+            unwanted = sm.newest(c, method)
+            return lambda: sm.tx_sequence(p, c, unwanted)
         if method == "tx.identify":
             return lambda: sm.tx_identify(p, c)
         if method == "tx.limits":
@@ -513,6 +526,7 @@ class Bridge:
 
     def _stop_session(self) -> None:
         if self.sm is not None:
+            self.sm.closing = True                  # what takes long gives up
             wait = self.sm.stop_quickly()
             try:
                 wait()

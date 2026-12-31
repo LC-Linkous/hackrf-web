@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -243,6 +244,51 @@ def test_times_go_on_when_blocks_are_lost(monkeypatch: pytest.MonkeyPatch, tmp_p
     for number in (0, 1, 5, 6, 9):
         mon._block(number, np.zeros(1))
     assert [round((p["t"] - 1000) * 8e6 / BLOCK) for p in mon._waiting] == [0, 1, 5, 6, 9]
+    mon.stop()
+
+
+@pytest.mark.parametrize("name", ["=1+1", "'=1+1", "-5", "'-x", "+49", "@a", "a\rb",
+                                  'say "hi",\r\n', "'quoted'", " x ", "\0\x07", "\u00e4\U0001f600"])
+def test_a_name_goes_into_the_log_as_it_was_received(tmp_path: Path, name: str) -> None:
+    log = PacketLog(str(tmp_path), "ble")
+    log.write([{"t": 0.0, "seen": 1, "type": "x", "who": name, "name": name, "info": name,
+                "freq": 1.0, "level": 0.0, "raw": "", "facts": {"name": name}}])
+    log.close()
+    with open(log.path, newline="", encoding="utf-8") as f:
+        row = list(csv.DictReader(f))[0]
+    for k in ("from", "name", "says"):
+        got = row[k]
+        assert not got.startswith(("=", "+", "-", "@"))
+        assert (got[1:] if re.match(r"'+[=+\-@]", got) else got) == name
+    assert json.loads(row["facts"])["name"] == name
+
+
+def test_a_packet_that_breaks_the_reader_costs_only_itself(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    class Trips:
+        bad = 0
+
+        def __init__(self, *_: Any) -> None:
+            self.n = 0
+
+        def block(self, number: int, iq: np.ndarray) -> list[dict[str, Any]]:
+            if number in (2, 5):
+                raise IndexError("malformed")
+            self.n += 1
+            return [{"at": (self.n - 1) * BLOCK / 8e6, "who": "", "type": "", "name": "",
+                     "facts": {}, "info": "", "freq": 0, "level": 0, "raw": ""}]
+
+    monkeypatch.setitem(DECODERS, "ble", Trips)     # type: ignore[arg-type]
+    mon = Monitor(8e6, 1e8, {"decode": "ble", "log": False}, folder=str(tmp_path),
+                  tell=lambda k, d: None, fail=lambda e: None, clock=lambda: 1000.0)
+    for number in range(8):
+        mon._block(number, np.zeros(1))
+    assert [round((p["t"] - 1000) * 8e6 / BLOCK) for p in mon._waiting] == [0, 1, 3, 4, 6, 7]
+    assert mon._bad == 2
+    monkeypatch.setattr(Trips, "block", lambda *_: [][1])
+    with pytest.raises(IndexError):                 # but one that never works ends it
+        for number in range(8, 20):
+            mon._block(number, np.zeros(1))
     mon.stop()
 
 
